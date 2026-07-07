@@ -1,0 +1,154 @@
+"""Thin wrapper around the Anthropic SDK for the LLM-backed commands.
+
+Design rules (see DESIGN.md §13):
+  * Model is always claude-opus-4-7 with adaptive thinking.
+  * Streaming is used so large max_tokens never hits the SDK HTTP timeout.
+  * If the SDK or API key is missing, calls raise LLMUnavailable; the command
+    layer catches it and degrades to printing the prompt + writing a stub, so
+    the deterministic half of the platform stays usable offline.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+MODEL = "claude-opus-4-7"  # 默认;可用 KB_MODEL 环境变量覆盖成你账号支持的模型
+
+
+def _model() -> str:
+    return os.environ.get("KB_MODEL") or MODEL
+
+
+def _llm_error(model: str, e: Exception) -> RuntimeError:
+    m = str(e).lower()
+    if "authentication" in m or "401" in m or "x-api-key" in m:
+        hint = "→ API key 无效:确认 ANTHROPIC_API_KEY 正确、未过期/吊销,且没被 shell 里旧的环境变量覆盖(可用 GET /v1/models 验证)。"
+    else:
+        hint = "→ 若提示模型不存在/无权限,用 KB_MODEL 环境变量改成你账号支持的模型。"
+    return RuntimeError(f"调用 Claude 失败(model={model}): {type(e).__name__}: {e} {hint}")
+
+
+class LLMUnavailable(RuntimeError):
+    """Raised when the Anthropic SDK or API key is not available."""
+
+
+def available() -> bool:
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return False
+    try:
+        import anthropic  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def check() -> dict:
+    """自检:服务端实际用的是哪把 key(打码)、是否有效、账号有哪些可用模型。
+    用来排查 401(被旧环境变量覆盖 / key 写错)和模型不可用。"""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    out: dict = {"set": bool(key), "model": _model()}
+    if not key:
+        return out
+    out["preview"] = (key[:10] + "…" + key[-4:]) if len(key) > 16 else (key[:4] + "…")
+    try:
+        import anthropic
+        client = anthropic.Anthropic()
+        models = [m.id for m in client.models.list()]  # 迭代即自动翻页
+        out["ok"] = True
+        out["models"] = models[:12]
+        out["model_ok"] = _model() in models
+    except Exception as e:  # noqa: BLE001
+        out["ok"] = False
+        out["error"] = f"{type(e).__name__}: {e}"
+    return out
+
+
+def _client():
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise LLMUnavailable(
+            "ANTHROPIC_API_KEY is not set — LLM commands are disabled. "
+            "Deterministic commands (lint/oq/graph/export) still work."
+        )
+    try:
+        import anthropic
+    except ImportError as e:
+        raise LLMUnavailable(
+            "the 'anthropic' package is not installed. Install with: "
+            "pip install 'anthropic>=0.40'  (or: pip install -e '.[llm]')"
+        ) from e
+    return anthropic.Anthropic()
+
+
+def complete(
+    system: str,
+    user: str,
+    *,
+    effort: str = "high",
+    max_tokens: int = 32000,
+) -> str:
+    """Return the model's text response. Adaptive thinking, streamed."""
+    client = _client()
+    model = _model()
+    try:
+        with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            thinking={"type": "adaptive"},
+            output_config={"effort": effort},
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        ) as stream:
+            msg = stream.get_final_message()
+    except Exception as e:  # noqa: BLE001 — surface a readable error to the UI
+        raise _llm_error(model, e) from e
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
+
+
+def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000) -> str:
+    """多轮对话:messages 是 [{role:'user'|'assistant', content:str}] 列表。"""
+    client = _client()
+    model = _model()
+    try:
+        with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            thinking={"type": "adaptive"},
+            output_config={"effort": effort},
+            # 文档上下文放进可缓存的 system 块:多轮对话里文档前缀命中缓存,只首轮全价,
+            # 后续按缓存读价(~0.1x),显著降低"对话越多越费 token"。
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            messages=messages,
+        ) as stream:
+            msg = stream.get_final_message()
+    except Exception as e:  # noqa: BLE001
+        raise _llm_error(model, e) from e
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
+
+
+def complete_json(
+    system: str,
+    user: str,
+    schema: dict[str, Any],
+    *,
+    effort: str = "high",
+    max_tokens: int = 32000,
+) -> Any:
+    """Return structured JSON validated against `schema` (output_config.format)."""
+    client = _client()
+    model = _model()
+    try:
+        with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            thinking={"type": "adaptive"},
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        ) as stream:
+            msg = stream.get_final_message()
+    except Exception as e:  # noqa: BLE001
+        raise _llm_error(model, e) from e
+    text = next((b.text for b in msg.content if b.type == "text"), "")
+    return json.loads(text)
