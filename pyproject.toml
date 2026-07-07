@@ -1,0 +1,30 @@
+[project]
+name = "kb"
+version = "0.1.0"
+description = "企业 AI-Native 知识库平台 — Knowledge-as-Code CLI"
+requires-python = ">=3.10"
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# LLM-backed commands (draft/compile/critic/deposit) need this.
+# Deterministic commands (lint/oq/graph/export) work without it.
+llm = ["anthropic>=0.40"]
+# Production web server (kb serve, multi-user login). Without it, kb serve --dev
+# falls back to the stdlib dev server (no login, single user).
+server = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+kb = "kb.cli:main"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["kb*"]
+
+[tool.setuptools.package-data]
+kb = ["web/*.html"]

@@ -1,0 +1,13 @@
+# 企业知识库平台 — 生产运行依赖
+# 安装: pip install -r requirements.txt   然后  pip install -e .
+#
+# 系统级前置(不在此文件,需先装好):
+#   - Python >= 3.10
+#   - git            (版本引擎,纯本地,不是 GitHub)
+
+PyYAML>=6.0                 # frontmatter 解析
+anthropic>=0.40            # 调 Claude(LLM 功能;不装也能跑非 AI 功能)
+fastapi>=0.110             # 生产 Web 后端
+uvicorn[standard]>=0.27    # ASGI 服务器
+pypdf>=4.0                 # 起草时导入 PDF(.md/.txt/.docx 用标准库,无需额外依赖;旧 .doc 需系统装 antiword/libreoffice)
+jieba>=0.42                # 文档对话检索的中文分词(喂给 BM25;不装会自动回退二元组,功能不受影响)

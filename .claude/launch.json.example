@@ -1,0 +1,12 @@
+{
+  "_comment": "复制为 .claude/launch.json 供本机预览用(AWS 部署走 Dockerfile / deploy.sh,不用这个文件)。把 cd 后的绝对路径改成你本机 clone 项目的实际路径;KB_WORKSPACE 默认取项目根下的 kb-workspace,也可用外部环境变量 KB_WORKSPACE 覆盖。若你的启动器本身就在项目根运行,可删掉 cd 那段直接用 $PWD。",
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kb",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd \"/path/to/知识库平台\" && KB_WORKSPACE=\"${KB_WORKSPACE:-$PWD/kb-workspace}\" python3 -m kb.cli serve --port 8765"],
+      "port": 8765
+    }
+  ]
+}

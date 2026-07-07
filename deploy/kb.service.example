@@ -1,0 +1,40 @@
+# systemd 常驻服务模板 —— 让知识库平台开机自启、崩溃自重启。
+#
+# 用法(Linux 服务器,root 或 sudo):
+#   1. 先跑一次安装:  cd /srv/kb && ./deploy.sh setup
+#   2. 改下面的 User / 路径 / 端口,复制为单元文件:
+#        sudo cp deploy/kb.service.example /etc/systemd/system/kb.service && sudo nano /etc/systemd/system/kb.service
+#   3. 启用:
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now kb
+#        sudo systemctl status kb      # 看状态
+#        journalctl -u kb -f           # 看日志
+#
+# 注意:这里直接调 venv 里的 kb,不经过 deploy.sh,所以 setup 必须先跑过。
+
+[Unit]
+Description=Enterprise Knowledge Base Platform (kb)
+After=network.target
+
+[Service]
+Type=simple
+# 改成实际部署用户(别用 root 跑业务)
+User=kb
+Group=kb
+# 改成项目实际路径
+WorkingDirectory=/srv/kb
+# 环境:工作区、监听、密钥、API key
+Environment=KB_WORKSPACE=/srv/kb/kb-workspace
+Environment=KB_HOST=0.0.0.0
+Environment=KB_PORT=8000
+# 生产建议用 EnvironmentFile 注入密钥,而不是写在这里:
+#   Environment=ANTHROPIC_API_KEY=...
+#   Environment=KB_SECRET=...
+# EnvironmentFile=/etc/kb.env
+# 直接用 venv 里的 kb(deploy.sh setup 已安装)
+ExecStart=/srv/kb/.venv/bin/kb serve --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

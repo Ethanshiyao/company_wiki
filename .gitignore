@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# 部署本地产物(不要提交)
+.venv/
+.env
+.kb/
+
+# 运行时知识库:它自己就是独立 git 仓库,含用户数据 + 密钥(.kb/secret、users.yaml),
+# 不进平台源码库。用户用 `kb init` 各自建自己的 workspace。
+kb-workspace/
+
+# 本机预览启动配置(含各机器的绝对路径);仓库里提交的是 .claude/launch.json.example 模板
+.claude/launch.json
