@@ -122,7 +122,7 @@ class Workspace:
     @property
     def blobs(self):
         from . import blobstore
-        return blobstore.LocalBlobStore(self.root)
+        return blobstore.get_blobstore(self.root)   # 本地 / S3(设 KB_S3_BUCKET 后),接口一致
 
     # --- discovery ---
     def experience_docs(self) -> list[Path]:

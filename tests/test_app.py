@@ -444,6 +444,33 @@ def test_freeze_requires_owner_or_admin(client):
     assert c.post("/api/freeze", json={"path": path}).status_code != 403
 
 
+def test_raw_sources_and_note_endpoints(client):
+    """原始依据:上传→登记+可下载;/api/doc 带回 sources+note;非 owner 上传/删除/写说明 403。"""
+    c, root = client
+    path = "经验/订单缓存/经验.md"                 # owner=alice
+    # 非 owner(bob)上传 → 403
+    c.post("/api/login", json={"username": "bob", "password": "pw"})
+    r = c.post("/api/raw/upload", data={"path": path, "note": "x"},
+               files={"file": ("试.txt", b"hello", "text/plain")})
+    assert r.status_code == 403
+    assert c.post("/api/note", json={"path": path, "text": "y"}).status_code == 403
+    # owner(alice)上传 + 写说明
+    c.post("/api/login", json={"username": "alice", "password": "pw"})
+    r = c.post("/api/raw/upload", data={"path": path, "note": "现场纪要"},
+               files={"file": ("调研.pdf", b"%PDF fake", "application/pdf")})
+    assert r.status_code == 200 and r.json()["entry"]["type"] == "pdf"
+    assert c.post("/api/note", json={"path": path, "text": "以主单为准"}).status_code == 200
+    # /api/doc 带回 sources + note;可下载原件
+    d = c.get("/api/doc", params={"path": path}).json()
+    assert any(s["name"] == "调研.pdf" for s in d["sources"]) and d["note"] == "以主单为准"
+    dl = c.get("/api/raw/file", params={"path": path, "name": "调研.pdf"})
+    assert dl.status_code == 200 and dl.content == b"%PDF fake"
+    assert (root / ".kb/raw/经验/订单缓存/调研.pdf").exists()  # 字节进 blob store(git 外)
+    # owner 删除
+    assert c.post("/api/raw/delete", json={"path": path, "name": "调研.pdf"}).status_code == 200
+    assert c.get("/api/doc", params={"path": path}).json()["sources"] == []
+
+
 def test_review_integrated_into_doc_and_sidebar(client):
     """评审队列并入文档:propose 后 /api/doc 带回该文档的 pending 提案、/api/docs 给它打
     pending_review 标记(替代独立队列的发现入口);管理员可就地批准,批准后标记与提案消失。"""

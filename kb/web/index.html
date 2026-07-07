@@ -149,6 +149,12 @@
   .navhit .hint { display:block; margin-top:2px; }
   .navask { color:var(--acc); border-top:1px solid var(--line); margin-top:4px; border-radius:0 0 8px 8px; }
   .navsec { font-size:11px; color:var(--mut); padding:6px 10px 2px; letter-spacing:.03em; }
+  /* 原始依据(raw)清单 */
+  .rawrow { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; margin:6px 0; background:color-mix(in srgb, var(--panel) 50%, transparent); }
+  .rawico { font-size:18px; flex:0 0 auto; }
+  .rawmeta { flex:1; min-width:0; }
+  .rawmeta a { color:var(--fg); text-decoration:none; } .rawmeta a:hover { color:var(--acc); }
+  .rawmeta .hint { display:block; margin-top:1px; }
   .modal label { display:block; margin:10px 0 4px; color:var(--mut); font-size:12px; }
   input.txt, select { width:100%; background:var(--panel); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:8px 10px; margin:4px 0 10px; font-family:inherit; }
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
@@ -560,9 +566,9 @@ async function openDoc(path, version){
   // 有待评审改动时,内容默认展示彩色"待评审"视图(没有则显示干净正文)
   contentMode = (cur.pending && cur.pending.raw) ? "diff" : "clean";
   editing = false; viewMode = "read"; editBuf = "";   // 默认阅读模式
-  if(!sameDoc) railTab = "qa";                          // 仅切换到别的文档才回默认 tab
+  if(!sameDoc){ railTab = "qa"; tab = "内容"; }          // 仅切换到别的文档才回默认 tab / 右栏
   const fh=$("#freshHint"); if(fh) fh.style.display="none";   // 刚加载了最新,清掉"有更新"提示
-  tab = "内容"; chatMsgs = cur.chat_history || []; render(); loadDocs();
+  chatMsgs = cur.chat_history || []; render(); loadDocs();
 }
 function switchVersion(v){ openDoc(cur.path, v); }   // 版本下拉
 async function forkFrom(version){   // 从历史冻结版继续编辑(单工作区切换)
@@ -577,10 +583,63 @@ function forkToLatestMain(){   // 切回主线最新版(继续出主版本)
 }
 
 function tabBar(){
-  const tabs = ["内容","版本 & diff"];
-  return `<div class="tabs">${tabs.map(t=>`<div class="tab ${tab===t?'sel':''}" onclick="setTab('${t}')">${t}</div>`).join("")}</div>`;
+  const raw = (cur.type==="经验"||cur.type==="调研");   // 原始依据(溯源)面向"从 raw 提炼的知识"
+  const n = (cur.sources||[]).length;
+  const tabs = [["内容","内容"]];
+  if(raw) tabs.push(["原始依据", "📎 原始依据"+(n?` (${n})`:'')]);
+  tabs.push(["版本 & diff","版本 & diff"]);
+  return `<div class="tabs">${tabs.map(([k,label])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${label}</div>`).join("")}</div>`;
 }
 function setTab(t){ tab=t; render(); if(t==="版本 & diff") loadDiff(); }
+
+// --- 原始依据(raw)+ 说明:知识文档的证据来源(溯源)---
+const RAW_ICON = {pdf:'📄',image:'🖼️',video:'🎬',audio:'🎧',table:'📊',doc:'📃',text:'📝',html:'🌐',other:'📎'};
+function rawPanel(d){
+  const mine = d.is_admin || (d.owner && d.owner===me());
+  const srcs = d.sources||[];
+  const rows = srcs.length ? srcs.map(s=>`<div class="rawrow">
+      <span class="rawico">${RAW_ICON[s.type]||'📎'}</span>
+      <div class="rawmeta"><a href="/api/raw/file?path=${encodeURIComponent(cur.path)}&name=${encodeURIComponent(s.name)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a>
+        <span class="hint">${(s.size/1024).toFixed(s.size<10240?1:0)} KB · ${esc(s.by||'')} · ${esc(s.date||'')}${s.note?' · '+esc(s.note):''}</span></div>
+      ${mine?`<button class="mini" style="border-color:var(--red);color:var(--red)" onclick="delRaw('${sq(s.name)}')">删</button>`:''}
+    </div>`).join("") : `<p class="muted">还没有原始依据。${mine?'上传 raw 文件(PDF/图片/视频/表格/文档…)作为这份知识的证据来源。':''}</p>`;
+  const uploader = mine ? `<div class="card" style="margin-top:10px">
+      <label>上传原始依据(可多选)</label>
+      <input type="file" id="rawFile" multiple style="margin:4px 0 6px">
+      <input class="txt" id="rawNote" placeholder="这些文件是什么(可选,一句话)">
+      <div class="row" style="margin-top:8px"><button class="primary" onclick="uploadRaw()">⬆ 上传</button></div>
+    </div>` : "";
+  const noteBox = mine
+    ? `<textarea id="noteEd" style="min-height:180px">${esc(d.note||"")}</textarea>
+       <div class="row" style="margin-top:6px"><button class="primary" onclick="saveNote()">保存说明</button></div>`
+    : `<div class="mdbody card">${d.note?mdToHtml(d.note):'<span class="muted">(未填写说明)</span>'}</div>`;
+  return `<div class="docscroll">
+    <div class="hint" style="margin-bottom:10px">📎 <b>原始依据</b> = 这份知识的证据来源。知识文档由这些 raw + 下方说明提炼而来,每个知识点将可回溯到原件(提取带溯源见后续阶段)。原始文件存对象存储、不进 git,按项目隔离。</div>
+    <h3 style="font-size:15px;margin:4px 0 8px">原始文件</h3>${rows}${uploader}
+    <h3 style="font-size:15px;margin:18px 0 8px">说明<span class="hint"> · 人填:这些 raw 是什么、背景、口径、注意事项</span></h3>${noteBox}
+  </div>`;
+}
+async function uploadRaw(){
+  const inp=$("#rawFile"); if(!inp||!inp.files.length){ toast("先选文件",false); return; }
+  const note=($("#rawNote")&&$("#rawNote").value)||"", files=[...inp.files];
+  toast("上传中…");
+  try{ for(const f of files){
+      const fd=new FormData(); fd.append("path",cur.path); fd.append("note",note); fd.append("file",f);
+      const r=await fetch("/api/raw/upload",{method:"POST",body:fd});
+      if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.detail||("HTTP "+r.status)); }
+    }
+    toast("已上传 "+files.length+" 个 ✓"); await openDoc(cur.path);
+  }catch(e){ toast(e.message,false); }
+}
+async function delRaw(name){
+  if(!await uiConfirm("删除原始依据「"+name+"」?\n(会从证据档移除,git 留痕)")) return;
+  try{ await post("/api/raw/delete",{path:cur.path,name}); toast("已删除 ✓"); await openDoc(cur.path); }
+  catch(e){ toast(e.message,false); }
+}
+async function saveNote(){
+  try{ await post("/api/note",{path:cur.path,text:$("#noteEd").value}); toast("说明已保存 ✓"); await openDoc(cur.path); }
+  catch(e){ toast(e.message,false); }
+}
 
 function actions(){
   const d = cur;
@@ -686,6 +745,8 @@ function render(){
       col += `<div class="mdbody read-pane docscroll">${mdToHtml(d.raw)}</div>`;   // 默认:渲染阅读
     }
     leftBody = col;
+  } else if(tab==="原始依据"){
+    leftBody = rawPanel(d);
   } else if(tab==="版本 & diff"){
     leftBody = `<div id="diffArea" class="docscroll"><p class="muted">加载中…</p></div>`;
   }

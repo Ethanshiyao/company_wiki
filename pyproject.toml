@@ -11,9 +11,9 @@ dependencies = [
 # LLM-backed commands (draft/compile/critic/deposit) need this.
 # Deterministic commands (lint/oq/graph/export) work without it.
 llm = ["anthropic>=0.40"]
-# Production web server (kb serve, multi-user login). Without it, kb serve --dev
-# falls back to the stdlib dev server (no login, single user).
-server = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
+# Web server (kb serve, multi-user login). Required for the web app.
+# python-multipart: 原始依据(raw)文件上传。
+server = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "python-multipart>=0.0.9"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]

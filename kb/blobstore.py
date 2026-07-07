@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -74,3 +75,28 @@ class LocalBlobStore:
         p = self.base / ns / safe_name(name)
         if p.exists():
             p.unlink()
+
+
+class S3BlobStore:
+    """S3 适配器占位(Phase 4 实现)。接口与 LocalBlobStore 完全一致,配置好后 get_blobstore()
+    自动改用它、其余代码不用动。届时:put→上传 s3://<bucket>/<prefix>/<ns>/<file>;
+    get→下载(或返回 presigned URL 让浏览器直连,省服务端带宽)。"""
+
+    def __init__(self, bucket: str, prefix: str = ""):
+        self.bucket, self.prefix = bucket, prefix
+
+    def _todo(self, *a, **k):
+        raise NotImplementedError(
+            "S3 存储尚未启用:开通 bucket + 凭证后在 blobstore.S3BlobStore 实现(Phase 4)。"
+            "在此之前不要设置 KB_S3_BUCKET,平台会用本地存储。"
+        )
+
+    put = get = path = delete = _todo
+
+
+def get_blobstore(root: Path):
+    """选择 raw 存储后端:设了 KB_S3_BUCKET → S3(待实现),否则本地。为 S3 预留位置。"""
+    bucket = os.environ.get("KB_S3_BUCKET")
+    if bucket:
+        return S3BlobStore(bucket, os.environ.get("KB_S3_PREFIX", ""))
+    return LocalBlobStore(root)

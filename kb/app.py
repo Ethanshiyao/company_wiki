@@ -21,7 +21,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from . import auth, commands, export, extract, graph, lint, llm, memory, oq, review, vcs
@@ -64,6 +64,17 @@ def _effective_status(workspace: ws.Workspace, path: Path, doc) -> str:
             return "Reviewed"
         return "Draft"
     return fm
+
+
+def _media_type(name: str) -> str:
+    ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+    return {
+        ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".gif": "image/gif", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime",
+        ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+        ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
+        ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".csv": "text/csv; charset=utf-8",
+    }.get(ext, "application/octet-stream")
 
 
 def _doc_type(path: Path) -> str:
@@ -121,6 +132,12 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         if root not in p.parents and p != root:
             raise HTTPException(400, "路径越界")
         return p
+
+    def require_owner(p: Path, user: str, action: str = "操作") -> None:
+        """owner 本人或管理员才能改这篇文档的东西(与 merge/freeze/删除一致)。"""
+        owner = str(load(p).frontmatter.get("owner", "")) if p.exists() and p.suffix == ".md" else ""
+        if not (auth.get_role(root, user) == "admin" or (owner and owner == user)):
+            raise HTTPException(403, f"只有 owner『{owner or '?'}』或管理员能{action}")
 
     # --- static SPA ---
     @app.get("/", response_class=HTMLResponse)
@@ -211,6 +228,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             "is_admin": auth.get_role(root, user) == "admin",
             "versions": versions, "version": version,
             "chat_history": commands.load_chat(workspace, user, path),  # 对话不分版本
+            "sources": commands.load_sources(workspace, p),   # 原始依据(raw)清单 —— 溯源底账
+            "note": commands.get_note(workspace, p),          # 说明.md(人填的 raw 上下文)
         }
         # —— 历史冻结版:只读快照(正文/提问/diff 来自 git 冻结标签)——
         if version != "current" and version in versions:
@@ -491,6 +510,53 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             if not (auth.get_role(root, user) == "admin" or (owner and owner == user)):
                 raise HTTPException(403, "只有 owner 本人或管理员能归档这篇文档")
             commands.set_doc_folder(workspace, p, body.get("folder", ""), user)
+        return {"ok": True}
+
+    # --- 原始依据(raw)+ 说明:知识文档的证据来源(溯源)---
+    @app.post("/api/raw/upload")
+    async def raw_upload(path: str = Form(...), note: str = Form(""),
+                         file: UploadFile = File(...), user: str = Depends(current_user)):
+        """上传一份 raw 原始依据到该文档(字节进 blob store,登记进 sources.json)。owner/管理员。"""
+        p = abspath(path)
+        require_owner(p, user, "上传原始依据")
+        data = await file.read()
+        try:
+            entry = commands.add_raw(workspace, p, file.filename or "file", data, user, note=note)
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, "entry": entry}
+
+    @app.get("/api/raw/file")
+    def raw_file(path: str, name: str, user: str = Depends(current_user)):
+        """取回一份 raw 原件(浏览器内联预览:PDF/图/视频)。"""
+        p = abspath(path)
+        try:
+            data = workspace.blobs.get(workspace.blob_ns(p), name)
+        except (FileNotFoundError, NotImplementedError) as e:
+            raise HTTPException(404, f"原始文件不可取:{e}")
+        from urllib.parse import quote
+        cd = f"inline; filename*=UTF-8''{quote(name)}"
+        return Response(content=data, media_type=_media_type(name), headers={"Content-Disposition": cd})
+
+    @app.post("/api/raw/delete")
+    def raw_delete(body: dict = Body(...), user: str = Depends(current_user)):
+        p = abspath(body["path"])
+        require_owner(p, user, "删除原始依据")
+        try:
+            commands.remove_raw(workspace, p, body["name"], user)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        return {"ok": True}
+
+    @app.get("/api/note")
+    def get_note(path: str, user: str = Depends(current_user)):
+        return {"note": commands.get_note(workspace, abspath(path))}
+
+    @app.post("/api/note")
+    def set_note(body: dict = Body(...), user: str = Depends(current_user)):
+        p = abspath(body["path"])
+        require_owner(p, user, "编辑说明")
+        commands.set_note(workspace, p, body.get("text", ""), user)
         return {"ok": True}
 
     @app.post("/api/insight")
