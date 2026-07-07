@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -318,6 +319,38 @@ def test_raw_sources_and_note(tmp_path):
     assert not (tmp_path / ".kb/raw/经验/订单缓存/样本.png").exists()
     with pytest.raises(FileNotFoundError):
         commands.remove_raw(w, dp, "不存在.pdf", "bob")
+
+
+def test_extract_anchor_validation_drops_fabricated():
+    body = "结论A [[src:纪要.txt#c1]]。结论B 引了不存在的块 [[src:假.pdf#c9]]。"
+    clean, dropped = commands._validate_anchors(body, {"纪要.txt#c1"})
+    assert "[[src:纪要.txt#c1]]" in clean and "假.pdf#c9" not in clean and dropped == 1
+
+
+def test_extract_from_raw_writes_anchored_body(tmp_path, monkeypatch):
+    from kb import llm
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    _mkdoc(tmp_path / "经验/缓存/经验.md", "owner: bob", "## 情境\n旧正文\n")
+    w = ws.Workspace(tmp_path)
+    dp = tmp_path / "经验/缓存/经验.md"
+    commands.add_raw(w, dp, "纪要.txt", "决定用 Redis 旁路缓存。\n\np99 从 220ms 降到 38ms。".encode("utf-8"), "bob")
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake(system, user, **k):   # 模拟 LLM:一条挂真实块 id、一条挂编造 id
+        ids = re.findall(r"\[([^\]]+#c\d+)\]", user)
+        real = ids[0] if ids else "纪要.txt#c1"
+        return f"## 关键决策\n- 上 Redis 旁路缓存 [[src:{real}]]\n- 编造出处的一条 [[src:假.pdf#c9]]\n"
+
+    monkeypatch.setattr(llm, "complete", fake)
+    res = commands.extract_from_raw(w, dp, "bob")
+    assert res["chunks"] >= 1 and res["dropped"] == 1        # 编造锚点被丢弃
+    body = load(dp).body
+    assert "src:纪要.txt" in body and "假.pdf#c9" not in body  # 真实锚点留、幻觉锚点去
+    # 没有 raw / 没有 LLM 的边界
+    _mkdoc(tmp_path / "经验/空的/经验.md", "owner: bob", "## 情境\nx\n")
+    with pytest.raises(ValueError):
+        commands.extract_from_raw(w, tmp_path / "经验/空的/经验.md", "bob")
 
 
 def test_search_corpus_ranks_across_docs(tmp_path):

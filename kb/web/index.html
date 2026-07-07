@@ -155,6 +155,9 @@
   .rawmeta { flex:1; min-width:0; }
   .rawmeta a { color:var(--fg); text-decoration:none; } .rawmeta a:hover { color:var(--acc); }
   .rawmeta .hint { display:block; margin-top:1px; }
+  .srcchip { display:inline-block; text-decoration:none; font-size:11px; padding:0 3px; margin:0 1px; border-radius:5px;
+    background:color-mix(in srgb, var(--acc) 14%, transparent); vertical-align:baseline; }
+  .srcchip:hover { background:color-mix(in srgb, var(--acc) 30%, transparent); }
   .modal label { display:block; margin:10px 0 4px; color:var(--mut); font-size:12px; }
   input.txt, select { width:100%; background:var(--panel); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:8px 10px; margin:4px 0 10px; font-family:inherit; }
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
@@ -293,7 +296,7 @@ async function api(path, opts){ const r = await fetch(path, opts); let j={};
 // AI 类接口:调用期间显示持久"处理中"提示条(带已用秒数),避免长耗时被误判为卡死。
 const AI_LABELS = { "/api/draft":"AI 起草中", "/api/compile":"AI 编译中", "/api/critic":"AI 完整性检测中",
   "/api/insight":"AI 通读全文中", "/api/restructure":"AI 整理并入中", "/api/deposit":"AI 沉淀中",
-  "/api/propose":"生成语义 diff 中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中" };
+  "/api/propose":"生成语义 diff 中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中", "/api/raw/extract":"AI 从原始依据提取中" };
 let _aiTimer=null;
 function aiBusy(label){
   const b=$("#aibusy"), t=$("#aibusyText"); if(!b) return;
@@ -613,8 +616,13 @@ function rawPanel(d){
     ? `<textarea id="noteEd" style="min-height:180px">${esc(d.note||"")}</textarea>
        <div class="row" style="margin-top:6px"><button class="primary" onclick="saveNote()">保存说明</button></div>`
     : `<div class="mdbody card">${d.note?mdToHtml(d.note):'<span class="muted">(未填写说明)</span>'}</div>`;
+  const extractBtn = (mine && srcs.length) ? `<div class="row" style="margin:10px 0 4px">
+      <button class="primary" ${state.llm_available?'':'disabled title="需接入 API key"'} onclick="extractRaw()">🧪 从原始依据提取知识文档</button>
+      <span class="hint">AI 只依据下列 raw + 说明生成正文,每条知识点挂可点回原件的来源锚点(编造的出处会被丢弃)。会覆盖当前正文(git 留旧版)。</span>
+    </div>` : "";
   return `<div class="docscroll">
-    <div class="hint" style="margin-bottom:10px">📎 <b>原始依据</b> = 这份知识的证据来源。知识文档由这些 raw + 下方说明提炼而来,每个知识点将可回溯到原件(提取带溯源见后续阶段)。原始文件存对象存储、不进 git,按项目隔离。</div>
+    <div class="hint" style="margin-bottom:10px">📎 <b>原始依据</b> = 这份知识的证据来源。知识文档由这些 raw + 下方说明提炼而来,每个知识点可回溯到原件。原始文件存对象存储、不进 git,按项目隔离。</div>
+    ${extractBtn}
     <h3 style="font-size:15px;margin:4px 0 8px">原始文件</h3>${rows}${uploader}
     <h3 style="font-size:15px;margin:18px 0 8px">说明<span class="hint"> · 人填:这些 raw 是什么、背景、口径、注意事项</span></h3>${noteBox}
   </div>`;
@@ -639,6 +647,15 @@ async function delRaw(name){
 async function saveNote(){
   try{ await post("/api/note",{path:cur.path,text:$("#noteEd").value}); toast("说明已保存 ✓"); await openDoc(cur.path); }
   catch(e){ toast(e.message,false); }
+}
+async function extractRaw(){
+  if(!await uiConfirm("从原始依据提取知识文档?\n\nAI 只依据已上传的 raw + 说明生成正文,每条挂来源锚点。会覆盖当前正文(旧版在 git 里可回溯)。")) return;
+  try{ const j = await post("/api/raw/extract", {path:cur.path});
+    let msg = "已提取 ✓ 用了 "+j.chunks+" 个证据块";
+    if(j.dropped) msg += "、丢弃 "+j.dropped+" 个编造出处";
+    if(j.skipped && j.skipped.length) msg += "(图片/视频等 "+j.skipped.length+" 个暂未纳入)";
+    toast(msg); tab="内容"; await openDoc(cur.path);   // 跳到内容看提取结果
+  }catch(e){ toast(e.message,false); }
 }
 
 function actions(){
@@ -1359,6 +1376,8 @@ function mdToHtml(md){
   if(!md || !md.trim()) return '<p class="muted">(空文档)</p>';
   md = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");   // 阅读时隐藏 frontmatter
   const inl = s => esc(s)
+    .replace(/\[\[src:([^\]]+)\]\]/g, (m,id)=>{ const f=id.split('#')[0];
+      return `<a class="srcchip" href="/api/raw/file?path=${encodeURIComponent((cur&&cur.path)||'')}&name=${encodeURIComponent(f)}" target="_blank" rel="noopener" title="来源依据:${esc(id)}(点击看原件)">📎</a>`; })
     .replace(/&lt;!--\s*OQ:(Q\d+)[^&]*--&gt;/g, '<span class="oqmark" title="开放问题 $1">❓$1</span>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')

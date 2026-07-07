@@ -704,6 +704,97 @@ def set_note(workspace: ws.Workspace, doc_path: Path, text: str, by: str) -> Non
         _commit(workspace, [workspace.rel(np)], f"说明 → {workspace.rel(doc_path)} (by {by})", by)
 
 
+# --- 从原始依据提取知识(带可验证溯源锚点)------------------------------------
+
+_EXTRACT_CHUNK_CHARS = 1400        # 单块最大字符(过长切分)
+_EXTRACT_TOTAL_BUDGET = 24000      # 喂给模型的证据总字符上限(超出截断并提示)
+_TEXT_RAW_TYPES = {"pdf", "doc", "text", "html", "table"}   # 可抽文本的 raw(图片/视频/音频待视觉/转写)
+_ANCHOR_RE = re.compile(r"\[\[src:([^\]]+)\]\]")
+
+
+def _chunk_raw(workspace: ws.Workspace, doc_path: Path) -> tuple[list[dict], list[str]]:
+    """把该文档的可抽文本 raw 切成带 id 的证据块 [{id, source, text}]。id = <文件名>#c<n>。
+    返回 (chunks, skipped_names)。图片/视频/音频这类需视觉/转写的暂不纳入(列进 skipped)。"""
+    from . import extract
+    chunks: list[dict] = []
+    skipped: list[str] = []
+    total = 0
+    for s in load_sources(workspace, doc_path):
+        name = s.get("name", "")
+        if s.get("type") not in _TEXT_RAW_TYPES:
+            skipped.append(name)
+            continue
+        try:
+            text = extract.extract_text(name, workspace.blobs.get(workspace.blob_ns(doc_path), name))
+        except Exception:  # noqa: BLE001 — 单个 raw 抽取失败不该阻断其余
+            skipped.append(name)
+            continue
+        n = 0
+        for para in re.split(r"\n\s*\n", text):
+            para = para.strip()
+            if not para:
+                continue
+            for i in range(0, len(para), _EXTRACT_CHUNK_CHARS):
+                piece = para[i:i + _EXTRACT_CHUNK_CHARS]
+                if total + len(piece) > _EXTRACT_TOTAL_BUDGET:
+                    return chunks, skipped
+                n += 1
+                total += len(piece)
+                chunks.append({"id": f"{name}#c{n}", "source": name, "text": piece})
+    return chunks, skipped
+
+
+def _validate_anchors(body: str, valid_ids: set) -> tuple[str, int]:
+    """校验正文里的 [[src:id]] 锚点:id 必须是真实证据块 id,否则当幻觉丢弃(去掉该锚点标记)。
+    返回 (清洗后的正文, 丢弃条数)。这是防"提炼文档编造出处"的关键一关(DESIGN 溯源)。"""
+    dropped = 0
+
+    def _sub(m):
+        nonlocal dropped
+        if m.group(1).strip() in valid_ids:
+            return m.group(0)
+        dropped += 1
+        return ""
+
+    return _ANCHOR_RE.sub(_sub, body), dropped
+
+
+_EXTRACT_SKELETON = {
+    "经验": "## 情境快照\n## 关键决策\n## 为什么这么决\n## 结果\n## 可复用教训\n## 适用边界",
+    "调研": "## 调研背景与目的\n## 现状描述\n## 关键发现\n## 涉及系统 / 数据 / 角色\n## 待确认问题\n## 参考与来源",
+}
+
+
+def extract_from_raw(workspace: ws.Workspace, doc_path: Path, author: str) -> dict:
+    """从该文档的原始依据(raw 证据块)+ 人填说明,提炼出带**可验证溯源锚点**的知识正文,写入文档。
+    每条知识点挂 [[src:<真实块id>]];编造的锚点会被校验丢弃。LLM 在锁外,只锁写盘+提交。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    srcs = load_sources(workspace, doc_path)
+    if not srcs:
+        raise ValueError("还没有原始依据 —— 先在「原始依据」里上传 raw 文件再提取。")
+    if not llm.available():
+        raise RuntimeError("AI 不可用:请先接入 ANTHROPIC_API_KEY")
+    chunks, skipped = _chunk_raw(workspace, doc_path)
+    if not chunks:
+        raise ValueError("没有可提取的文本证据(图片/视频等需视觉/转写,暂不支持;或抽取失败)。")
+    doc = load(doc_path)
+    dtype = "调研" if doc_path.name == "调研.md" else "经验"
+    corpus = "\n\n".join(f"[{c['id']}]\n{c['text']}" for c in chunks)
+    body = llm.complete(   # LLM 锁外
+        prompts.EXTRACT_SYSTEM,
+        prompts.EXTRACT_USER.format(note=get_note(workspace, doc_path) or "(无)", chunks=corpus,
+                                    skeleton=_EXTRACT_SKELETON.get(dtype, _EXTRACT_SKELETON["经验"])),
+    )
+    body, dropped = _validate_anchors(_strip_open_questions(body), {c["id"] for c in chunks})
+    rel = workspace.rel(doc_path)
+    with vcs.GIT_LOCK:   # 只锁写盘 + 重建记忆 + 提交
+        Document(path=doc_path, frontmatter=doc.frontmatter, body="\n" + body.strip() + "\n").save()
+        _commit(workspace, [workspace.rel(doc_path.parent if ws.is_unit_doc(doc_path) else doc_path), *memory.refresh(workspace)],
+                f"extract from raw → {rel} (by {author})", author)
+    return {"chunks": len(chunks), "dropped": dropped, "skipped": skipped}
+
+
 # --- contract (对齐文件) -----------------------------------------------------
 
 def _set_folder(p: Path, folder: str) -> None:

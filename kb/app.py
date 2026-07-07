@@ -548,6 +548,16 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             raise HTTPException(404, str(e))
         return {"ok": True}
 
+    @app.post("/api/raw/extract")
+    def raw_extract(body: dict = Body(...), user: str = Depends(current_user)):
+        """从原始依据(raw)+ 说明提炼带溯源锚点的知识正文,写入文档。owner/管理员。LLM 在命令内锁外跑。"""
+        p = abspath(body["path"])
+        require_owner(p, user, "从原始依据提取")
+        try:
+            return {"ok": True, **commands.extract_from_raw(workspace, p, user)}
+        except (ValueError, RuntimeError, FileNotFoundError) as e:
+            raise HTTPException(400, str(e))
+
     @app.get("/api/note")
     def get_note(path: str, user: str = Depends(current_user)):
         return {"note": commands.get_note(workspace, abspath(path))}
