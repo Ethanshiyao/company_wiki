@@ -103,6 +103,27 @@ class Workspace:
     def conflicts_file(self) -> Path:
         return self.memory_dir / "conflicts.md"
 
+    # --- raw 依据 + 说明(溯源:知识文档由这些原始文件 + 人填说明提炼而来)---
+    def doc_dir(self, doc_path: Path) -> Path:
+        """文档目录:目录型文档(经验/调研/工程转化)取其父目录;单文件文档取其所在目录。"""
+        from pathlib import Path as _P
+        p = _P(doc_path)
+        return p.parent if p.name in UNIT_DOC_FILES else p.parent
+
+    def note_path(self, doc_path: Path) -> Path:
+        return self.doc_dir(doc_path) / "说明.md"          # 人填的说明文档(raw 的上下文/口径)
+
+    def sources_path(self, doc_path: Path) -> Path:
+        return self.doc_dir(doc_path) / "sources.json"     # raw 依据清单(git 追踪的溯源底账)
+
+    def blob_ns(self, doc_path: Path) -> str:
+        return self.rel(self.doc_dir(doc_path))            # blob 命名空间 = 文档目录相对路径
+
+    @property
+    def blobs(self):
+        from . import blobstore
+        return blobstore.LocalBlobStore(self.root)
+
     # --- discovery ---
     def experience_docs(self) -> list[Path]:
         return sorted(self.experience_dir.glob("*/经验.md"))

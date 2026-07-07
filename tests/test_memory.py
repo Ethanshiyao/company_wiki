@@ -294,6 +294,32 @@ def test_rename_doc_sets_title_keeps_slug(tmp_path):
     assert load(dp).frontmatter.get("title") == "管理员改的"
 
 
+def test_raw_sources_and_note(tmp_path):
+    """溯源基座:raw 依据存 blob(不进 git)+ 登记 sources.json(git 追踪);说明.md 可读写。"""
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    _mkdoc(tmp_path / "经验/订单缓存/经验.md", "owner: bob", "## 情境\nx\n")
+    w = ws.Workspace(tmp_path)
+    dp = tmp_path / "经验/订单缓存/经验.md"
+    # 上传两份 raw,登记进 sources.json;字节落在 .kb/raw(不进 git 文本树)
+    e1 = commands.add_raw(w, dp, "调研纪要.pdf", b"%PDF-1.4 fake", "bob", note="现场调研")
+    commands.add_raw(w, dp, "样本.png", b"\x89PNG fake", "bob")
+    srcs = commands.load_sources(w, dp)
+    assert {s["name"] for s in srcs} == {"调研纪要.pdf", "样本.png"}
+    assert e1["sha256"] and e1["type"] == "pdf" and e1["size"] == len(b"%PDF-1.4 fake")
+    assert (tmp_path / ".kb/raw/经验/订单缓存/调研纪要.pdf").exists()          # 字节在 blob store
+    assert w.blobs.get(w.blob_ns(dp), "样本.png") == b"\x89PNG fake"
+    # 说明.md 读写
+    commands.set_note(w, dp, "这些 raw 是 06/25 现场采集的原件,以主单为准。", "bob")
+    assert "现场采集" in commands.get_note(w, dp)
+    # 移除一条 raw
+    commands.remove_raw(w, dp, "样本.png", "bob")
+    assert {s["name"] for s in commands.load_sources(w, dp)} == {"调研纪要.pdf"}
+    assert not (tmp_path / ".kb/raw/经验/订单缓存/样本.png").exists()
+    with pytest.raises(FileNotFoundError):
+        commands.remove_raw(w, dp, "不存在.pdf", "bob")
+
+
 def test_search_corpus_ranks_across_docs(tmp_path):
     (tmp_path / "memory").mkdir()
     (tmp_path / "constraints.md").write_text("x", encoding="utf-8")

@@ -15,7 +15,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import lint, llm, memory, oq, prompts, templates, vcs
+from . import blobstore, lint, llm, memory, oq, prompts, templates, vcs
 from . import workspace as ws
 from .frontmatter import Document, load, parse
 
@@ -635,6 +635,73 @@ def set_doc_folder(workspace: ws.Workspace, doc_path: Path, folder: str, author:
     doc.save()
     _commit(workspace, [workspace.rel(doc_path.parent if ws.is_unit_doc(doc_path) else doc_path)],
             f"move {workspace.rel(doc_path)} → 文件夹『{folder or '(根)'}』 (by {author})", author)
+
+
+# --- raw 依据 + 说明(溯源:知识文档由原始文件 + 人填说明提炼而来)------------------
+
+def load_sources(workspace: ws.Workspace, doc_path: Path) -> list:
+    """该文档的 raw 依据清单(sources.json)。每条: {name, sha256, size, type, by, date, note}。"""
+    p = workspace.sources_path(doc_path)
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except (ValueError, OSError):
+            return []
+    return []
+
+
+def _save_sources(workspace: ws.Workspace, doc_path: Path, srcs: list) -> str:
+    sp = workspace.sources_path(doc_path)
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    sp.write_text(json.dumps(srcs, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return workspace.rel(sp)
+
+
+def add_raw(workspace: ws.Workspace, doc_path: Path, filename: str, data: bytes, by: str, note: str = "") -> dict:
+    """把一份 raw 原始依据存入该文档的证据档(字节进 blob store,不进 git),并登记进 sources.json
+    (git 追踪的溯源底账)。返回该条目。同名内容不同 → blob 自动加短 hash 后缀。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    if not data:
+        raise ValueError("空文件")
+    meta = workspace.blobs.put(workspace.blob_ns(doc_path), filename, data)
+    entry = {**meta, "type": blobstore.guess_type(meta["name"]), "by": by, "date": _today(), "note": (note or "").strip()}
+    srcs = [s for s in load_sources(workspace, doc_path) if s.get("name") != entry["name"]]
+    srcs.append(entry)
+    rel = _save_sources(workspace, doc_path, srcs)
+    with vcs.GIT_LOCK:
+        _commit(workspace, [rel], f"raw + {entry['name']} → {workspace.rel(doc_path)} (by {by})", by)
+    return entry
+
+
+def remove_raw(workspace: ws.Workspace, doc_path: Path, name: str, by: str) -> None:
+    """移除一条 raw 依据(删 blob + 从 sources.json 摘除)。"""
+    srcs = load_sources(workspace, doc_path)
+    kept = [s for s in srcs if s.get("name") != name]
+    if len(kept) == len(srcs):
+        raise FileNotFoundError(f"raw 不存在: {name}")
+    workspace.blobs.delete(workspace.blob_ns(doc_path), name)
+    rel = _save_sources(workspace, doc_path, kept)
+    with vcs.GIT_LOCK:
+        _commit(workspace, [rel], f"raw - {name} → {workspace.rel(doc_path)} (by {by})", by)
+
+
+def get_note(workspace: ws.Workspace, doc_path: Path) -> str:
+    """读该文档的说明.md(人填的 raw 上下文/口径);没有则空串。"""
+    p = workspace.note_path(doc_path)
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def set_note(workspace: ws.Workspace, doc_path: Path, text: str, by: str) -> None:
+    """写该文档的说明.md(人填)。它连同 raw 一起是知识文档的溯源依据。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    np = workspace.note_path(doc_path)
+    np.parent.mkdir(parents=True, exist_ok=True)
+    np.write_text(text or "", encoding="utf-8")
+    with vcs.GIT_LOCK:
+        _commit(workspace, [workspace.rel(np)], f"说明 → {workspace.rel(doc_path)} (by {by})", by)
 
 
 # --- contract (对齐文件) -----------------------------------------------------
