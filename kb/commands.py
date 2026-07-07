@@ -7,6 +7,7 @@ the platform stays usable. See DESIGN.md §13.
 
 from __future__ import annotations
 
+import base64
 import datetime as _dt
 import hashlib
 import json
@@ -708,20 +709,42 @@ def set_note(workspace: ws.Workspace, doc_path: Path, text: str, by: str) -> Non
 
 _EXTRACT_CHUNK_CHARS = 1400        # 单块最大字符(过长切分)
 _EXTRACT_TOTAL_BUDGET = 24000      # 喂给模型的证据总字符上限(超出截断并提示)
-_TEXT_RAW_TYPES = {"pdf", "doc", "text", "html", "table"}   # 可抽文本的 raw(图片/视频/音频待视觉/转写)
+_TEXT_RAW_TYPES = {"pdf", "doc", "text", "html", "table"}   # 可抽文本的 raw
+_IMG_MEDIA = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+_IMG_MAX_BYTES = 4_500_000         # 单图上限(<Anthropic 5MB);超限跳过
+_MAX_IMAGES = 8                    # 单次提取最多带几张图(控 token)
 _ANCHOR_RE = re.compile(r"\[\[src:([^\]]+)\]\]")
 
 
 def _chunk_raw(workspace: ws.Workspace, doc_path: Path) -> tuple[list[dict], list[str]]:
-    """把该文档的可抽文本 raw 切成带 id 的证据块 [{id, source, text}]。id = <文件名>#c<n>。
-    返回 (chunks, skipped_names)。图片/视频/音频这类需视觉/转写的暂不纳入(列进 skipped)。"""
+    """把该文档的 raw 切成带 id 的证据块。文本块 {id:<文件>#c<n>, kind:'text', text};
+    图片块 {id:<文件>#img, kind:'image', data, media_type}(走 Claude 视觉)。
+    返回 (chunks, skipped_names);视频/音频/不支持的图片格式暂不纳入(列进 skipped)。"""
     from . import extract
     chunks: list[dict] = []
     skipped: list[str] = []
-    total = 0
+    total, images = 0, 0
     for s in load_sources(workspace, doc_path):
         name = s.get("name", "")
-        if s.get("type") not in _TEXT_RAW_TYPES:
+        typ = s.get("type")
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if typ == "image" and ext in _IMG_MEDIA:          # 图片 → 视觉块
+            if images >= _MAX_IMAGES:
+                skipped.append(name)
+                continue
+            try:
+                data = workspace.blobs.get(workspace.blob_ns(doc_path), name)
+            except Exception:  # noqa: BLE001
+                skipped.append(name)
+                continue
+            if len(data) > _IMG_MAX_BYTES:
+                skipped.append(name)
+                continue
+            images += 1
+            chunks.append({"id": f"{name}#img", "source": name, "kind": "image",
+                           "data": data, "media_type": _IMG_MEDIA[ext]})
+            continue
+        if typ not in _TEXT_RAW_TYPES:                     # 视频/音频/其它 → 暂不纳入
             skipped.append(name)
             continue
         try:
@@ -740,7 +763,7 @@ def _chunk_raw(workspace: ws.Workspace, doc_path: Path) -> tuple[list[dict], lis
                     return chunks, skipped
                 n += 1
                 total += len(piece)
-                chunks.append({"id": f"{name}#c{n}", "source": name, "text": piece})
+                chunks.append({"id": f"{name}#c{n}", "source": name, "kind": "text", "text": piece})
     return chunks, skipped
 
 
@@ -777,15 +800,26 @@ def extract_from_raw(workspace: ws.Workspace, doc_path: Path, author: str) -> di
         raise RuntimeError("AI 不可用:请先接入 ANTHROPIC_API_KEY")
     chunks, skipped = _chunk_raw(workspace, doc_path)
     if not chunks:
-        raise ValueError("没有可提取的文本证据(图片/视频等需视觉/转写,暂不支持;或抽取失败)。")
+        raise ValueError("没有可提取的证据(视频/音频需转写,暂不支持;或抽取失败)。")
     doc = load(doc_path)
     dtype = "调研" if doc_path.name == "调研.md" else "经验"
-    corpus = "\n\n".join(f"[{c['id']}]\n{c['text']}" for c in chunks)
-    body = llm.complete(   # LLM 锁外
-        prompts.EXTRACT_SYSTEM,
-        prompts.EXTRACT_USER.format(note=get_note(workspace, doc_path) or "(无)", chunks=corpus,
-                                    skeleton=_EXTRACT_SKELETON.get(dtype, _EXTRACT_SKELETON["经验"])),
-    )
+    skeleton = _EXTRACT_SKELETON.get(dtype, _EXTRACT_SKELETON["经验"])
+    note = get_note(workspace, doc_path) or "(无)"
+    if any(c["kind"] == "image" for c in chunks):   # 有图 → 多模态(文字块 + 图片块),LLM 锁外
+        content = [{"type": "text", "text": prompts.EXTRACT_USER.format(
+            note=note, chunks="(证据块在本条消息里逐块给出,含文字与图片,每块前标有 [id])", skeleton=skeleton)}]
+        for c in chunks:
+            if c["kind"] == "text":
+                content.append({"type": "text", "text": f"[{c['id']}]\n{c['text']}"})
+            else:
+                content.append({"type": "text", "text": f"[{c['id']}] 下面这张图片:"})
+                content.append({"type": "image", "source": {"type": "base64",
+                                "media_type": c["media_type"], "data": base64.b64encode(c["data"]).decode("ascii")}})
+        body = llm.complete_blocks(prompts.EXTRACT_SYSTEM, content)
+    else:                                            # 纯文本 → 普通 complete
+        corpus = "\n\n".join(f"[{c['id']}]\n{c['text']}" for c in chunks)
+        body = llm.complete(prompts.EXTRACT_SYSTEM,
+                            prompts.EXTRACT_USER.format(note=note, chunks=corpus, skeleton=skeleton))
     body, dropped = _validate_anchors(_strip_open_questions(body), {c["id"] for c in chunks})
     rel = workspace.rel(doc_path)
     with vcs.GIT_LOCK:   # 只锁写盘 + 重建记忆 + 提交

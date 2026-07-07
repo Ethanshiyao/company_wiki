@@ -353,6 +353,38 @@ def test_extract_from_raw_writes_anchored_body(tmp_path, monkeypatch):
         commands.extract_from_raw(w, tmp_path / "经验/空的/经验.md", "bob")
 
 
+def test_extract_from_raw_handles_images(tmp_path, monkeypatch):
+    """图片 raw → Claude 视觉:切成 image 块、走 complete_blocks(多模态),锚点照样校验。"""
+    from kb import llm
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    _mkdoc(tmp_path / "经验/图证/经验.md", "owner: bob", "## 情境\nx\n")
+    w = ws.Workspace(tmp_path)
+    dp = tmp_path / "经验/图证/经验.md"
+    commands.add_raw(w, dp, "流程图.png", b"\x89PNG\r\n\x1a\n fake-image-bytes", "bob")
+    chunks, skipped = commands._chunk_raw(w, dp)
+    assert len(chunks) == 1 and chunks[0]["kind"] == "image"
+    assert chunks[0]["id"] == "流程图.png#img" and chunks[0]["media_type"] == "image/png"
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    captured = {}
+
+    def fake_blocks(system, content, **k):   # 多模态路径
+        captured["content"] = content
+        return "## 情境快照\n- 流程分三步 [[src:流程图.png#img]]\n- 编造出处 [[src:无此图.png#img]]\n"
+
+    def no_text(*a, **k):
+        raise AssertionError("有图时应走 complete_blocks,不该用纯文本 complete")
+
+    monkeypatch.setattr(llm, "complete_blocks", fake_blocks)
+    monkeypatch.setattr(llm, "complete", no_text)
+    res = commands.extract_from_raw(w, dp, "bob")
+    assert res["dropped"] == 1                                   # 编造锚点丢弃
+    assert any(b.get("type") == "image" for b in captured["content"])  # 确实把图片当 image 块喂了
+    body = load(dp).body
+    assert "src:流程图.png#img" in body and "无此图.png#img" not in body
+
+
 def test_search_corpus_ranks_across_docs(tmp_path):
     (tmp_path / "memory").mkdir()
     (tmp_path / "constraints.md").write_text("x", encoding="utf-8")

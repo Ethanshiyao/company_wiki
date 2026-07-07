@@ -106,6 +106,26 @@ def complete(
     return "".join(b.text for b in msg.content if b.type == "text").strip()
 
 
+def complete_blocks(system: str, content: list, *, effort: str = "high", max_tokens: int = 32000) -> str:
+    """多模态 complete:content 是内容块列表(text / image 块),给"带图片的原始依据提取"用。
+    Claude 原生支持图片输入;image 块格式见 Anthropic messages API。"""
+    client = _client()
+    model = _model()
+    try:
+        with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            thinking={"type": "adaptive"},
+            output_config={"effort": effort},
+            system=system,
+            messages=[{"role": "user", "content": content}],
+        ) as stream:
+            msg = stream.get_final_message()
+    except Exception as e:  # noqa: BLE001
+        raise _llm_error(model, e) from e
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
+
+
 def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000) -> str:
     """多轮对话:messages 是 [{role:'user'|'assistant', content:str}] 列表。"""
     client = _client()

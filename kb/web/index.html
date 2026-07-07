@@ -653,7 +653,7 @@ async function extractRaw(){
   try{ const j = await post("/api/raw/extract", {path:cur.path});
     let msg = "已提取 ✓ 用了 "+j.chunks+" 个证据块";
     if(j.dropped) msg += "、丢弃 "+j.dropped+" 个编造出处";
-    if(j.skipped && j.skipped.length) msg += "(图片/视频等 "+j.skipped.length+" 个暂未纳入)";
+    if(j.skipped && j.skipped.length) msg += "(视频/音频等 "+j.skipped.length+" 个暂未纳入)";
     toast(msg); tab="内容"; await openDoc(cur.path);   // 跳到内容看提取结果
   }catch(e){ toast(e.message,false); }
 }
