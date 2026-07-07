@@ -385,6 +385,21 @@ def test_extract_from_raw_handles_images(tmp_path, monkeypatch):
     assert "src:流程图.png#img" in body and "无此图.png#img" not in body
 
 
+def test_chunk_pdf_by_page(tmp_path, monkeypatch):
+    """PDF 按页切:锚点带页号 #p<n>(可精确跳页),空页跳过、页号不错位。"""
+    from kb import extract
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    _mkdoc(tmp_path / "经验/pdf证/经验.md", "owner: bob", "## 情境\nx\n")
+    w = ws.Workspace(tmp_path)
+    dp = tmp_path / "经验/pdf证/经验.md"
+    commands.add_raw(w, dp, "报告.pdf", b"%PDF fake", "bob")
+    monkeypatch.setattr(extract, "pdf_pages", lambda data: ["第一页:结论A", "", "第三页:结论C"])
+    chunks, skipped = commands._chunk_raw(w, dp)
+    assert [c["id"] for c in chunks] == ["报告.pdf#p1", "报告.pdf#p3"]   # 空页跳过,页号保留
+    assert all(c["kind"] == "text" for c in chunks)
+
+
 def test_search_corpus_ranks_across_docs(tmp_path):
     (tmp_path / "memory").mkdir()
     (tmp_path / "constraints.md").write_text("x", encoding="utf-8")

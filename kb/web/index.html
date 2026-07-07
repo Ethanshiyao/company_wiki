@@ -1377,7 +1377,8 @@ function mdToHtml(md){
   md = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");   // 阅读时隐藏 frontmatter
   const inl = s => esc(s)
     .replace(/\[\[src:([^\]]+)\]\]/g, (m,id)=>{ const f=id.split('#')[0];
-      return `<a class="srcchip" href="/api/raw/file?path=${encodeURIComponent((cur&&cur.path)||'')}&name=${encodeURIComponent(f)}" target="_blank" rel="noopener" title="来源依据:${esc(id)}(点击看原件)">📎</a>`; })
+      const pm=id.match(/#p(\d+)$/), frag=pm?('#page='+pm[1]):'', label=pm?('📎p'+pm[1]):'📎';
+      return `<a class="srcchip" href="/api/raw/file?path=${encodeURIComponent((cur&&cur.path)||'')}&name=${encodeURIComponent(f)}${frag}" target="_blank" rel="noopener" title="来源依据:${esc(id)}(点击看原件${pm?' 第'+pm[1]+'页':''})">${label}</a>`; })
     .replace(/&lt;!--\s*OQ:(Q\d+)[^&]*--&gt;/g, '<span class="oqmark" title="开放问题 $1">❓$1</span>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')

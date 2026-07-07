@@ -119,7 +119,8 @@ def _html(data: bytes) -> str:
     return text
 
 
-def _pdf(data: bytes) -> str:
+def pdf_pages(data: bytes) -> list[str]:
+    """按页返回 PDF 文本(1 页 1 条,含空页占位)。供溯源"按页精确锚点"用(id=<file>#p<n>)。"""
     try:
         from pypdf import PdfReader
     except ImportError as e:
@@ -128,8 +129,11 @@ def _pdf(data: bytes) -> str:
         reader = PdfReader(io.BytesIO(data))
     except Exception as e:  # noqa: BLE001
         raise ExtractError(f"PDF 解析失败: {e}") from e
-    pages = [(p.extract_text() or "").strip() for p in reader.pages]
-    text = "\n\n".join(p for p in pages if p)
+    return [(p.extract_text() or "").strip() for p in reader.pages]
+
+
+def _pdf(data: bytes) -> str:
+    text = "\n\n".join(p for p in pdf_pages(data) if p)
     if not text.strip():
         raise ExtractError("PDF 没提取到文本(可能是扫描件/图片 PDF,需 OCR,暂不支持)")
     return text

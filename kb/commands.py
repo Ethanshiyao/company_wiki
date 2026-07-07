@@ -747,8 +747,25 @@ def _chunk_raw(workspace: ws.Workspace, doc_path: Path) -> tuple[list[dict], lis
         if typ not in _TEXT_RAW_TYPES:                     # 视频/音频/其它 → 暂不纳入
             skipped.append(name)
             continue
-        try:
-            text = extract.extract_text(name, workspace.blobs.get(workspace.blob_ns(doc_path), name))
+        blob = workspace.blobs.get(workspace.blob_ns(doc_path), name)
+        if typ == "pdf":                                   # PDF → 按页切,锚点带页号 #p<n>(可精确跳页)
+            try:
+                pages = extract.pdf_pages(blob)
+            except Exception:  # noqa: BLE001
+                skipped.append(name)
+                continue
+            for pno, ptext in enumerate(pages, 1):
+                ptext = (ptext or "").strip()
+                if not ptext:
+                    continue
+                piece = ptext[:_EXTRACT_CHUNK_CHARS * 2]   # 单页过长截断,页号锚点不变
+                if total + len(piece) > _EXTRACT_TOTAL_BUDGET:
+                    return chunks, skipped
+                total += len(piece)
+                chunks.append({"id": f"{name}#p{pno}", "source": name, "kind": "text", "text": piece})
+            continue
+        try:                                               # 其它文本(txt/html/doc/表格)→ 按段切 #c<n>
+            text = extract.extract_text(name, blob)
         except Exception:  # noqa: BLE001 — 单个 raw 抽取失败不该阻断其余
             skipped.append(name)
             continue
