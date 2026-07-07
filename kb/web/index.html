@@ -613,7 +613,10 @@ function rawPanel(d){
       <div class="row" style="margin-top:8px"><button class="primary" onclick="uploadRaw()">⬆ 上传</button></div>
     </div>` : "";
   const noteBox = mine
-    ? `<textarea id="noteEd" style="min-height:180px">${esc(d.note||"")}</textarea>
+    ? `<div class="hint" style="margin:2px 0 6px">可直接填写,或从文件导入(追加到下方,记得点保存):
+         <input type="file" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" onchange="importNote(this)" style="margin-left:6px">
+         <span class="hint" id="noteImpStatus"></span></div>
+       <textarea id="noteEd" style="min-height:180px" placeholder="这些 raw 是什么、该怎么读、重点提取什么…(AI 提取时把这段当作上下文与指引)">${esc(d.note||"")}</textarea>
        <div class="row" style="margin-top:6px"><button class="primary" onclick="saveNote()">保存说明</button></div>`
     : `<div class="mdbody card">${d.note?mdToHtml(d.note):'<span class="muted">(未填写说明)</span>'}</div>`;
   const extractBtn = (mine && srcs.length) ? `<div class="row" style="margin:10px 0 4px">
@@ -644,6 +647,12 @@ async function delRaw(name){
   try{ await post("/api/raw/delete",{path:cur.path,name}); toast("已删除 ✓"); await openDoc(cur.path); }
   catch(e){ toast(e.message,false); }
 }
+async function importNote(input){   // 从文件导入说明(抽文本 → 追加到说明框;说明是提取的上下文/指引)
+  const f=input.files[0]; if(!f) return; const st=$("#noteImpStatus"); if(st) st.textContent="解析中…";
+  try{ const b64=await fileToB64(f); const j=await post("/api/extract",{filename:f.name,b64});
+    const ta=$("#noteEd"); ta.value = (ta.value.trim()? ta.value.trim()+"\n\n":"") + (j.text||"");
+    if(st) st.textContent=`已导入 ${f.name}(${j.chars} 字),记得点「保存说明」`;
+  }catch(e){ if(st) st.textContent=""; toast(e.message,false); } }
 async function saveNote(){
   try{ await post("/api/note",{path:cur.path,text:$("#noteEd").value}); toast("说明已保存 ✓"); await openDoc(cur.path); }
   catch(e){ toast(e.message,false); }
