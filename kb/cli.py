@@ -17,33 +17,8 @@ from . import workspace as ws
 
 
 def _load_dotenv() -> None:
-    """Load KEY=value lines from ./.env (and $KB_WORKSPACE/.env) into the env,
-    without overriding values already set. Zero-dependency; explicit exports win.
-    Lets you put ANTHROPIC_API_KEY / KB_SECRET in a .env once instead of exporting
-    in every shell."""
-    candidates = [Path(".env")]
-    wsroot = os.environ.get("KB_WORKSPACE")
-    if wsroot:
-        candidates.append(Path(wsroot) / ".env")
-    seen: set[Path] = set()
-    for p in candidates:
-        rp = p.resolve()
-        if rp in seen or not p.exists():
-            continue
-        seen.add(rp)
-        for line in p.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("export "):
-                line = line[len("export "):]
-            key, sep, val = line.partition("=")
-            if not sep:
-                continue
-            key = key.strip()
-            val = val.strip().strip('"').strip("'")
-            if key and key not in os.environ:
-                os.environ[key] = val
+    """加载 .env(委托给 workspace.load_dotenv,与 reload 工厂共用同一实现)。"""
+    ws.load_dotenv()
 
 
 def _ws() -> ws.Workspace:

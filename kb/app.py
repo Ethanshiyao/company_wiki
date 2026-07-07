@@ -798,8 +798,10 @@ def get_app() -> FastAPI:
     """Factory for `uvicorn kb.app:get_app --factory`(热加载用)。
 
     reload 子进程会重新 import 本模块并调用本工厂,因此它必须从 KB_WORKSPACE
-    环境变量(由 run() 在开启 reload 时设好)重新发现工作区。
+    环境变量(由 run() 在开启 reload 时设好)重新发现工作区,并**自行加载 .env**
+    (reload 子进程不走 CLI 的 _load_dotenv,不加载就会丢掉 ANTHROPIC_API_KEY)。
     """
+    ws.load_dotenv()
     return create_app(ws.discover())
 
 

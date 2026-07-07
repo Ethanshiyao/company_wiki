@@ -18,6 +18,35 @@ from . import frontmatter
 from . import vcs
 
 DOC_PREFIXES = ("经验/", "工程转化/", "调研/", "shared/contracts/", "canonical/")
+
+
+def load_dotenv() -> None:
+    """把 ./.env 和 $KB_WORKSPACE/.env 的 KEY=value 载入环境(不覆盖已设的)。零依赖。
+    让 ANTHROPIC_API_KEY / KB_SECRET 写一次 .env 即可,不必每个 shell 都 export。
+    CLI 启动 **和** reload 工厂(app.get_app)都要调 —— reload 子进程不走 CLI,
+    不在工厂里加载就会丢掉 .env 里的 key(表现为界面"未接入 API key")。"""
+    candidates = [Path(".env")]
+    wsroot = os.environ.get("KB_WORKSPACE")
+    if wsroot:
+        candidates.append(Path(wsroot) / ".env")
+    seen: set = set()
+    for p in candidates:
+        rp = p.resolve()
+        if rp in seen or not p.exists():
+            continue
+        seen.add(rp)
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):]
+            key, sep, val = line.partition("=")
+            if not sep:
+                continue
+            key, val = key.strip(), val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
 TRASH_PURGE_DAYS = 30   # 删除满此天数的文档从垃圾桶消失、不再可恢复(自动清除)
 
 # Inline anchor that binds a span of prose to an open question, e.g.
