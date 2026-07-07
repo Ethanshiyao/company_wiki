@@ -666,25 +666,25 @@ def add_raw(workspace: ws.Workspace, doc_path: Path, filename: str, data: bytes,
         raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
     if not data:
         raise ValueError("空文件")
-    meta = workspace.blobs.put(workspace.blob_ns(doc_path), filename, data)
+    meta = workspace.blobs.put(workspace.blob_ns(doc_path), filename, data)   # 大文件 I/O 放锁外
     entry = {**meta, "type": blobstore.guess_type(meta["name"]), "by": by, "date": _today(), "note": (note or "").strip()}
-    srcs = [s for s in load_sources(workspace, doc_path) if s.get("name") != entry["name"]]
-    srcs.append(entry)
-    rel = _save_sources(workspace, doc_path, srcs)
-    with vcs.GIT_LOCK:
+    with vcs.GIT_LOCK:   # sources.json 的读-改-写 + 提交 全在锁内 —— 并发上传同一篇不会互相丢更新
+        srcs = [s for s in load_sources(workspace, doc_path) if s.get("name") != entry["name"]]
+        srcs.append(entry)
+        rel = _save_sources(workspace, doc_path, srcs)
         _commit(workspace, [rel], f"raw + {entry['name']} → {workspace.rel(doc_path)} (by {by})", by)
     return entry
 
 
 def remove_raw(workspace: ws.Workspace, doc_path: Path, name: str, by: str) -> None:
-    """移除一条 raw 依据(删 blob + 从 sources.json 摘除)。"""
-    srcs = load_sources(workspace, doc_path)
-    kept = [s for s in srcs if s.get("name") != name]
-    if len(kept) == len(srcs):
-        raise FileNotFoundError(f"raw 不存在: {name}")
-    workspace.blobs.delete(workspace.blob_ns(doc_path), name)
-    rel = _save_sources(workspace, doc_path, kept)
+    """移除一条 raw 依据(删 blob + 从 sources.json 摘除)。读-改-写全在锁内。"""
     with vcs.GIT_LOCK:
+        srcs = load_sources(workspace, doc_path)
+        kept = [s for s in srcs if s.get("name") != name]
+        if len(kept) == len(srcs):
+            raise FileNotFoundError(f"raw 不存在: {name}")
+        workspace.blobs.delete(workspace.blob_ns(doc_path), name)
+        rel = _save_sources(workspace, doc_path, kept)
         _commit(workspace, [rel], f"raw - {name} → {workspace.rel(doc_path)} (by {by})", by)
 
 
@@ -700,9 +700,37 @@ def set_note(workspace: ws.Workspace, doc_path: Path, text: str, by: str) -> Non
         raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
     np = workspace.note_path(doc_path)
     np.parent.mkdir(parents=True, exist_ok=True)
-    np.write_text(text or "", encoding="utf-8")
-    with vcs.GIT_LOCK:
+    with vcs.GIT_LOCK:   # 写 + 提交 在锁内(与并发的 add_raw/其它写串行)
+        np.write_text(text or "", encoding="utf-8")
         _commit(workspace, [workspace.rel(np)], f"说明 → {workspace.rel(doc_path)} (by {by})", by)
+
+
+def create_shell(workspace: ws.Workspace, doc_type: str, slug: str, author: str, folder: str = "") -> Path:
+    """建空壳知识文档(不调 AI):只写 frontmatter + 占位正文。供"原始依据优先"流程——
+    先建壳 → 上传 raw + 填说明 → 「从原始依据提取」。仅 经验 / 调研。"""
+    slug = (slug or "").strip().replace("/", "-")
+    if not slug:
+        raise ValueError("目录名不能为空")
+    if doc_type == "调研":
+        out, name = workspace.research_dir / slug / "调研.md", "调研"
+    elif doc_type == "经验":
+        out, name = workspace.experience_dir / slug / "经验.md", "经验"
+    else:
+        raise ValueError("只支持 经验 / 调研 建空壳")
+    if out.exists():
+        raise FileExistsError(f"已存在同名文档: {workspace.rel(out)}")
+    fm = {"owner": author, "author": author, "source_type": "亲历" if name == "经验" else "调研",
+          "date": _today(), "status": "Draft", "entities": []}
+    if name == "经验":
+        fm["confidence"], fm["validation"] = "中", "未验证"
+    if _norm_folder(folder):
+        fm["folder"] = _norm_folder(folder)
+    body = "> 待从原始依据提取。到「📎 原始依据」上传 raw 文件 + 填说明,再点「从原始依据提取」。\n"
+    with vcs.GIT_LOCK:
+        _write_doc(out, fm, body)
+        _commit(workspace, [workspace.rel(out.parent), *memory.refresh(workspace)],
+                f"new {name} shell {workspace.rel(out)} (by {author})", author)
+    return out
 
 
 # --- 从原始依据提取知识(带可验证溯源锚点)------------------------------------

@@ -321,6 +321,49 @@ def test_raw_sources_and_note(tmp_path):
         commands.remove_raw(w, dp, "不存在.pdf", "bob")
 
 
+def test_concurrent_add_raw_no_lost_update(tmp_path):
+    """并发上传同一篇文档的多份 raw,sources.json 不丢更新(读-改-写在锁内)。"""
+    import threading
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    _mkdoc(tmp_path / "经验/并发/经验.md", "owner: bob", "## 情境\nx\n")
+    w = ws.Workspace(tmp_path)
+    dp = tmp_path / "经验/并发/经验.md"
+    errs = []
+
+    def up(i):
+        try:
+            commands.add_raw(w, dp, f"f{i}.txt", f"content {i}".encode(), "bob")
+        except Exception as e:  # noqa: BLE001
+            errs.append(e)
+
+    ts = [threading.Thread(target=up, args=(i,)) for i in range(12)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(5)
+    assert not errs, errs
+    names = {s["name"] for s in commands.load_sources(w, dp)}
+    assert names == {f"f{i}.txt" for i in range(12)}   # 12 份全在,无丢失
+
+
+def test_create_shell(tmp_path):
+    """建空壳文档(不调 AI):写好 frontmatter + 占位正文,可随后上传 raw + 提取。"""
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "constraints.md").write_text("x", encoding="utf-8")
+    w = ws.Workspace(tmp_path)
+    out = commands.create_shell(w, "经验", "订单缓存", "bob", folder="线上事故")
+    assert out.name == "经验.md" and out.exists()
+    fm = load(out).frontmatter
+    assert fm["owner"] == "bob" and fm["status"] == "Draft" and fm["folder"] == "线上事故"
+    with pytest.raises(FileExistsError):
+        commands.create_shell(w, "经验", "订单缓存", "bob")   # 重名
+    with pytest.raises(ValueError):
+        commands.create_shell(w, "经验", "  ", "bob")          # 空名
+    out2 = commands.create_shell(w, "调研", "NCA调研", "bob")
+    assert out2.name == "调研.md" and out2.exists()
+
+
 def test_extract_anchor_validation_drops_fabricated():
     body = "结论A [[src:纪要.txt#c1]]。结论B 引了不存在的块 [[src:假.pdf#c9]]。"
     clean, dropped = commands._validate_anchors(body, {"纪要.txt#c1"})

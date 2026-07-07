@@ -443,6 +443,18 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             tmp.unlink(missing_ok=True)
         return {"ok": True, "path": workspace.rel(out), "llm": llm.available()}
 
+    @app.post("/api/doc/shell")
+    def doc_shell(body: dict = Body(...), user: str = Depends(current_user)):
+        """建空壳知识文档(不调 AI),供"原始依据优先"流程:先建壳 → 传 raw+说明 → 提取。"""
+        try:
+            out = commands.create_shell(workspace, body.get("type", "经验"), body.get("slug", ""),
+                                        user, folder=body.get("folder", ""))
+        except FileExistsError as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, "path": workspace.rel(out)}
+
     @app.post("/api/folder/new")
     def folder_new(body: dict = Body(...), user: str = Depends(current_user)):
         """登记一个归档文件夹(允许空、可嵌套 父/子);记录创建者。"""

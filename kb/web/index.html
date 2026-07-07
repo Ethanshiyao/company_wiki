@@ -1167,8 +1167,9 @@ function openDraft(folder){
     <label>目录名(slug)</label><input class="txt" id="dslug" placeholder="如 搜索限流踩坑">
     <label>一句话结论(可选,用于查重)</label><input class="txt" id="dclaim" placeholder="如 高频只读才上 Redis 缓存">
     <div id="simBox"></div>
-    ${state.llm_available?'':'<p class="err">需先接入 API key</p>'}
-    <div class="modalfoot"><button class="primary" ${state.llm_available?'':'disabled'} onclick="checkThenDraft()">起草</button></div>`);
+    <p class="hint" style="margin-top:8px">或走<b>原始依据优先</b>(推荐、可溯源):先建空壳 → 传 raw+说明 → 从依据提取。</p>
+    ${state.llm_available?'':'<p class="err">粘贴起草需 API key;"先建空壳"不需要</p>'}
+    <div class="modalfoot"><button onclick="createShell('经验')" title="先建空文档,再上传原始依据+说明、从依据提取(溯源更规范)">🗂 先建空壳 · 去传原始依据 →</button><button class="primary" ${state.llm_available?'':'disabled'} onclick="checkThenDraft()">起草</button></div>`);
 }
 async function checkThenDraft(){   // 创建"第一屏"去重(DESIGN §9):先查已有相似,再决定起草
   const slug=($("#dslug").value||"").trim(), claim=($("#dclaim").value||"").trim();
@@ -1198,13 +1199,22 @@ function openDraftResearch(folder){
     <span class="hint" id="impStatus"></span>
     <textarea id="rstext" style="min-height:160px;margin-top:8px" placeholder="把调研记录/现状/背景资料粘到这里,或上面导入文件…"></textarea>
     <label>目录名(slug)</label><input class="txt" id="rsslug" placeholder="如 NCA 窗口现状调研">
-    ${state.llm_available?'':'<p class="err">需先接入 API key</p>'}
-    <div class="modalfoot"><button class="primary" ${state.llm_available?'':'disabled'} onclick="submitResearch()">整理成纪要</button></div>`);
+    <p class="hint" style="margin-top:8px">或走<b>原始依据优先</b>(推荐、可溯源):先建空壳 → 传 raw+说明 → 从依据提取。</p>
+    ${state.llm_available?'':'<p class="err">粘贴整理需 API key;"先建空壳"不需要</p>'}
+    <div class="modalfoot"><button onclick="createShell('调研')" title="先建空文档,再上传原始依据+说明、从依据提取(溯源更规范)">🗂 先建空壳 · 去传原始依据 →</button><button class="primary" ${state.llm_available?'':'disabled'} onclick="submitResearch()">整理成纪要</button></div>`);
 }
 async function submitResearch(){
   const slug=($("#rsslug").value||"").trim(); if(!slug){ toast("先填目录名",false); return; }
   try{ const j = await post("/api/draft", {type:"调研", text:$("#rstext").value, slug, author:me(), folder:window._newFolder||""});
     closeModal(); await loadDocs(); await openDoc(j.path); toast("已生成调研纪要 ✓");
+  }catch(e){ toast(e.message,false); } }
+// 原始依据优先:建空壳文档(不调 AI)→ 落到「原始依据」tab,去上传 raw+说明,再提取
+async function createShell(type){
+  const slug=((type==="调研"?$("#rsslug"):$("#dslug")).value||"").trim();
+  if(!slug){ toast("先填目录名",false); return; }
+  try{ const j = await post("/api/doc/shell", {type, slug, folder:window._newFolder||""});
+    closeModal(); await loadDocs(); await openDoc(j.path); tab="原始依据"; render();
+    toast("已建空壳 —— 现在上传 raw + 填说明,再点「🧪 从原始依据提取」");
   }catch(e){ toast(e.message,false); } }
 
 // --- 新建共享契约(对齐文件)---
