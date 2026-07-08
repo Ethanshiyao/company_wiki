@@ -361,23 +361,26 @@ def clear_chat(workspace: ws.Workspace, user: str, path: str) -> None:
         f.unlink()
 
 
-def chat(workspace: ws.Workspace, path: str, messages: list[dict], user: str = "local") -> dict:
+def chat(workspace: ws.Workspace, path: str, messages: list[dict], user: str = "local", web: bool = False) -> dict:
     p = (workspace.root / path).resolve()
     if workspace.root not in p.parents or not p.exists():
         raise FileNotFoundError(f"文档不存在: {path}")
     doc = load(p)
-    # 给 LLM 的只保留干净的 role/content(matched 是 UI 用的,不喂模型)
+    # 给 LLM 的只保留干净的 role/content(matched/web 是 UI 用的,不喂模型)
     clean = [{"role": m["role"], "content": m["content"]} for m in messages if m.get("content")]
     last_user = next((m["content"] for m in reversed(clean) if m["role"] == "user"), "")
     context, matched = _chat_context(doc.body, last_user)
     sys = prompts.CHAT_SYSTEM.format(path=path, doc=context)
-    reply = llm.chat(sys, clean[-CHAT_SEND_TURNS:])   # 只发最近若干轮给模型(存储仍留 40,供翻阅)
-    # 持久化时保留历史 assistant 的 matched(命中段落),并给新回复带上 → 切文档后"定位跳转"入口不丢
-    to_save = [{"role": m["role"], "content": m["content"], **({"matched": m["matched"]} if m.get("matched") else {})}
+    res = llm.chat(sys, clean[-CHAT_SEND_TURNS:], web=web)   # 只发最近若干轮;web=True 开联网
+    reply, web_sources = res["text"], res["web_sources"]
+    # 持久化时保留历史 assistant 的 matched(命中段落)/web(联网来源)→ 切文档/刷新后跳转入口不丢
+    to_save = [{"role": m["role"], "content": m["content"],
+                **({"matched": m["matched"]} if m.get("matched") else {}),
+                **({"web": m["web"]} if m.get("web") else {})}
                for m in messages if m.get("content")]
-    to_save.append({"role": "assistant", "content": reply, "matched": matched})
+    to_save.append({"role": "assistant", "content": reply, "matched": matched, "web": web_sources})
     save_chat(workspace, user, path, to_save)
-    return {"reply": reply, "matched": matched}
+    return {"reply": reply, "matched": matched, "web": web_sources}
 
 
 # --- semantic diff ----------------------------------------------------------

@@ -281,6 +281,7 @@ const $ = s => document.querySelector(s);
 let state = {}, docs = [], cur = null, tab = "内容", editing = false, editBuf = "", chatMsgs = [], contentMode = "clean";
 let viewMode = "read";   // 内容视图:read(渲染阅读,默认) | split(分栏) | edit(编辑)
 let railTab = "qa";      // 右侧栏统一 tab:qa(语义问答) | insight(全篇洞察) | questions(留言&提问)
+let chatWeb = false;     // 语义问答是否开启联网(Claude web_search;模型自行决定是否搜,回复带来源)
 let insightCache = {};   // path -> {summary, suggestions}
 let docFilter = {q:"", owner:"", status:""}, collapsed = {};   // 侧栏:搜索/筛选 + 分组折叠
 let folders = {};   // {类型: [文件夹名...]} 归档登记表
@@ -906,8 +907,12 @@ function chatView(){
       ? `<div class="hint" style="margin-top:8px">📍 命中段落(点击跳到编辑器对应位置):</div>
          <div class="row">${m.matched.map(hh=>`<button class="mini" onclick="jumpToSection('${esc(hh).replace(/'/g,"\\'")}')">${esc(hh)}</button>`).join("")}</div>`
       : "";
+    const websrc = (!mine && m.web && m.web.length)
+      ? `<div class="hint" style="margin-top:8px">🌐 联网来源:</div>
+         <div class="row" style="flex-wrap:wrap;gap:4px">${m.web.map(w=>`<a class="srcchip" href="${esc(w.url)}" target="_blank" rel="noopener" title="${esc(w.url)}">🌐 ${esc((w.title||w.url).slice(0,42))}</a>`).join("")}</div>`
+      : "";
     h += `<div class="card" style="margin:0;${mine?'border-color:var(--acc)':''}${m._pending?'opacity:.6':''}">
-      <div class="meta">${mine?'我':'🤖 AI'}</div><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}</div>`;
+      <div class="meta">${mine?'我':'🤖 AI'}</div><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div>`;
   });
   h += `</div>`;
   if(cur.read_only){
@@ -915,6 +920,7 @@ function chatView(){
   } else {
     h += `<div class="row" style="flex:0 0 auto"><input class="txt" id="chatInput" style="flex:1;margin:0" placeholder="${state.llm_available?'问点什么…(Enter 发送)':'需先接入 API key'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
+      <button id="webBtn" class="${chatWeb?'green':''}" ${state.llm_available?'':'disabled'} onclick="toggleWeb()" title="联网:让 AI 用网页搜索补充/核实,回复附来源(只这轮问答用,不写入文档)">🌐 联网${chatWeb?' ✓':''}</button>
       <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button>
       ${chatMsgs.length?'<button onclick="clearChat()">清空</button>':''}</div>`;
   }
@@ -933,18 +939,22 @@ function jumpToSection(heading){
   }, 80);
 }
 
+function toggleWeb(){   // 不整块重渲染(保住输入框里已打的字):只更新按钮外观
+  chatWeb=!chatWeb; const b=$("#webBtn");
+  if(b){ b.classList.toggle('green',chatWeb); b.textContent='🌐 联网'+(chatWeb?' ✓':''); }
+}
 async function sendChat(){
   const inp=$("#chatInput"); if(!inp) return; const text=inp.value.trim(); if(!text) return;
   if(!state.llm_available){ toast("先接入 API key",false); return; }
   chatMsgs.push({role:"user", content:text});
-  chatMsgs.push({role:"assistant", content:"…思考中", _pending:true});
+  chatMsgs.push({role:"assistant", content:chatWeb?"…联网查证中":"…思考中", _pending:true});
   render();
   try{
-    // 带上 matched(命中段落)一起回传 → 后端持久化 → 切文档/刷新后"定位跳转"入口不丢
-    const hist = chatMsgs.filter(m=>!m._pending).map(m=>({role:m.role, content:m.content, matched:m.matched}));
-    const j = await post("/api/chat", {path:cur.path, messages:hist});
+    // 带上 matched(命中段落)/web(联网来源)一起回传 → 后端持久化 → 切文档/刷新后跳转入口不丢
+    const hist = chatMsgs.filter(m=>!m._pending).map(m=>({role:m.role, content:m.content, matched:m.matched, web:m.web}));
+    const j = await post("/api/chat", {path:cur.path, messages:hist, web:chatWeb});
     chatMsgs = chatMsgs.filter(m=>!m._pending);
-    chatMsgs.push({role:"assistant", content:j.reply, matched:j.matched||[]});
+    chatMsgs.push({role:"assistant", content:j.reply, matched:j.matched||[], web:j.web||[]});
   }catch(e){ chatMsgs = chatMsgs.filter(m=>!m._pending); toast(e.message,false); }
   render();
   setTimeout(()=>{ const i=$("#chatInput"); if(i) i.focus(); }, 30);

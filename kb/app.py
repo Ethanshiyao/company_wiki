@@ -414,7 +414,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.post("/api/chat")
     def chat(body: dict = Body(...), user: str = Depends(current_user)):
-        return commands.chat(workspace, body["path"], body.get("messages", []), user=user)
+        return commands.chat(workspace, body["path"], body.get("messages", []), user=user, web=bool(body.get("web")))
 
     @app.post("/api/chat/clear")
     def chat_clear(body: dict = Body(...), user: str = Depends(current_user)):

@@ -126,25 +126,46 @@ def complete_blocks(system: str, content: list, *, effort: str = "high", max_tok
     return "".join(b.text for b in msg.content if b.type == "text").strip()
 
 
-def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000) -> str:
-    """多轮对话:messages 是 [{role:'user'|'assistant', content:str}] 列表。"""
+def _web_sources(msg) -> list[dict]:
+    """从带 web_search 的回复里抽出联网来源(去重):web_search_tool_result 的结果 + text 块 citations。"""
+    seen: set = set()
+    out: list[dict] = []
+    for b in msg.content:
+        t = getattr(b, "type", None)
+        if t == "web_search_tool_result":
+            for r in (getattr(b, "content", None) or []):
+                u = getattr(r, "url", None)
+                if u and u not in seen:
+                    seen.add(u); out.append({"url": u, "title": getattr(r, "title", None) or u})
+        elif t == "text":
+            for c in (getattr(b, "citations", None) or []):
+                u = getattr(c, "url", None)
+                if u and u not in seen:
+                    seen.add(u); out.append({"url": u, "title": getattr(c, "title", None) or u})
+    return out[:8]
+
+
+def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000, web: bool = False) -> dict:
+    """多轮对话:messages 是 [{role,content}] 列表。web=True 时开启 Claude 联网搜索(模型自行决定是否搜)。
+    返回 {text, web_sources}(web_sources 为本轮引用到的联网来源,无则空)。"""
     client = _client()
     model = _model()
+    kwargs = dict(
+        model=model, max_tokens=max_tokens, thinking={"type": "adaptive"},
+        output_config={"effort": effort},
+        # 文档上下文放进可缓存的 system 块:多轮对话里前缀命中缓存(~0.1x),省 token。
+        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        messages=messages,
+    )
+    if web:
+        kwargs["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}]
     try:
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort},
-            # 文档上下文放进可缓存的 system 块:多轮对话里文档前缀命中缓存,只首轮全价,
-            # 后续按缓存读价(~0.1x),显著降低"对话越多越费 token"。
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=messages,
-        ) as stream:
+        with client.messages.stream(**kwargs) as stream:
             msg = stream.get_final_message()
     except Exception as e:  # noqa: BLE001
         raise _llm_error(model, e) from e
-    return "".join(b.text for b in msg.content if b.type == "text").strip()
+    text = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text").strip()
+    return {"text": text, "web_sources": _web_sources(msg) if web else []}
 
 
 def complete_json(

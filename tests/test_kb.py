@@ -33,7 +33,7 @@ def test_chat_context_long_picks_relevant_section():
 def test_chat_persists_matched_sections(workspace, monkeypatch):
     """命中段落(matched)随聊天记录持久化 → 切文档/刷新后'定位跳转'入口不丢。"""
     from kb import commands
-    monkeypatch.setattr(commands.llm, "chat", lambda s, m, **k: "答复")
+    monkeypatch.setattr(commands.llm, "chat", lambda s, m, **k: {"text": "答复", "web_sources": []})
     p = "经验/good/经验.md"
     commands.chat(workspace, p, [{"role": "user", "content": "Redis 旁路缓存"}], user="alice")
     asst = [m for m in commands.load_chat(workspace, "alice", p) if m["role"] == "assistant"][-1]
@@ -43,6 +43,23 @@ def test_chat_persists_matched_sections(workspace, monkeypatch):
     commands.chat(workspace, p, hist + [{"role": "user", "content": "再问"}], user="alice")
     assts = [m for m in commands.load_chat(workspace, "alice", p) if m["role"] == "assistant"]
     assert len(assts) == 2 and all("matched" in m for m in assts)
+
+
+def test_chat_web_sources_flow(workspace, monkeypatch):
+    """联网问答:web=True 透传给 llm.chat;回复的联网来源被返回并随记录持久化。"""
+    from kb import commands
+    captured = {}
+
+    def fake(s, m, **k):
+        captured["web"] = k.get("web")
+        return {"text": "据网页整理…", "web_sources": [{"url": "https://x.com", "title": "X 站"}]}
+
+    monkeypatch.setattr(commands.llm, "chat", fake)
+    p = "经验/good/经验.md"
+    r = commands.chat(workspace, p, [{"role": "user", "content": "最新情况?"}], user="alice", web=True)
+    assert captured["web"] is True and r["web"] and r["web"][0]["url"] == "https://x.com"
+    asst = [m for m in commands.load_chat(workspace, "alice", p) if m["role"] == "assistant"][-1]
+    assert asst.get("web") and asst["web"][0]["title"] == "X 站"
 
 
 def test_tokens_keeps_ascii_and_matches_cjk():
