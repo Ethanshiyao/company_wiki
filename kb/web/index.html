@@ -40,8 +40,7 @@
   .pill.off { color:var(--mut); }
   /* 底部悬浮工具坞(检索/体检/垃圾桶图标)—— 居中于内容区,随折叠状态对齐 */
   #toolDock { display:none; position:fixed; z-index:15; bottom:24px; left:var(--side-w); right:var(--rail-w); justify-content:center; pointer-events:none; }
-  body.authed #toolDock { display:flex; }
-  body.authed:not(.has-doc) #toolDock { right:0; }
+  body.authed:not(.has-doc) #toolDock { display:flex; right:0; }   /* 仅首页星系显示;打开文档时隐藏(不挡正文)*/
   body.side-collapsed #toolDock { left:0; }
   body.rail-collapsed #toolDock { right:0; }
   .dockbar { pointer-events:auto; display:flex; gap:6px; padding:7px 9px; border-radius:16px;
