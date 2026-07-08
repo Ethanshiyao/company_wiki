@@ -91,6 +91,9 @@
   .docacts .del:hover { background:color-mix(in srgb, var(--red) 15%, transparent); }
   section.content { grid-column:2; padding:20px 26px; position:relative; z-index:1; display:flex; flex-direction:column; overflow:hidden; }
   .docheader { flex:0 0 auto; }                          /* 标题/操作/tab:固定不滚 */
+  .docclose { position:absolute; top:0; right:0; z-index:4; width:32px; height:32px; padding:0; flex:0 0 auto;
+    display:flex; align-items:center; justify-content:center; font-size:16px; line-height:1; color:var(--mut); border-radius:9px; }
+  .docclose:hover { color:var(--fg); border-color:var(--red); background:color-mix(in srgb, var(--red) 15%, transparent); }
   .doctabbody { flex:1; min-height:0; display:flex; flex-direction:column; }   /* tab 内容区:列布局,占满剩余高度 */
   .doctabbody > * { flex:0 0 auto; min-height:0; }                             /* 默认子项:自然高度 */
   .doctabbody > .docscroll, .doctabbody > .splitview, .doctabbody > .editbox { flex:1 1 auto; }  /* 只有正文区吃满剩余高度、置底 */
@@ -780,7 +783,8 @@ function render(){
     ? `<select onchange="switchVersion(this.value)" title="选择版本(历史冻结版只读)" style="margin-left:6px;padding:3px 6px;border-radius:6px">
         ${d.versions.map(v=>`<option value="${v}" ${v===d.version?'selected':''}>${v==='current'?'当前(工作中)':v}</option>`).join("")}</select>`
     : "";
-  let head = `<div class="row"><span class="badge">${d.badge}</span>
+  let head = `<button class="docclose" onclick="closeDoc()" title="关闭文档,返回知识星空">✕</button>
+    <div class="row" style="padding-right:40px"><span class="badge">${d.badge}</span>
     <b style="font-size:16px" title="${esc(d.path)}">${esc(d.title||d.slug)}</b>
     <span class="muted">${d.status}${d.frozen_tag?' · '+esc(d.frozen_tag):''}</span>${vsel}</div>`;
   if(!ro && d.fork_base) head += `<div class="card" style="border-color:var(--green);padding:8px 12px;margin:8px 0">
@@ -1459,6 +1463,8 @@ function galaxyTip(node, x, y){ const t=$("#starTip"); if(!t) return;
     + (node.summary?`<div class="st-s">${esc(node.summary)}</div>`:'')
     + (doc?`<div class="st-o">点击打开文档 →</div>`:'');
   t.style.display="block"; positionTip({clientX:x,clientY:y}, t); }
+
+function closeDoc(){ cur=null; document.body.classList.remove("has-doc"); renderSidebar(); showHome(); }   // 关闭文档 → 返回知识星空
 
 async function showHome(){
   leaveGalaxy(); cur=null; document.body.classList.remove("has-doc"); $("#rail").innerHTML="";
