@@ -474,7 +474,7 @@ function renderDocList(){
     if(!items.length && type!=="经验" && type!=="调研" && type!=="契约") continue;   // 经验/调研/契约组常驻(放各自"新建"入口);其余空组隐藏
     if(items.length) any = true;
     const isCol = !!collapsed[type];
-    const docFn = {经验:"openDraft()", 调研:"openDraftResearch()", 契约:"openNewContract()", canonical:"openNewCanonical()"}[type];
+    const docFn = {经验:"openCreate('经验')", 调研:"openCreate('调研')", 契约:"openNewContract()", canonical:"openNewCanonical()"}[type];
     let add = "";
     if(docFn) add += `<button class="mini" title="在『${type}』下新建文档" onclick="event.stopPropagation();${docFn}">📄+</button>`;
     add += `<button class="mini" title="在『${type}』下新建文件夹" onclick="event.stopPropagation();openNewFolder('${type}')">🗂+</button>`;
@@ -540,7 +540,7 @@ async function dropDoc(e, type, folder){
   catch(err){ toast(err.message,false); }
 }
 function folderNew(type, parentPath){
-  const docFn = {经验:`openDraft('${sq(parentPath)}')`, 调研:`openDraftResearch('${sq(parentPath)}')`, 契约:`openNewContract('${sq(parentPath)}')`, canonical:`openNewCanonical('${sq(parentPath)}')`}[type];
+  const docFn = {经验:`openCreate('经验','${sq(parentPath)}')`, 调研:`openCreate('调研','${sq(parentPath)}')`, 契约:`openNewContract('${sq(parentPath)}')`, canonical:`openNewCanonical('${sq(parentPath)}')`}[type];
   showModal(`<h3>在「${esc(parentPath)}」里新建</h3>
     <div class="row" style="flex-direction:column;gap:8px;align-items:stretch;margin-top:8px">
       <button onclick="closeModal();openNewFolder('${type}','${sq(parentPath)}')">🗂 新建子文件夹</button>
@@ -1165,66 +1165,55 @@ async function delQ(qid){
   try{ await post("/api/oq/delete", {path:cur.path, qid}); toast("已删除 "+qid+" ✓"); await openDoc(cur.path); }
   catch(e){ toast(e.message,false); } }
 
-// --- draft / graph / proposals ---
-function openDraft(folder){
-  window._dupAck = false; window._newFolder = folder || "";   // 每次打开重置查重确认 + 目标文件夹
-  showModal(`<h3>起草项目经验${folder?` · 归入「${esc(folder)}」`:''}</h3><p class="hint">把一段讨论/分享/粗想法粘进来,或导入文件;agent 提炼成 6 段结构化经验。</p>
-    <label>从文件导入(.md / .txt / .html / .pdf / .doc / .docx)</label>
-    <input type="file" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" onchange="importFile(this)" style="margin:4px 0 6px">
-    <span class="hint" id="impStatus"></span>
-    <textarea id="dtext" style="min-height:160px;margin-top:8px" placeholder="把讨论/分享/粗想法粘到这里,或上面导入文件…"></textarea>
-    <label>目录名(slug)</label><input class="txt" id="dslug" placeholder="如 搜索限流踩坑">
-    <label>一句话结论(可选,用于查重)</label><input class="txt" id="dclaim" placeholder="如 高频只读才上 Redis 缓存">
-    <div id="simBox"></div>
-    <p class="hint" style="margin-top:8px">或走<b>原始依据优先</b>(推荐、可溯源):先建空壳 → 传 raw+说明 → 从依据提取。</p>
-    ${state.llm_available?'':'<p class="err">粘贴起草需 API key;"先建空壳"不需要</p>'}
-    <div class="modalfoot"><button onclick="createShell('经验')" title="先建空文档,再上传原始依据+说明、从依据提取(溯源更规范)">🗂 先建空壳 · 去传原始依据 →</button><button class="primary" ${state.llm_available?'':'disabled'} onclick="checkThenDraft()">起草</button></div>`);
-}
-async function checkThenDraft(){   // 创建"第一屏"去重(DESIGN §9):先查已有相似,再决定起草
-  const slug=($("#dslug").value||"").trim(), claim=($("#dclaim").value||"").trim();
-  if(!slug){ toast("先填目录名",false); return; }
-  if(window._dupAck) return submitDraft();               // 已确认"确实不同"
-  const j = await api(`/api/similar?slug=${encodeURIComponent(slug)}&claim=${encodeURIComponent(claim)}`);
-  if(!j.similar || !j.similar.length) return submitDraft();   // 无相似 → 直接起草
-  $("#simBox").innerHTML =
-    `<div class="err" style="margin:8px 0">⚠️ 已有 ${j.similar.length} 篇相似文档,先看是不是该补充到已有的(而不是新建重复):</div>`
-    + j.similar.map(s=>`<div class="card"><b>${esc(s.name)}</b> <span class="meta">· ${esc(s.why)}</span><br>
-        <span class="hint">${esc(s.summary)}</span><br>
-        <button style="margin-top:4px" onclick="closeModal();openDoc('${esc(s.path)}')">打开这篇去补充</button></div>`).join("")
-    + `<button class="primary" style="margin-top:8px" onclick="window._dupAck=true;submitDraft()">确实不同,继续起草</button>`;
-}
-async function submitDraft(){
-  try{ const j = await post("/api/draft", {text:$("#dtext").value, slug:$("#dslug").value, author:me(), folder:window._newFolder||""});
-    closeModal(); await loadDocs(); await openDoc(j.path); toast("已起草 ✓");
-  }catch(e){ toast(e.message,false); } }
+// --- 新建(原始依据优先):上传证据 raw + 说明(单独入口),建壳并归档,再从依据提取 ---
+function openCreate(type, folder){
+  window._dupAck = false; window._newFolder = folder || "";
+  const label = type === "调研" ? "调研 / 参考" : "项目经验";
+  showModal(`<h3>新建${label} · 从原始依据${folder?` · 归入「${esc(folder)}」`:''}</h3>
+    <p class="hint">知识文档是<b>提炼产物</b>:先把这份知识的<b>证据来源</b>放进来,再"从原始依据提取"——每条知识点可回溯到原件。</p>
+    <label>标题 / 目录名(slug)</label><input class="txt" id="cSlug" placeholder="如 NCA 窗口现状调研">
 
-// --- 起草调研/参考纪要(比经验轻:无决策 6 段)---
-function openDraftResearch(folder){
-  window._newFolder = folder || "";
-  showModal(`<h3>整理调研 / 参考纪要${folder?` · 归入「${esc(folder)}」`:''}</h3>
-    <p class="hint">把调研记录 / 现状访谈 / 背景资料粘进来或导入;AI 整理成专业的「调研纪要」(背景/现状/关键发现/待确认),<b>不套决策 6 段</b>。</p>
-    <label>从文件导入(.md / .txt / .html / .pdf / .doc / .docx)</label>
-    <input type="file" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" onchange="importFile(this,'rstext')" style="margin:4px 0 6px">
-    <span class="hint" id="impStatus"></span>
-    <textarea id="rstext" style="min-height:160px;margin-top:8px" placeholder="把调研记录/现状/背景资料粘到这里,或上面导入文件…"></textarea>
-    <label>目录名(slug)</label><input class="txt" id="rsslug" placeholder="如 NCA 窗口现状调研">
-    <p class="hint" style="margin-top:8px">或走<b>原始依据优先</b>(推荐、可溯源):先建空壳 → 传 raw+说明 → 从依据提取。</p>
-    ${state.llm_available?'':'<p class="err">粘贴整理需 API key;"先建空壳"不需要</p>'}
-    <div class="modalfoot"><button onclick="createShell('调研')" title="先建空文档,再上传原始依据+说明、从依据提取(溯源更规范)">🗂 先建空壳 · 去传原始依据 →</button><button class="primary" ${state.llm_available?'':'disabled'} onclick="submitResearch()">整理成纪要</button></div>`);
+    <label style="margin-top:12px">📎 原始依据(证据 · 可多选:PDF/图片/视频/表格/文档)</label>
+    <input type="file" id="cRaw" multiple style="margin:4px 0">
+    <textarea id="cRawPaste" style="min-height:80px" placeholder="或:粘一段文字作为一条文字依据(选填)"></textarea>
+
+    <label style="margin-top:12px">📝 说明(<b>单独入口</b> · 上下文/背景/该怎么提取)</label>
+    <div class="hint" style="margin:2px 0 4px">告诉 AI 这些依据是什么、重点提取什么。可上传文件或直接写——与上面的"证据"分开,它不作证据、不挂锚点。</div>
+    <input type="file" id="cNoteFile" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" style="margin:2px 0">
+    <textarea id="cNote" style="min-height:80px" placeholder="或直接写说明…"></textarea>
+
+    <div id="cSim"></div>
+    <div class="modalfoot"><button class="primary" onclick="submitCreate('${type}')">创建 → 去提取</button></div>`);
 }
-async function submitResearch(){
-  const slug=($("#rsslug").value||"").trim(); if(!slug){ toast("先填目录名",false); return; }
-  try{ const j = await post("/api/draft", {type:"调研", text:$("#rstext").value, slug, author:me(), folder:window._newFolder||""});
-    closeModal(); await loadDocs(); await openDoc(j.path); toast("已生成调研纪要 ✓");
-  }catch(e){ toast(e.message,false); } }
-// 原始依据优先:建空壳文档(不调 AI)→ 落到「原始依据」tab,去上传 raw+说明,再提取
-async function createShell(type){
-  const slug=((type==="调研"?$("#rsslug"):$("#dslug")).value||"").trim();
-  if(!slug){ toast("先填目录名",false); return; }
-  try{ const j = await post("/api/doc/shell", {type, slug, folder:window._newFolder||""});
-    closeModal(); await loadDocs(); await openDoc(j.path); tab="原始依据"; render();
-    toast("已建空壳 —— 现在上传 raw + 填说明,再点「🧪 从原始依据提取」");
-  }catch(e){ toast(e.message,false); } }
+async function submitCreate(type){
+  const slug=($("#cSlug").value||"").trim(); if(!slug){ toast("先填标题/目录名",false); return; }
+  if(!window._dupAck){   // 第一屏去重(DESIGN §9):相似先提示,别建重复
+    const j = await api(`/api/similar?slug=${encodeURIComponent(slug)}`);
+    if(j.similar && j.similar.length){
+      $("#cSim").innerHTML = `<div class="err" style="margin:8px 0">⚠️ 已有 ${j.similar.length} 篇相似,确认不是重复再建:</div>`
+        + j.similar.map(s=>`<div class="card"><b>${esc(s.name)}</b> <span class="meta">· ${esc(s.why)}</span><br>
+            <button style="margin-top:4px" onclick="closeModal();openDoc('${esc(s.path)}')">打开这篇</button></div>`).join("")
+        + `<button class="primary" style="margin-top:8px" onclick="window._dupAck=true;submitCreate('${type}')">确实不同,继续创建</button>`;
+      return;
+    }
+  }
+  const rawFiles=[...($("#cRaw").files||[])], rawPaste=($("#cRawPaste").value||"").trim();
+  const noteFile=($("#cNoteFile").files||[])[0], notePaste=($("#cNote").value||"").trim();
+  toast("创建中…");
+  try{
+    const j = await post("/api/doc/shell", {type, slug, folder:window._newFolder||""});   // 建壳(不调 AI)
+    const path = j.path;
+    let noteText = notePaste;                        // 说明(单独):上传文件抽文本 + 手写 → 存 说明.md
+    if(noteFile){ const b64=await fileToB64(noteFile); const ex=await post("/api/extract",{filename:noteFile.name,b64}); noteText=(noteText?noteText+"\n\n":"")+(ex.text||""); }
+    if(noteText) await post("/api/note",{path, text:noteText});
+    const uploadOne = async (file, note)=>{ const fd=new FormData(); fd.append("path",path); if(note) fd.append("note",note); fd.append("file",file);
+      const r=await fetch("/api/raw/upload",{method:"POST",body:fd}); if(!r.ok){ const e=await r.json().catch(()=>({})); throw new Error(e.detail||"上传失败"); } };
+    for(const f of rawFiles) await uploadOne(f);      // 证据文件
+    if(rawPaste) await uploadOne(new File([new Blob([rawPaste])],"粘贴依据.txt",{type:"text/plain"}), "粘贴的文字依据");
+    closeModal(); await loadDocs(); await openDoc(path); tab="原始依据"; render();
+    toast((rawFiles.length||rawPaste)?"已创建并归档依据 —— 点「🧪 从原始依据提取」生成知识文档":"已建文档 —— 先在「原始依据」补证据,再提取");
+  }catch(e){ toast(e.message,false); }
+}
 
 // --- 新建共享契约(对齐文件)---
 function openNewContract(folder){
