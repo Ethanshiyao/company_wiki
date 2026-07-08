@@ -17,3 +17,6 @@ kb-workspace/
 
 # 本机预览启动配置(含各机器的绝对路径);仓库里提交的是 .claude/launch.json.example 模板
 .claude/launch.json
+
+# AI 会话记录(SpecStory)——含大量对话文本,不进代码库
+.specstory/
