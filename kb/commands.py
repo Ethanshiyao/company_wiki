@@ -1234,9 +1234,11 @@ def link_doc(workspace: ws.Workspace, doc_path: Path, target: str, user: str, is
 
 def ask_kb(workspace: ws.Workspace, query: str, user: str = "local") -> dict:
     """问知识库:BM25 取全库最相关段落作上下文,LLM 按出处作答(不编、库里没有就说没有)。"""
-    hits = search_corpus(workspace, query, k=6)
     if not (query or "").strip():
         return {"available": True, "answer": "(请输入问题)", "sources": []}
+    hits = search_corpus(workspace, query, k=6)
+    if not hits:   # 纯 BM25(整词)没命中 → 回退到实时检索同款(BM25+标题模糊),保证"检索框能看到的,回车 AI 也能答"
+        hits = search_docs(workspace, query, k=6)
     if not llm.available():
         return {"available": False, "answer": "", "sources": hits}   # 无 LLM:退化成检索,给出命中片段
     context = "\n\n".join(

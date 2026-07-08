@@ -482,6 +482,20 @@ def test_entities_md_lists_research_doc_mounts(workspace):
     assert "调研/r1/调研.md" in text
 
 
+def test_ask_kb_matches_live_search_on_fuzzy_title(workspace, monkeypatch):
+    # 一致性:实时检索(search_docs,含标题模糊)能命中的前缀/变体,回车 AI 作答也要能命中
+    # (纯 BM25 的 search_corpus 对前缀 "ef" 落空 → ask_kb 回退到 search_docs)
+    from kb import commands
+    monkeypatch.setattr(commands.llm, "available", lambda: False)   # 只测检索链路,不打真实 LLM
+    rp = workspace.research_dir / "efiling"
+    rp.mkdir(parents=True)
+    (rp / "调研.md").write_text("---\nowner: admin\ntitle: Efiling调研\n---\n# 调研\n窗口业务现状梳理。", encoding="utf-8")
+    corpus = [h["path"] for h in commands.search_corpus(workspace, "ef")]
+    assert not any("efiling" in p.lower() for p in corpus)             # 纯 BM25 整词:前缀落空
+    assert any("efiling" in h["path"].lower() for h in commands.search_docs(workspace, "ef"))  # 实时检索命中
+    assert any("efiling" in h["path"].lower() for h in commands.ask_kb(workspace, "ef")["sources"])  # AI 作答同款命中
+
+
 def test_graph_node_hover_enriches_docs_and_contracts(workspace):
     # 星图 hover 摘要:文档节点带 title+summary,契约节点带契约 summary
     from kb import app as kbapp
