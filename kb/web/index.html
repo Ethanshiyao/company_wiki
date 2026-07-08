@@ -41,6 +41,13 @@
   main { display:grid; grid-template-columns:var(--side-w) 1fr var(--rail-w); flex:1; min-height:0; position:relative; z-index:1; }
   aside { border-right:1px solid var(--line); overflow:auto; background:color-mix(in srgb, var(--panel) 58%, transparent);
           backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+  aside#side { display:flex; flex-direction:column; overflow:hidden; }   /* 目录列:上部滚动 + 底部固定页脚 */
+  #sideBody { flex:1; min-height:0; overflow:auto; }
+  #sideFoot { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:9px 13px;
+              border-top:1px solid var(--line); background:color-mix(in srgb, var(--panel) 40%, transparent); }
+  #sideFoot #whoami { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #sideFoot #themeBtn { flex:0 0 auto; width:32px; height:32px; padding:0; font-size:15px; line-height:1; border-radius:9px; }
+  #sideFoot #logoutBtn { flex:0 0 auto; padding:5px 11px; font-size:12px; }
   /* 两侧栏:可拖拽改宽 + 折叠。折叠直接改 grid 列宽(压过 :root 上的内联宽度变量) */
   body.side-collapsed main { grid-template-columns:0 1fr var(--rail-w); } body.side-collapsed aside#side { display:none; }
   body.rail-collapsed main { grid-template-columns:var(--side-w) 1fr 0; } body.rail-collapsed #rail { display:none; }
@@ -228,6 +235,8 @@
     body { height:auto; overflow:auto; }                 /* 窄屏:三列各占一行、整页滚动 */
     main { grid-template-columns:1fr; }
     section.content, #rail.qside, aside#side { overflow:visible; }
+    aside#side { display:block; }                        /* 窄屏:目录列整体随页滚动,页脚跟在末尾 */
+    #sideBody { overflow:visible; }
     #rail.qside { border-left:none; border-top:1px solid var(--line); }
     .doctabbody { display:block; overflow:visible; }
     .docscroll, .splitview, .splitview .read-pane, .editbox { overflow:visible; min-height:0; }
@@ -289,8 +298,6 @@
   <span class="spacer"></span>
   <span class="pill" id="gitPill">git</span>
   <span class="pill" id="llmPill">LLM</span>
-  <button id="themeBtn" onclick="toggleTheme()" title="切换明暗主题">🌗</button>
-  <span class="meta" id="whoami"></span>
   <span id="navSearchWrap" class="navsearch-wrap" style="display:none">
     <input id="navsearch" class="navsearch" placeholder="🔎 检索内容 / 回车问 AI…" autocomplete="off"
       oninput="navSearch()" onkeydown="navSearchKey(event)" onfocus="navSearch()">
@@ -298,10 +305,15 @@
   </span>
   <button class="navbtn" id="graphBtn" onclick="openGraph()" style="display:none">体检</button>
   <button class="navbtn" onclick="openTrash()" style="display:none">🗑 垃圾桶</button>
-  <button id="logoutBtn" onclick="logout()" style="display:none">登出</button>
 </header>
 <main>
-  <aside id="side"></aside>
+  <aside id="side"><div id="sideBody"></div>
+    <div id="sideFoot">
+      <button id="themeBtn" onclick="toggleTheme()" title="切换明暗主题">🌗</button>
+      <span class="meta" id="whoami"></span>
+      <span style="flex:1"></span>
+      <button id="logoutBtn" onclick="logout()" style="display:none">登出</button>
+    </div></aside>
   <section class="content" id="content"><p class="muted" style="padding:40px;text-align:center">← 从左侧选择一篇文档</p></section>
   <aside id="rail" class="qside"></aside>
   <div class="resizer side-resizer" data-resize="side" title="拖动调整目录宽度"><button class="rzbtn" onmousedown="event.stopPropagation()" onclick="toggleSide()" title="折叠目录">◀</button></div>
@@ -411,7 +423,7 @@ let authMode = "login";  // login | register
 function renderLogin(){
   const reg = authMode==="register";
   const m=document.querySelector('main'); if(m) m.style.gridTemplateColumns="1fr";   // 登录页占满
-  $("#side").innerHTML = ""; { const r=$("#rail"); if(r) r.innerHTML=""; }
+  $("#sideBody").innerHTML = ""; { const r=$("#rail"); if(r) r.innerHTML=""; }
   $("#content").innerHTML = `<div class="loginwrap"><div class="logincard">
     <div class="loginlogo"><span class="mark">📚</span> 企业知识库平台</div>
     <p class="hint" style="margin:0 0 20px">Knowledge-as-Code · git 版本引擎 · AI 沉淀</p>
@@ -493,7 +505,7 @@ function renderSidebar(){   // 工具区(搜索/筛选)只渲染一次,列表单
   const statuses = [...new Set(docs.map(d=>d.status).filter(Boolean))].sort();
   const opt = (v,sel)=>`<option value="${esc(v)}" ${sel===v?'selected':''}>${esc(v)}</option>`;
   const qv = esc(docFilter.q).replace(/"/g,'&quot;');
-  $("#side").innerHTML = `
+  $("#sideBody").innerHTML = `
     <div class="sidetools">
       <input id="docSearch" class="sx" placeholder="🔎 搜索文档(名称/owner)…" value="${qv}"
         oninput="docFilter.q=this.value;renderDocList()">
