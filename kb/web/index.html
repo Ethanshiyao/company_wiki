@@ -38,6 +38,19 @@
   .pill { font-size:11px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mut); }
   .pill.on { color:var(--green); border-color:color-mix(in srgb, var(--green) 40%, transparent); background:color-mix(in srgb, var(--green) 12%, transparent); }
   .pill.off { color:var(--mut); }
+  /* 底部悬浮工具坞(检索/体检/垃圾桶图标)—— 居中于内容区,随折叠状态对齐 */
+  #toolDock { display:none; position:fixed; z-index:15; bottom:24px; left:var(--side-w); right:var(--rail-w); justify-content:center; pointer-events:none; }
+  body.authed #toolDock { display:flex; }
+  body.authed:not(.has-doc) #toolDock { right:0; }
+  body.side-collapsed #toolDock { left:0; }
+  body.rail-collapsed #toolDock { right:0; }
+  .dockbar { pointer-events:auto; display:flex; gap:6px; padding:7px 9px; border-radius:16px;
+    background:color-mix(in srgb, var(--panel) 74%, transparent); border:1px solid var(--line2);
+    backdrop-filter:blur(18px) saturate(1.3); -webkit-backdrop-filter:blur(18px) saturate(1.3);
+    box-shadow:0 12px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.07); }
+  .dockbtn { width:42px; height:42px; padding:0; font-size:19px; line-height:1; border-radius:12px; background:transparent;
+    border:1px solid transparent; display:flex; align-items:center; justify-content:center; transition:.14s; }
+  .dockbtn:hover { background:color-mix(in srgb, var(--acc) 16%, transparent); border-color:color-mix(in srgb, var(--acc) 42%, transparent); transform:translateY(-2px); }
   main { display:grid; grid-template-columns:var(--side-w) 1fr var(--rail-w); flex:1; min-height:0; position:relative; z-index:1; }
   aside { border-right:1px solid var(--line); overflow:auto; background:color-mix(in srgb, var(--panel) 58%, transparent);
           backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
@@ -298,14 +311,13 @@
   <span class="spacer"></span>
   <span class="pill" id="gitPill">git</span>
   <span class="pill" id="llmPill">LLM</span>
-  <span id="navSearchWrap" class="navsearch-wrap" style="display:none">
-    <input id="navsearch" class="navsearch" placeholder="🔎 检索内容 / 回车问 AI…" autocomplete="off"
-      oninput="navSearch()" onkeydown="navSearchKey(event)" onfocus="navSearch()">
-    <div id="navsearchDrop"></div>
-  </span>
-  <button class="navbtn" id="graphBtn" onclick="openGraph()" style="display:none">体检</button>
-  <button class="navbtn" onclick="openTrash()" style="display:none">🗑 垃圾桶</button>
 </header>
+<!-- 底部悬浮工具坞:检索 / 体检 / 垃圾桶(图标),居中于内容区 -->
+<div id="toolDock"><div class="dockbar">
+  <button class="dockbtn" onclick="openSearch()" title="全库检索 / 问知识库">🔍</button>
+  <button class="dockbtn navbtn" id="graphBtn" onclick="openGraph()" title="体检 · 知识库星图报告" style="display:none">🩺</button>
+  <button class="dockbtn navbtn" onclick="openTrash()" title="垃圾桶 · 已删除文档" style="display:none">🗑</button>
+</div></div>
 <main>
   <aside id="side"><div id="sideBody"></div>
     <div id="sideFoot">
@@ -380,8 +392,7 @@ async function boot(){
   const _m=document.querySelector('main'); if(_m) _m.style.gridTemplateColumns="";   // 恢复侧栏(登录页曾占满)
   $("#whoami").textContent = "👤 "+state.user+(state.role==="admin"?" (管理员)":"");
   $("#logoutBtn").style.display="";
-  document.querySelectorAll(".navbtn").forEach(b=>b.style.display="");
-  $("#navSearchWrap").style.display="";   // 顶栏检索框(所有登录用户可见)
+  document.querySelectorAll(".navbtn").forEach(b=>b.style.display="");   // 工具坞:垃圾桶(所有登录用户)、体检(下方 setAdminUI 再按角色收)
   setAdminUI(state.role==="admin");   // 系统状态徽章 + 体检 仅管理员可见
   document.body.classList.add("authed"); restorePanels();   // 侧栏宽度/折叠状态
   await loadDocs();
@@ -442,7 +453,7 @@ function renderLogin(){
   $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");   // 登录页不显示侧栏/折叠
   document.querySelectorAll(".navbtn").forEach(b=>b.style.display="none");
-  $("#navSearchWrap").style.display="none"; setAdminUI(false); }
+  setAdminUI(false); }   // 工具坞随 body.authed 自动隐藏
 // 仅管理员可见:系统状态徽章(git/LLM)、体检(API key 走环境变量,不在界面管理)
 function setAdminUI(on){ ["gitPill","llmPill","graphBtn"].forEach(id=>{
   const el=$("#"+id); if(el) el.style.display = on ? "" : "none"; }); }
