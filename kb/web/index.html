@@ -314,6 +314,8 @@
 <div id="aibusy"><span class="aispin"></span><span id="aibusyText"></span></div>
 <div id="freshHint" onclick="reloadCurrent()" title="点击加载最新版本">🔄 这篇文档刚被更新,点击刷新</div>
 
+<!-- 本地自带的 WebGL 知识星系(three.js+bloom 打包,离线可用);加载失败则首页自动回退到 SVG 星图 -->
+<script src="/vendor/galaxy.bundle.js" onerror="window.__galaxy=null"></script>
 <script>
 const $ = s => document.querySelector(s);
 let state = {}, docs = [], cur = null, tab = "内容", editing = false, editBuf = "", chatMsgs = [], contentMode = "clean";
@@ -604,6 +606,7 @@ async function renameFolder(type, path, name){
 }
 
 async function openDoc(path, version){
+  leaveGalaxy();   // 离开首页星系 → 释放 WebGL 上下文
   const sameDoc = cur && cur.path === path;   // 重新加载同一篇(删问题/作答/沉淀后)→ 保留右栏当前 tab,别弹回语义问答
   curVersion = version || "current";
   cur = await api("/api/doc?path="+encodeURIComponent(path)+"&version="+encodeURIComponent(curVersion));
@@ -1025,7 +1028,9 @@ function linksView(d){
   const c = suggestCache[cur.path];
   if(c===undefined){ if(!_suggestLoading.has(cur.path)){ _suggestLoading.add(cur.path); loadSuggest(cur.path); }
     return `<div class="hint">正在分析该连的关系…</div>`; }
-  if(c===null) return `<div class="hint">分析失败。<a onclick="delete suggestCache['${sq(cur.path)}'];render()" style="cursor:pointer;color:var(--acc)">重试</a></div>`;
+  if(c && c.__err){ const notfound=/HTTP 404|not found/i.test(c.__err);
+    return `<div class="hint">分析失败:${esc(c.__err)}。<a onclick="delete suggestCache['${sq(cur.path)}'];render()" style="cursor:pointer;color:var(--acc)">重试</a>`
+      + (notfound?`<br><span style="color:var(--yellow)">接口不存在 —— 你的 <code>kb serve</code> 可能是旧进程(改了后端没重启)。请 Ctrl-C 后重新启动服务。</span>`:'') + `</div>`; }
   let h = `<div class="hint" style="margin-bottom:8px">系统按<b>内容相似 / 共享决策锚点</b>自动发现的候选(确定性、无 LLM)。<b>采纳才会写回文档、在星图上连成线</b>——不采纳不动你的文档。</div>`;
   h += `<h4 style="margin:10px 0 4px">🟢 挂到决策锚点</h4>`;
   h += c.anchors.length ? c.anchors.map(a=>`<div class="card" style="margin:6px 0">
@@ -1047,7 +1052,7 @@ function linksView(d){
 }
 async function loadSuggest(path){
   try{ suggestCache[path] = await api("/api/link/suggest?path="+encodeURIComponent(path)); }
-  catch(e){ suggestCache[path] = null; }
+  catch(e){ suggestCache[path] = {__err: e.message || String(e)}; }
   _suggestLoading.delete(path); if(cur && cur.path===path) render();
 }
 async function adoptAnchor(anchor){
@@ -1444,18 +1449,38 @@ function starmapMarkup(j, W, H){
 }
 
 // 首页:知识星图铺满内容区(无文档打开时的着陆页)
+function leaveGalaxy(){ try{ window.__galaxy && window.__galaxy.unmount(); }catch(e){} hideStarTip(); }
+function galaxyLegend(){ return Object.values(GKIND).map(([c,l])=>`<span style="color:${c}"><i style="background:${c}"></i>${l}</span>`).join(""); }
+// 星系 hover 悬浮卡:由 WebGL 星系用节点对象回调(与 SVG 版 starShow 同一张卡)
+function galaxyTip(node, x, y){ const t=$("#starTip"); if(!t) return;
+  if(!node){ t.style.display="none"; return; }
+  const doc=/^(经验|工程转化|调研)\//.test(node.id), kindLabel=(GKIND[node.kind]||GKIND['?'])[1];
+  t.innerHTML=`<div class="st-k">${esc(kindLabel)}</div><div class="st-t">${esc(node.title||node.id)}</div>`
+    + (node.summary?`<div class="st-s">${esc(node.summary)}</div>`:'')
+    + (doc?`<div class="st-o">点击打开文档 →</div>`:'');
+  t.style.display="block"; positionTip({clientX:x,clientY:y}, t); }
+
 async function showHome(){
-  cur=null; document.body.classList.remove("has-doc"); $("#rail").innerHTML="";
+  leaveGalaxy(); cur=null; document.body.classList.remove("has-doc"); $("#rail").innerHTML="";
   $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星图…</div></div>`;
   let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="muted" style="margin:auto;text-align:center">← 从左侧选择一篇文档</p>`; return; }
-  const m = starmapMarkup(j, 1280, 720);
-  if(!m){ $("#homeWrap").innerHTML=`<div class="homeempty"><h2>🌌 知识库星图</h2>
+  const total=(j.nodes||[]).length;
+  if(!total){ $("#homeWrap").innerHTML=`<div class="homeempty"><h2>🌌 知识库星系</h2>
       <p class="muted">还没有能连成星座的关系。<br>新建文档,挂上 entities / <code>@contract:</code> 引用,知识点之间就会亮起连线。</p>
       <p class="hint">← 从左侧新建 / 选择一篇文档</p></div>`; return; }
-  $("#homeWrap").innerHTML=`<div class="homehead"><h2>🌌 知识库星图</h2>
-      <span class="hint">${m.count} 个知识点 · ${m.ecount} 条关联 · 悬停查看摘要 · 点亮星(文档)打开</span></div>
-    <div class="glegend">${m.legend}</div>
-    <div class="homesky">${m.svg}</div>`;
+  const ids=new Set(j.nodes.map(n=>n.id)), ecount=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d)).length;
+  $("#homeWrap").innerHTML=`<div class="homehead"><h2>🌌 知识库星系</h2>
+      <span class="hint">${total} 个知识点 · ${ecount} 条关联 · 悬停查看摘要 · 点亮星(文档)打开</span></div>
+    <div class="glegend">${galaxyLegend()}</div>
+    <div class="homesky" id="galaxyHost"></div>`;
+  const host=$("#galaxyHost");
+  const cb={ onSelect:(id)=>{ hideStarTip(); openDoc(id); },
+             onHover:(node,x,y)=>galaxyTip(node,x,y) };
+  let ok=false;
+  if(window.__galaxy){ try{ ok=window.__galaxy.mount(host, j, cb); }catch(e){ console.warn("galaxy mount failed",e); ok=false; } }
+  if(!ok){   // WebGL 不可用 → 回退到零依赖 SVG 星图
+    const m=starmapMarkup(j,1280,720); if(m) host.innerHTML=m.svg;
+  }
 }
 
 async function openGraph(){

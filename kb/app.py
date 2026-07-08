@@ -185,6 +185,16 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def index():
         return WEB.read_text(encoding="utf-8")
 
+    @app.get("/vendor/{name}")
+    def vendor(name: str):
+        """本地自带的前端依赖(如 three.js 打包的 WebGL 星系),离线可用、不走 CDN。"""
+        from fastapi.responses import FileResponse
+        vdir = (WEB.parent / "vendor").resolve()
+        p = (vdir / name).resolve()
+        if p.parent != vdir or not p.exists():   # 只允许 vendor 目录下的文件,防目录穿越
+            raise HTTPException(404, "not found")
+        return FileResponse(p, media_type="application/javascript")
+
     # --- auth endpoints ---
     @app.get("/api/state")
     def state(request: Request):
