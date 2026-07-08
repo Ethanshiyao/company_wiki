@@ -1123,6 +1123,115 @@ def search_docs(workspace: ws.Workspace, query: str, k: int = 8) -> list[dict]:
              "snippet": b["snippet"], "score": round(float(sc), 3)} for (p, b, sc) in ranked[:k]]
 
 
+# --- 建议关联(系统自动发现"该连的关系",人一键采纳才落成真实一行)-------------------
+def suggest_links(workspace: ws.Workspace, doc_path: Path, k: int = 6) -> dict:
+    """给这篇文档推荐"该连的关系"(候选,不落库,确定性、无 LLM):
+    - anchors: 正文提及 / 相似文档挂载,但本文尚未挂载的 canonical 决策锚点(采纳=写 entities:)
+    - docs:    内容相似、且尚未 related 的其它知识文档(采纳=写 related:)
+    只做召回推荐;人点"采纳"才写回文档、连成星座边(见 link_anchor / link_doc)。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    doc = load(doc_path)
+    self_rel = workspace.rel(doc_path)
+    mounted = set(memory._mounts(doc))
+
+    pages: dict[str, str] = {}   # canonical 决策锚点名 → 页路径(只建议真实存在的锚点)
+    for cf in memory._canonical_files(workspace):
+        cdoc = load(cf)
+        pages[str(cdoc.frontmatter.get("title") or cf.stem)] = workspace.rel(cf)
+
+    anchors: list[dict] = []
+    seen: set[str] = set()
+    for r in memory.related_anchors(workspace, doc):   # (a) 正文提及但未挂载
+        if not r.get("mounted") and r["anchor"] not in seen:
+            anchors.append({"anchor": r["anchor"], "page": r["page"],
+                            "conclusion": r.get("conclusion", ""), "why": "正文提及,未挂载"})
+            seen.add(r["anchor"])
+
+    title = str(doc.frontmatter.get("title") or doc_path.parent.name)
+    query = f"{title} {memory._doc_summary(doc)} {doc.body[:600]}".strip()
+    _rel_fm = doc.frontmatter.get("related") or []
+    if isinstance(_rel_fm, str):   # 标量 related 也当单元素,否则会被逐字符拆开、去重失效
+        _rel_fm = [_rel_fm]
+    already = {str(x).strip() for x in _rel_fm if str(x).strip()}
+    docs: list[dict] = []
+    for hit in search_docs(workspace, query, k=k + 6):
+        hp = hit["path"]
+        if hp == self_rel:
+            continue
+        try:   # (b) 借相似文档挂载的 canonical 锚点(本文未挂 → 建议挂)
+            hdoc = load(workspace.root / hp)
+            for a in memory._mounts(hdoc):
+                if a in pages and a not in mounted and a not in seen:
+                    anchors.append({"anchor": a, "page": pages[a], "conclusion": "",
+                                    "why": f"相似文档《{hit['title']}》挂此锚点"})
+                    seen.add(a)
+        except Exception:
+            pass
+        # 相关文档:仅知识文档(经验/工程转化/调研),排除自身/已关联/canonical/契约
+        if hp not in already and hp.startswith(("经验/", "工程转化/", "调研/")) and len(docs) < k:
+            docs.append({"path": hp, "title": hit["title"], "snippet": hit["snippet"],
+                         "score": hit["score"], "why": "内容相似"})
+    return {"anchors": anchors[:k], "docs": docs}
+
+
+def link_anchor(workspace: ws.Workspace, doc_path: Path, anchor: str, user: str, is_admin: bool = False) -> dict:
+    """采纳「挂到决策锚点」建议:把 anchor 追加进 frontmatter `entities` 并提交。仅 owner / 管理员。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    anchor = (anchor or "").strip()
+    if not anchor:
+        raise ValueError("锚点不能为空")
+    with vcs.GIT_LOCK:   # 锁内重读-改-写-提交,避免并发丢更新
+        doc = load(doc_path)
+        owner = str(doc.frontmatter.get("owner", "") or "")
+        if not (is_admin or (owner and owner == user)):
+            raise PermissionError(f"只有 owner『{owner or '?'}』或管理员能改这篇文档的关联")
+        ents = memory._mounts(doc)
+        if anchor in ents:
+            return {"entities": ents, "added": False}
+        ents.append(anchor)
+        doc.frontmatter["entities"] = ents
+        doc.save()
+        changed = workspace.rel(doc_path.parent if ws.is_unit_doc(doc_path) else doc_path)
+        _commit(workspace, [changed, *memory.refresh(workspace)],
+                f"link: {workspace.rel(doc_path)} 挂载锚点『{anchor}』(by {user})", user)
+    return {"entities": ents, "added": True}
+
+
+def link_doc(workspace: ws.Workspace, doc_path: Path, target: str, user: str, is_admin: bool = False) -> dict:
+    """采纳「关联相关文档」建议:把 target(另一篇文档的 rel 路径)追加进 frontmatter `related` 并提交。仅 owner / 管理员。"""
+    if not doc_path.exists():
+        raise FileNotFoundError(f"文档不存在: {workspace.rel(doc_path)}")
+    target = (target or "").strip()
+    if not target:
+        raise ValueError("目标文档不能为空")
+    if target == workspace.rel(doc_path):
+        raise ValueError("不能关联到自己")
+    if not target.startswith(("经验/", "工程转化/", "调研/")):   # 只能关联到知识文档,否则会投影成永久 dangling 边
+        raise ValueError("只能关联到经验/工程转化/调研 文档")
+    if not (workspace.root / target).exists():
+        raise FileNotFoundError(f"目标文档不存在: {target}")
+    with vcs.GIT_LOCK:
+        doc = load(doc_path)
+        owner = str(doc.frontmatter.get("owner", "") or "")
+        if not (is_admin or (owner and owner == user)):
+            raise PermissionError(f"只有 owner『{owner or '?'}』或管理员能改这篇文档的关联")
+        rels = doc.frontmatter.get("related") or []
+        if isinstance(rels, str):
+            rels = [rels]
+        rels = [str(x).strip() for x in rels if str(x).strip()]
+        if target in rels:
+            return {"related": rels, "added": False}
+        rels.append(target)
+        doc.frontmatter["related"] = rels
+        doc.save()
+        changed = workspace.rel(doc_path.parent if ws.is_unit_doc(doc_path) else doc_path)
+        _commit(workspace, [changed, *memory.refresh(workspace)],
+                f"link: {workspace.rel(doc_path)} —关联→ {target} (by {user})", user)
+    return {"related": rels, "added": True}
+
+
 def ask_kb(workspace: ws.Workspace, query: str, user: str = "local") -> dict:
     """问知识库:BM25 取全库最相关段落作上下文,LLM 按出处作答(不编、库里没有就说没有)。"""
     hits = search_corpus(workspace, query, k=6)

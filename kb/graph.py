@@ -60,6 +60,15 @@ class Graph:
         return [e for e in self.edges if e.src == nid and (rel is None or e.rel == rel)]
 
 
+def _as_list(v) -> list:
+    """frontmatter 列表字段的健壮读法:标量字符串当单元素列表(否则 for 会把字符串逐字符拆开)。"""
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [v]
+    return list(v)
+
+
 def _fm_line(path: Path, key: str) -> int:
     try:
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -88,22 +97,32 @@ def build(workspace: ws.Workspace) -> Graph:
         g.add_node(cf.stem, "Contract")
 
     # 3. Documents and their edges
-    for path in workspace.all_docs():
+    for path in workspace.all_docs() + workspace.research_docs():
         rel = workspace.rel(path)
-        kind = "Experience" if path.name == "经验.md" else "Engineering"
+        kind = ("Experience" if path.name == "经验.md"
+                else "Research" if path.name == "调研.md"
+                else "Engineering")
         g.add_node(rel, kind)
         doc = load(path)
         fm = doc.frontmatter
 
-        for ent in fm.get("entities", []) or []:
+        for ent in _as_list(fm.get("entities")):   # _as_list:标量 "x" 也当 ["x"],否则会被逐字符拆开
             ent = str(ent).strip()
-            g.add_node(ent, "Decision" if ent in declared_entities else "?")
-            g.edges.append(Edge(rel, "attaches_to", ent, rel, _fm_line(path, "entities")))
+            if ent:
+                g.add_node(ent, "Decision" if ent in declared_entities else "?")
+                g.edges.append(Edge(rel, "attaches_to", ent, rel, _fm_line(path, "entities")))
 
-        for sup in fm.get("supersedes", []) or []:
+        for sup in _as_list(fm.get("supersedes")):
             sup = str(sup).strip()
-            g.add_node(sup, "?")
-            g.edges.append(Edge(rel, "supersedes", sup, rel, _fm_line(path, "supersedes")))
+            if sup:
+                g.add_node(sup, "?")
+                g.edges.append(Edge(rel, "supersedes", sup, rel, _fm_line(path, "supersedes")))
+
+        for rel_to in _as_list(fm.get("related")):   # 文档↔文档关联(「建议关联」采纳后写入)
+            rel_to = str(rel_to).strip()
+            if rel_to:
+                g.add_node(rel_to, "?")   # 指向真实文档 → 该文档自身迭代时会把 "?" 升级成真实 kind
+                g.edges.append(Edge(rel, "relates_to", rel_to, rel, _fm_line(path, "related")))
 
         for who_key in ("author", "source_person", "owner"):
             who = fm.get(who_key)
@@ -127,7 +146,7 @@ def build(workspace: ws.Workspace) -> Graph:
 
     # 5. Dangling = edge whose dst node was only inferred ("?") and never declared
     for e in g.edges:
-        if e.rel in ("attaches_to", "references", "supersedes") and g.nodes.get(e.dst) == "?":
+        if e.rel in ("attaches_to", "references", "supersedes", "relates_to") and g.nodes.get(e.dst) == "?":
             g.dangling.append(e)
     return g
 

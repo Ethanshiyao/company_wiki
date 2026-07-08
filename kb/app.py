@@ -123,7 +123,7 @@ def _body_gist(body: str, limit: int = 120) -> str:
 def _node_hover(workspace: ws.Workspace, nid: str, kind: str) -> dict:
     """给星图节点补 title + summary,让鼠标悬停能看到对应文档/概念的摘要。"""
     try:
-        if kind in ("Experience", "Engineering") and nid.endswith(".md"):
+        if kind in ("Experience", "Engineering", "Research") and nid.endswith(".md"):
             p = workspace.root / nid
             if p.exists():
                 doc = load(p)
@@ -568,6 +568,43 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 raise HTTPException(403, "只有 owner 本人或管理员能归档这篇文档")
             commands.set_doc_folder(workspace, p, body.get("folder", ""), user)
         return {"ok": True}
+
+    # --- 建议关联:系统自动发现"该连的关系",人一键采纳才写回文档 ---
+    @app.get("/api/link/suggest")
+    def link_suggest(path: str, user: str = Depends(current_user)):
+        """给这篇文档推荐候选关联(决策锚点 / 相关文档),确定性、无 LLM、只推荐不落库。"""
+        try:
+            return commands.suggest_links(workspace, abspath(path))
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/link/anchor")
+    def link_anchor_ep(body: dict = Body(...), user: str = Depends(current_user)):
+        """采纳"挂到决策锚点":写 entities: 一行并提交。owner / 管理员。"""
+        try:
+            res = commands.link_anchor(workspace, abspath(body["path"]), body.get("anchor", ""),
+                                       user, is_admin=auth.get_role(root, user) == "admin")
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, **res}
+
+    @app.post("/api/link/doc")
+    def link_doc_ep(body: dict = Body(...), user: str = Depends(current_user)):
+        """采纳"关联相关文档":写 related: 一行并提交。owner / 管理员。"""
+        try:
+            res = commands.link_doc(workspace, abspath(body["path"]), body.get("target", ""),
+                                    user, is_admin=auth.get_role(root, user) == "admin")
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, **res}
 
     # --- 原始依据(raw)+ 说明:知识文档的证据来源(溯源)---
     @app.post("/api/raw/upload")

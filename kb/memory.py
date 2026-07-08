@@ -109,7 +109,8 @@ def render_entities(w: ws.Workspace) -> str:
             "mounts": [],
         }
     # 各文档 frontmatter 的挂载 → 填 "出现于",并补出没有 canonical 页的锚点
-    for p in w.all_docs() + w.contract_files():
+    # (含调研:与 graph.py 口径一致 —— 调研挂锚点也要进 entities.md 的"出现于")
+    for p in w.all_docs() + w.research_docs() + w.contract_files():
         doc = load(p)
         for a in _mounts(doc):
             row = anchors.setdefault(
@@ -154,7 +155,7 @@ def similar_docs(w: ws.Workspace, *, slug: str = "", claim: str = "",
     query = f"{slug} {claim}".strip()
     anchor = (anchor or "").strip()
     out: list[dict] = []
-    for p in w.experience_docs() + w.engineering_docs() + w.contract_files():
+    for p in w.experience_docs() + w.engineering_docs() + w.research_docs() + w.contract_files():
         doc = load(p)
         name = _doc_name(w, p)
         summary = _doc_summary(doc)

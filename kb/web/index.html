@@ -314,9 +314,11 @@
 const $ = s => document.querySelector(s);
 let state = {}, docs = [], cur = null, tab = "内容", editing = false, editBuf = "", chatMsgs = [], contentMode = "clean";
 let viewMode = "read";   // 内容视图:read(渲染阅读,默认) | split(分栏) | edit(编辑)
-let railTab = "qa";      // 右侧栏统一 tab:qa(语义问答) | insight(全篇洞察) | questions(留言&提问)
+let railTab = "qa";      // 右侧栏统一 tab:qa(语义问答) | insight(全篇洞察) | links(建议关联) | questions(留言&提问)
 let chatWeb = false;     // 语义问答是否开启联网(Claude web_search;模型自行决定是否搜,回复带来源)
 let insightCache = {};   // path -> {summary, suggestions}
+let suggestCache = {};   // path -> {anchors,docs} | null(失败);建议关联(懒加载)
+const _suggestLoading = new Set();
 let docFilter = {q:"", owner:"", status:""}, collapsed = {};   // 侧栏:搜索/筛选 + 分组折叠
 let folders = {};   // {类型: [文件夹名...]} 归档登记表
 let curVersion = "current";   // 当前查看的版本:current 或 vN(历史冻结版=只读)
@@ -906,11 +908,12 @@ function railView(d){
   const tabs = `<div class="cptabs">
       <div class="cptab ${railTab==='qa'?'sel':''}" onclick="railTab='qa';render()">💬 语义问答</div>
       <div class="cptab ${railTab==='insight'?'sel':''}" onclick="railTab='insight';render()">🔍 全篇洞察</div>
+      <div class="cptab ${railTab==='links'?'sel':''}" onclick="railTab='links';render()">🔗 建议关联</div>
       <div class="cptab ${railTab==='questions'?'sel':''}" onclick="railTab='questions';render()">📝 留言提问${n?` ${n}`:''}</div>
     </div>`;
-  // qa 用 chatView(自身 flex 列:消息填满滚动 + 输入置底);洞察/留言整体滚动
+  // qa 用 chatView(自身 flex 列:消息填满滚动 + 输入置底);洞察/关联/留言整体滚动
   const inner = (railTab==="qa") ? chatView()
-              : `<div class="railscroll">${railTab==="insight" ? insightView() : questionsView(d)}</div>`;
+              : `<div class="railscroll">${railTab==="insight" ? insightView() : railTab==="links" ? linksView(d) : questionsView(d)}</div>`;
   return relatedView(d) + tabs + `<div class="railcontent">${inner}</div>`;
 }
 function insightView(){
@@ -1009,6 +1012,51 @@ function relatedView(d){   // 互联(读时投影):本文挂载/提及的 canoni
       <span class="meta"> · ${r.mounted?'挂载':'提及'}</span>
       ${r.conclusion?`<br><span class="hint">${esc(r.conclusion)}</span>`:''}</div>`).join("")}
   </div>`;
+}
+
+// 建议关联:系统自动发现"该连的关系"(确定性、无 LLM),人一键采纳才写回文档、连成星座边
+function linksView(d){
+  if(d.read_only) return `<div class="hint">🔒 历史版只读;切到「当前」看关联建议。</div>`;
+  const mine = d.is_admin || (d.owner && d.owner===me());
+  const c = suggestCache[cur.path];
+  if(c===undefined){ if(!_suggestLoading.has(cur.path)){ _suggestLoading.add(cur.path); loadSuggest(cur.path); }
+    return `<div class="hint">正在分析该连的关系…</div>`; }
+  if(c===null) return `<div class="hint">分析失败。<a onclick="delete suggestCache['${sq(cur.path)}'];render()" style="cursor:pointer;color:var(--acc)">重试</a></div>`;
+  let h = `<div class="hint" style="margin-bottom:8px">系统按<b>内容相似 / 共享决策锚点</b>自动发现的候选(确定性、无 LLM)。<b>采纳才会写回文档、在星图上连成线</b>——不采纳不动你的文档。</div>`;
+  h += `<h4 style="margin:10px 0 4px">🟢 挂到决策锚点</h4>`;
+  h += c.anchors.length ? c.anchors.map(a=>`<div class="card" style="margin:6px 0">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
+        <div><a onclick="openDoc('${sq(a.page)}')" style="cursor:pointer;color:var(--green);font-weight:600">${esc(a.anchor)}</a>
+          <div class="hint">${esc(a.why)}${a.conclusion?' · '+esc(a.conclusion):''}</div></div>
+        ${mine?`<button class="mini primary" onclick="adoptAnchor('${sq(a.anchor)}')">＋挂载</button>`:''}
+      </div></div>`).join("") : `<p class="muted" style="margin:2px 0 8px">没有可挂的决策锚点。</p>`;
+  h += `<h4 style="margin:14px 0 4px">🟡 关联相关文档</h4>`;
+  h += c.docs.length ? c.docs.map(x=>`<div class="card" style="margin:6px 0">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
+        <div><a onclick="openDoc('${sq(x.path)}')" style="cursor:pointer;color:var(--acc);font-weight:600">${esc(x.title)}</a>
+          <div class="hint">${esc(x.why)} · 相关度 ${x.score}</div>
+          ${x.snippet?`<div class="hint" style="opacity:.85">${esc(x.snippet)}</div>`:''}</div>
+        ${mine?`<button class="mini primary" onclick="adoptDoc('${sq(x.path)}')">＋关联</button>`:''}
+      </div></div>`).join("") : `<p class="muted" style="margin:2px 0 8px">没有发现明显相关的其它文档。</p>`;
+  if(!mine) h += `<div class="hint" style="margin-top:8px">只有 owner / 管理员能采纳(采纳会写回文档)。</div>`;
+  return h;
+}
+async function loadSuggest(path){
+  try{ suggestCache[path] = await api("/api/link/suggest?path="+encodeURIComponent(path)); }
+  catch(e){ suggestCache[path] = null; }
+  _suggestLoading.delete(path); if(cur && cur.path===path) render();
+}
+async function adoptAnchor(anchor){
+  try{ const j = await post("/api/link/anchor", {path:cur.path, anchor});
+    toast(j.added?`已挂载锚点『${anchor}』✓`:`已挂过『${anchor}』`);
+    delete suggestCache[cur.path]; await openDoc(cur.path);   // 重载:相关锚点面板 + 星图随之更新
+  }catch(e){ toast(e.message,false); }
+}
+async function adoptDoc(target){
+  try{ const j = await post("/api/link/doc", {path:cur.path, target});
+    toast(j.added?"已关联 ✓":"已关联过");
+    delete suggestCache[cur.path]; await openDoc(cur.path);
+  }catch(e){ toast(e.message,false); }
 }
 function questionsView(d){
   const ro = d.read_only;
@@ -1359,7 +1407,7 @@ async function submitRestructure(){
     toast("已整理并入,请在「内容」里审核待评审改动后合并 ✓");
   }catch(e){ toast(e.message,false); } }
 
-const GKIND={Experience:['#e6ecff','经验'],Engineering:['#7fb0ff','工程转化'],Decision:['#ffd27a','决策/canonical'],Contract:['#7ff0d0','契约'],Person:['#c6a6ff','人'],'?':['#7c869c','未声明']};
+const GKIND={Experience:['#e6ecff','经验'],Engineering:['#7fb0ff','工程转化'],Research:['#ff9e7a','调研'],Decision:['#ffd27a','决策/canonical'],Contract:['#7ff0d0','契约'],Person:['#c6a6ff','人'],'?':['#7c869c','未声明']};
 // 星图渲染核心:输入 /api/graph 的 {nodes,edges},产出 {svg, legend, count, ecount};首页与"体检"弹窗共用
 function starmapMarkup(j, W, H){
   const nodes = (j.nodes||[]).slice(0,400);

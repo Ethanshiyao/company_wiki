@@ -401,6 +401,87 @@ def test_graph_report_marks_generated(workspace):
     assert "DO NOT EDIT" in text
 
 
+def test_graph_reads_related_as_doc_edge(workspace):
+    # frontmatter related: [otherdoc] 应编译成一条 relates_to 边(文档↔文档)
+    p = workspace.experience_dir / "good/经验.md"
+    doc = load(p)
+    doc.frontmatter["related"] = ["工程转化/svc/工程转化.md"]
+    doc.save()
+    g = graph.build(workspace)
+    rel_edges = [e for e in g.edges if e.rel == "relates_to"]
+    assert any(e.dst == "工程转化/svc/工程转化.md" for e in rel_edges)
+    # 目标是真实文档 → 不算 dangling
+    assert not any(e.rel == "relates_to" for e in g.dangling)
+
+
+def test_suggest_links_returns_anchor_and_doc_candidates(workspace):
+    from kb import commands
+    p = workspace.experience_dir / "good/经验.md"
+    out = commands.suggest_links(workspace, p)
+    assert "anchors" in out and "docs" in out
+    # 相似文档候选里不应出现自己
+    assert all(d["path"] != workspace.rel(p) for d in out["docs"])
+
+
+def test_link_anchor_writes_entities_and_is_owner_gated(workspace):
+    from kb import commands
+    p = workspace.experience_dir / "good/经验.md"
+    owner = str(load(p).frontmatter.get("owner"))
+    # 非 owner、非 admin → 拒绝
+    with pytest.raises(PermissionError):
+        commands.link_anchor(workspace, p, "新锚点X", "someone-else", is_admin=False)
+    # owner 采纳 → entities 追加
+    res = commands.link_anchor(workspace, p, "新锚点X", owner, is_admin=False)
+    assert res["added"] and "新锚点X" in res["entities"]
+    assert "新锚点X" in (load(p).frontmatter.get("entities") or [])
+    # 幂等:再挂一次不重复
+    res2 = commands.link_anchor(workspace, p, "新锚点X", owner, is_admin=False)
+    assert res2["added"] is False
+
+
+def test_link_doc_writes_related_and_rejects_self(workspace):
+    from kb import commands
+    p = workspace.experience_dir / "good/经验.md"
+    owner = str(load(p).frontmatter.get("owner"))
+    with pytest.raises(ValueError):
+        commands.link_doc(workspace, p, workspace.rel(p), owner, is_admin=False)   # 关联自己
+    res = commands.link_doc(workspace, p, "工程转化/svc/工程转化.md", owner, is_admin=False)
+    assert res["added"] and "工程转化/svc/工程转化.md" in res["related"]
+    assert "工程转化/svc/工程转化.md" in (load(p).frontmatter.get("related") or [])
+
+
+def test_graph_related_scalar_does_not_char_explode(workspace):
+    # 手写标量 related(非列表)不能被逐字符拆成一堆 "?" 节点/dangling 边
+    p = workspace.experience_dir / "good/经验.md"
+    doc = load(p)
+    doc.frontmatter["related"] = "工程转化/svc/工程转化.md"   # 标量,非列表
+    doc.save()
+    g = graph.build(workspace)
+    rel_edges = [e for e in g.edges if e.rel == "relates_to"]
+    assert len(rel_edges) == 1
+    assert rel_edges[0].dst == "工程转化/svc/工程转化.md"
+
+
+def test_link_doc_rejects_non_knowledge_target(workspace):
+    from kb import commands
+    p = workspace.experience_dir / "good/经验.md"
+    owner = str(load(p).frontmatter.get("owner"))
+    with pytest.raises(ValueError):   # constraints.md 存在但不是知识文档 → 拒绝(否则投影成永久 dangling)
+        commands.link_doc(workspace, p, "constraints.md", owner, is_admin=False)
+
+
+def test_entities_md_lists_research_doc_mounts(workspace):
+    # 调研文档挂载锚点也要出现在 entities.md 的"出现于"(与 graph 口径一致)
+    from kb import memory
+    rp = workspace.research_dir / "r1"
+    rp.mkdir(parents=True)
+    (rp / "调研.md").write_text(
+        "---\nowner: admin\nentities:\n- 是否给X做缓存\n---\n# 调研\n正文", encoding="utf-8"
+    )
+    text = memory.render_entities(workspace)
+    assert "调研/r1/调研.md" in text
+
+
 def test_graph_node_hover_enriches_docs_and_contracts(workspace):
     # 星图 hover 摘要:文档节点带 title+summary,契约节点带契约 summary
     from kb import app as kbapp
