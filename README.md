@@ -16,20 +16,29 @@ export ANTHROPIC_API_KEY=...   # LLM 命令需要;不设也能用确定性命令
 
 无 API key 时,`draft/compile/critic/deposit` 会**降级**为把"本应发送给 Claude 的 prompt"写进文件供人工执行,确定性命令完全独立可用。
 
-## 快速开始(打开 Web 系统)
+## 快速开始(本地打开)
 
+**一键启动**(自动挑装了依赖的 Python、用本地示例库、加载 `.env` 的 key、开浏览器):
+
+| 系统 | 怎么做 |
+|---|---|
+| macOS | Finder 双击 `本地启动.command`(首次被拦 → 右键「打开」一次) |
+| Linux | 终端 `./start-linux.sh` |
+| Windows | 资源管理器双击 `启动-windows.bat` |
+
+**或手动**:
 ```bash
-pip install -e .                          # 装 kb(确定性功能)
-pip install -e '.[llm]'                   # 要 LLM 功能再装 anthropic
-export KB_WORKSPACE=$(pwd)/kb-workspace   # 用自带示例,或 kb init my-kb 新建
-kb serve                                  # 启动后打开 http://localhost:8000
+pip install -e '.[server,llm]'                  # 装 kb + Web 后端 + LLM
+export KB_WORKSPACE="$(pwd)/kb-workspace"        # 用自带示例库(⚠ 见下方"工作区"提醒)
+kb serve --host 127.0.0.1 --port 8000            # 打开 http://127.0.0.1:8000
 ```
 
-打开后:右上角填入 `ANTHROPIC_API_KEY` 点「接入」(或启动前设好环境变量),LLM 功能即点亮;
-不接 key 也能浏览/编辑/看版本diff/导出/lint/冻结/评审。Web 界面覆盖全部 5 个原始功能:
-多人改 .md(git 记版本)· 版本号 & diff(含语义 diff)· 导出 .md/spec 包 · 一键经验⇄工程转化 · 留言提问。
-
+> **API key**:写进项目根 `.env` 的 `ANTHROPIC_API_KEY=...`——`kb serve`(含 `--reload`)会自动加载。
+> 不接 key 也能浏览/编辑/版本diff/导出/lint/冻结/评审,只是 AI 功能(从原始依据提取、编译、完整性检测、问知识库)关闭。
+> **工作区**:`.env` 里的 `KB_WORKSPACE` 通常指**生产路径**(如 `/srv/kb/...`);**本地务必用上面的启动脚本、或显式 `export KB_WORKSPACE=$(pwd)/kb-workspace`**,否则会连到不存在的工作区、看不到本地文档。
 > 版本引擎是**本地 git,不是 GitHub**:`kb serve` 前在工作区 `git init` 即可启用版本/diff/冻结。
+
+**新建一篇知识**:侧栏类型旁的 `📄+` → 走「原始依据优先」:填标题 → 传 raw 证据(+ 单独的说明入口)→ 建好后在「📎 原始依据」点「🧪 从原始依据提取」,生成带**可回溯锚点**的知识文档,owner 审核维护。
 
 ## 核心循环
 
@@ -128,8 +137,10 @@ docker run -p 8000:8000 -v /srv/kb-workspace:/data/kb-workspace \
 - **身份**:用户名+密码登录(pbkdf2 哈希)+ 签名 cookie 会话;owner/评审/署名全部用登录身份,不再是自填名字。
 - **并发安全**:git 写操作进程内串行化(单 worker);多人改同一篇用乐观锁(保存带 base-hash,冲突报 409 不覆盖)。
 - **存储不变**:git + markdown,无数据库。
-- **TLS / 反向代理**:交给前置的 nginx/Caddy 终止 HTTPS(单 worker 跑在其后)。
-- 仍未做(按需再加):细粒度权限矩阵、SSO、限流、密码重置。
+- **TLS / 反向代理**:交给前置的 nginx/Caddy 终止 HTTPS(单 worker 跑在其后);安全组只开 80/443,别直接暴露 8000。
+- **密钥 / 默认值**:生产务必设**固定的 `KB_SECRET`**(不设则每次重启会话失效、大家被登出);改掉默认管理员密码 `KB_ADMIN_PASSWORD` 与自助注册邀请码 `KB_INVITE_CODE`。
+- **备份**:`kb-workspace` 就是你的"数据库"(git 仓库),放在持久盘并定期备份(如 EBS 快照);原始依据(raw)大文件现存 `.kb/raw`(不进 git),后续可切 S3(设 `KB_S3_BUCKET`)。
+- 仍未做(按需再加):细粒度权限矩阵、SSO、限流、密码重置、跨大量素材的语义检索。
 
 ## 测试
 
