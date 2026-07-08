@@ -285,7 +285,7 @@
 </head>
 <body>
 <header>
-  <h1 onclick="if(state&&state.authenticated){cur=null;renderSidebar();showHome();}" style="cursor:pointer" title="回到首页星图">📚 企业知识库平台</h1>
+  <h1 onclick="if(state&&state.authenticated){cur=null;renderSidebar();showHome();}" style="cursor:pointer" title="回到首页星图">企业知识库平台</h1>
   <span class="spacer"></span>
   <span class="pill" id="gitPill">git</span>
   <span class="pill" id="llmPill">LLM</span>
@@ -1471,11 +1471,11 @@ async function showHome(){
   $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星图…</div></div>`;
   let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="muted" style="margin:auto;text-align:center">← 从左侧选择一篇文档</p>`; return; }
   const total=(j.nodes||[]).length;
-  if(!total){ $("#homeWrap").innerHTML=`<div class="homeempty"><h2>🌌 知识库星系</h2>
+  if(!total){ $("#homeWrap").innerHTML=`<div class="homeempty"><h2>知识库星系</h2>
       <p class="muted">还没有能连成星座的关系。<br>新建文档,挂上 entities / <code>@contract:</code> 引用,知识点之间就会亮起连线。</p>
       <p class="hint">← 从左侧新建 / 选择一篇文档</p></div>`; return; }
   const ids=new Set(j.nodes.map(n=>n.id)), ecount=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d)).length;
-  $("#homeWrap").innerHTML=`<div class="homehead"><h2>🌌 知识库星系</h2>
+  $("#homeWrap").innerHTML=`<div class="homehead"><h2>知识库星系</h2>
       <span class="hint">${total} 个知识点 · ${ecount} 条关联 · 悬停查看摘要 · 点亮星(文档)打开</span></div>
     <div class="glegend">${galaxyLegend()}</div>
     <div class="homesky" id="galaxyHost"></div>`;
