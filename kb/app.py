@@ -312,7 +312,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/graph")
     def graph_report(user: str = Depends(current_user)):
-        return {"report": graph.report(workspace, graph.build(workspace))}
+        g = graph.build(workspace)
+        return {"report": graph.report(workspace, g), **g.to_dict()}
 
     @app.get("/api/questions")
     def questions(user: str = Depends(current_user)):

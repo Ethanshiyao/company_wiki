@@ -158,6 +158,18 @@
   .srcchip { display:inline-block; text-decoration:none; font-size:11px; padding:0 3px; margin:0 1px; border-radius:5px;
     background:color-mix(in srgb, var(--acc) 14%, transparent); vertical-align:baseline; }
   .srcchip:hover { background:color-mix(in srgb, var(--acc) 30%, transparent); }
+  /* 🌌 星空知识图谱 */
+  .gsky { display:block; width:100%; height:auto; border-radius:12px;
+    background:radial-gradient(circle at 32% 26%, #10131f 0%, #070912 58%, #04050b 100%); }
+  .gedge { stroke:rgba(150,180,255,0.13); stroke-width:0.6; }
+  .gnode .glow { pointer-events:none; }
+  .gnode .core { transition:filter .12s; }
+  .glabel { fill:rgba(226,234,255,0); font-size:9px; paint-order:stroke; stroke:#05060d; stroke-width:2.4px; transition:fill .12s; pointer-events:none; }
+  .gnode:hover .glabel, .glabel.hub { fill:rgba(228,236,255,0.92); }
+  .gnode:hover .core { filter:brightness(1.6) drop-shadow(0 0 3px currentColor); }
+  .gnode:hover .glow { opacity:.3 !important; }
+  .glegend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:12px; color:var(--mut); }
+  .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; box-shadow:0 0 5px currentColor; }
   .modal label { display:block; margin:10px 0 4px; color:var(--mut); font-size:12px; }
   input.txt, select { width:100%; background:var(--panel); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:8px 10px; margin:4px 0 10px; font-family:inherit; }
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
@@ -1329,8 +1341,50 @@ async function submitRestructure(){
     toast("已整理并入,请在「内容」里审核待评审改动后合并 ✓");
   }catch(e){ toast(e.message,false); } }
 
-async function openGraph(){ const j = await api("/api/graph");
-  showModal(`<h3>知识库体检</h3><pre class="doc-body">${esc(j.report)}</pre>`); }
+async function openGraph(){
+  const j = await api("/api/graph");
+  const nodes = (j.nodes||[]).slice(0,400);
+  if(!nodes.length){ showModal(`<h3>🌌 知识库星图</h3><p class="muted">还没有能连成图的关系——先建文档,并挂 entities / <code>@contract:</code> 引用,知识点之间才有连线。</p><pre class="doc-body" style="max-height:40vh;overflow:auto">${esc(j.report||"")}</pre>`); return; }
+  const ids=new Set(nodes.map(n=>n.id)), edges=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d));
+  const W=960,H=600; _gLayout(nodes,edges,W,H);
+  const maxDeg=Math.max(1,...nodes.map(n=>n.deg||0)), pos={}; nodes.forEach(n=>pos[n.id]=n);
+  const KIND={Experience:['#e6ecff','经验'],Engineering:['#7fb0ff','工程转化'],Decision:['#ffd27a','决策/canonical'],Contract:['#7ff0d0','契约'],Person:['#c6a6ff','人'],'?':['#7c869c','未声明']};
+  const isDoc=id=>/^(经验|工程转化|调研)\//.test(id);
+  const lines=edges.map(e=>{const a=pos[e.s],b=pos[e.d];return `<line class="gedge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;}).join("");
+  let bg=""; for(let i=1;i<=170;i++){const rx=(Math.sin(i*12.9898)*43758.545)%1, ry=(Math.sin(i*78.233)*43758.545)%1; const x=((rx+1)%1)*W, y=((ry+1)%1)*H, r=(i%9===0)?1.5:0.7; bg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="#aab8e0" opacity="${((i%5)*0.05+0.07).toFixed(2)}"/>`;}
+  const hubIds=new Set([...nodes].sort((a,b)=>(b.deg||0)-(a.deg||0)).slice(0,8).map(n=>n.id));
+  const stars=nodes.map(n=>{const r=(2.2+4.8*Math.sqrt((n.deg||0)/maxDeg)),col=(KIND[n.kind]||KIND['?'])[0],doc=isDoc(n.id);
+    return `<g class="gnode" transform="translate(${n.x.toFixed(1)},${n.y.toFixed(1)})" ${doc?`style="cursor:pointer" onclick="closeModal();openDoc('${sq(n.id)}')"`:''}>
+      <circle class="glow" r="${(r*3.2).toFixed(1)}" fill="${col}" opacity="0.13"/>
+      <circle class="core" r="${r.toFixed(1)}" fill="${col}" style="color:${col}"/>
+      <text class="glabel ${hubIds.has(n.id)?'hub':''}" x="${(r+3).toFixed(1)}" y="3">${esc(_shortId(n.id))}</text></g>`;}).join("");
+  const legend=Object.values(KIND).map(([c,l])=>`<span style="color:${c}"><i style="background:${c}"></i>${l}</span>`).join("");
+  showModal(`<style>.modal{width:min(1080px,96vw);max-height:92vh}</style>
+    <h3>🌌 知识库星图 <span class="hint" style="font-weight:400">· ${nodes.length} 个知识点 · ${edges.length} 条关联 · 星越亮=连接越多 · 点亮星(文档)可打开</span></h3>
+    <div class="glegend" style="margin:4px 0 8px">${legend}</div>
+    <svg class="gsky" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <radialGradient id="neb1" cx="30%" cy="28%" r="60%"><stop offset="0%" stop-color="rgba(80,110,205,0.18)"/><stop offset="100%" stop-color="transparent"/></radialGradient>
+        <radialGradient id="neb2" cx="74%" cy="68%" r="55%"><stop offset="0%" stop-color="rgba(130,90,205,0.14)"/><stop offset="100%" stop-color="transparent"/></radialGradient>
+      </defs>
+      <rect width="${W}" height="${H}" fill="url(#neb1)"/><rect width="${W}" height="${H}" fill="url(#neb2)"/>
+      ${bg}${lines}${stars}
+    </svg>`);
+}
+function _shortId(id){ if(/^(经验|工程转化|调研)\//.test(id)){ const p=id.split('/'); return p[1]||id; } return id.length>18?id.slice(0,17)+'…':id; }
+function _gLayout(nodes,edges,W,H,iters=280){
+  const idx={}; nodes.forEach((n,i)=>{idx[n.id]=i; n.x=(Math.sin(i*99.71)*0.5+0.5)*W; n.y=(Math.cos(i*57.37)*0.5+0.5)*H;});
+  const links=edges.map(e=>[idx[e.s],idx[e.d]]).filter(l=>l[0]!=null&&l[1]!=null);
+  const k=Math.sqrt((W*H)/Math.max(nodes.length,30));   // 少节点时用更小的理想间距,免得几颗星散到四角
+  for(let it=0;it<iters;it++){ const cool=1-it/iters;
+    for(const a of nodes){a._fx=0;a._fy=0;}
+    for(let i=0;i<nodes.length;i++){const a=nodes[i];
+      for(let jj=i+1;jj<nodes.length;jj++){const b=nodes[jj];let dx=a.x-b.x,dy=a.y-b.y,d=Math.sqrt(dx*dx+dy*dy)||0.01,rep=k*k/d,ux=dx/d,uy=dy/d;a._fx+=ux*rep;a._fy+=uy*rep;b._fx-=ux*rep;b._fy-=uy*rep;}}
+    for(const [s,d] of links){const a=nodes[s],b=nodes[d];let dx=a.x-b.x,dy=a.y-b.y,dist=Math.sqrt(dx*dx+dy*dy)||0.01,att=dist*dist/k,ux=dx/dist,uy=dy/dist;a._fx-=ux*att;a._fy-=uy*att;b._fx+=ux*att;b._fy+=uy*att;}
+    const grav = nodes.length<25 ? 0.055 : 0.03;   // 节点少时更向心,避免几颗星贴边
+    for(const a of nodes){a._fx+=(W/2-a.x)*grav;a._fy+=(H/2-a.y)*grav;const disp=Math.sqrt(a._fx*a._fx+a._fy*a._fy)||0.01,lim=Math.min(disp,14*cool);a.x+=a._fx/disp*lim;a.y+=a._fy/disp*lim;a.x=Math.max(60,Math.min(W-60,a.x));a.y=Math.max(40,Math.min(H-30,a.y));}
+  }
+}
 
 async function openTrash(){ const j = await api("/api/deleted");
   let h = `<h3>🗑 垃圾桶 — 已删除文档</h3><p class="hint">删除都记在 git 历史里;恢复=取删除前那一版并提交。<b>删除满 30 天的文档会自动清出垃圾桶、不再可恢复。</b></p>`;

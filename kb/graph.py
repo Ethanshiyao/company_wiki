@@ -42,6 +42,17 @@ class Graph:
         if nid not in self.nodes or self.nodes[nid] == "?":
             self.nodes[nid] = kind
 
+    def to_dict(self) -> dict:
+        """给前端"星图"知识图谱用的结构:节点(含连接度)+ 边(关系类型)。"""
+        deg: dict[str, int] = {}
+        for e in self.edges:
+            deg[e.src] = deg.get(e.src, 0) + 1
+            deg[e.dst] = deg.get(e.dst, 0) + 1
+        return {
+            "nodes": [{"id": nid, "kind": kind, "deg": deg.get(nid, 0)} for nid, kind in self.nodes.items()],
+            "edges": [{"s": e.src, "d": e.dst, "rel": e.rel} for e in self.edges],
+        }
+
     def inbound(self, nid: str, rel: str | None = None) -> list[Edge]:
         return [e for e in self.edges if e.dst == nid and (rel is None or e.rel == rel)]
 
