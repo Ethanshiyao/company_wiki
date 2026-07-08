@@ -364,7 +364,7 @@ async function api(path, opts){ const r = await fetch(path, opts); let j={};
   if(j.error){ throw new Error(j.error); } return j; }
 // AI 类接口:调用期间显示持久"处理中"提示条(带已用秒数),避免长耗时被误判为卡死。
 const AI_LABELS = { "/api/draft":"AI 起草中", "/api/compile":"AI 编译中", "/api/critic":"AI 完整性检测中",
-  "/api/insight":"AI 通读全文中", "/api/restructure":"AI 整理并入中", "/api/deposit":"AI 沉淀中",
+  "/api/insight":"AI 通读全文中", "/api/deposit":"AI 沉淀中",
   "/api/propose":"生成语义 diff 中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中", "/api/raw/extract":"AI 从原始依据提取中" };
 let _aiTimer=null;
 function aiBusy(label){
@@ -827,7 +827,6 @@ function render(){
           <span class="vmtab ${vm==='split'?'sel':''}" onclick="setView('split')">🔀 分栏</span>
           <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span>
         </div>
-        <button ${state.llm_available?'':'disabled title="需接入 API key"'} onclick="openRestructure()" title="把大段未整理内容交给 AI 整理并入本文档">🧩 AI 整理并入材料</button>
         ${hasPending?`<button onclick="toggleContentMode()">${contentMode==='diff'?'📄 看干净正文':'🎨 看待评审改动'}</button>`:''}
       </div>`;
     }
@@ -1424,24 +1423,6 @@ async function submitMoveFolder(){
     closeModal(); await loadDocs(); toast(folder?("已归入「"+folder+"」✓"):"已移出文件夹 ✓");
   }catch(e){ toast(e.message,false); } }
 
-function openRestructure(){
-  if(!state.llm_available){ toast("先接入 API key",false); return; }
-  showModal(`<h3>AI 整理并入本文档</h3>
-    <p class="hint">把大段未整理内容粘进来或导入文件;AI 会按本文档结构整理并并入现有正文(保留原内容、冲突处标注)。
-      结果作为<b>待评审改动</b>(彩色 diff)呈现,你审核后再批准合并 —— 不走对话、对话仍只读。</p>
-    <label>从文件导入(.md / .txt / .html / .pdf / .doc / .docx)</label>
-    <input type="file" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" onchange="importFile(this,'rtext')" style="margin:4px 0 6px">
-    <span class="hint" id="impStatus"></span>
-    <textarea id="rtext" style="min-height:200px;margin-top:8px" placeholder="把未整理的内容粘到这里,或上面导入文件…"></textarea>
-    <div class="modalfoot"><button class="primary" onclick="submitRestructure()">🧩 AI 整理并入</button></div>`);
-}
-async function submitRestructure(){
-  const text=($("#rtext").value||"").trim(); if(!text){ toast("先粘贴或导入要并入的内容",false); return; }
-  try{ await post("/api/restructure", {path:cur.path, text, author:me()});
-    closeModal(); await openDoc(cur.path);   // 落为待评审改动,openDoc 会自动切到彩色 diff
-    toast("已整理并入,请在「内容」里审核待评审改动后合并 ✓");
-  }catch(e){ toast(e.message,false); } }
-
 const GKIND={Experience:['#e6ecff','经验'],Engineering:['#7fb0ff','工程转化'],Research:['#ff9e7a','调研'],Decision:['#ffd27a','决策/canonical'],Contract:['#7ff0d0','契约'],Person:['#c6a6ff','人'],'?':['#7c869c','未声明']};
 // 星图渲染核心:输入 /api/graph 的 {nodes,edges},产出 {svg, legend, count, ecount};首页与"体检"弹窗共用
 function starmapMarkup(j, W, H){
@@ -1659,13 +1640,6 @@ applyTheme(localStorage.getItem("kb-theme")||"dark");
 // --- file import (起草) ---
 function fileToB64(f){ return new Promise((res,rej)=>{ const r=new FileReader();
   r.onload=()=>res(r.result.split(",")[1]); r.onerror=rej; r.readAsDataURL(f); }); }
-async function importFile(input, target="dtext"){ const f=input.files[0]; if(!f) return; const st=$("#impStatus");
-  st.textContent="解析中…";
-  try{ const b64=await fileToB64(f); const j=await post("/api/extract",{filename:f.name,b64});
-    $("#"+target).value=j.text; st.textContent=`已解析 ${f.name},提取 ${j.chars} 字`;
-    const slug=$("#dslug"); if(slug && !slug.value) slug.value=f.name.replace(/\.[^.]+$/,"");
-  }catch(e){ st.textContent=""; toast(e.message,false); } }
-
 boot().catch(e=>{ document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${e.message}</p>`; });
 </script>
 </body>

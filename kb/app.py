@@ -720,12 +720,6 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 raise HTTPException(400, str(e))
         return {"ok": True, "path": workspace.rel(out)}
 
-    @app.post("/api/restructure")
-    def restructure(body: dict = Body(...), user: str = Depends(current_user)):
-        """AI 把未整理材料整理并入已有文档 → 作为待评审改动落库(由 owner 审核合并)。"""
-        abspath(body["path"])  # 路径越界校验
-        return commands.restructure(workspace, body["path"], body.get("text", ""), user)  # 命令内部只锁 git 写段
-
     @app.post("/api/deposit")
     def deposit(body: dict = Body(...), user: str = Depends(current_user)):
         p = abspath(body["path"])

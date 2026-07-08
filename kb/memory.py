@@ -4,7 +4,7 @@ These two files are *projections* of the document set (DESIGN.md §1: 文档是�
 index / 元记忆都是从文档派生、可随时重建的产物,绝不手工编辑、绝不成为第二真相源).
 This module rebuilds them **deterministically — no LLM** so the catalog and the
 entity/anchor table never drift from reality. It runs as the tail of every
-draft / compile / restructure / deposit, and on demand via `kb reindex`.
+draft / compile / extract / deposit, and on demand via `kb reindex`.
 
 - index.md   — 内容目录:每篇文档一行(链接 + 一句话摘要),按类别分组。
 - entities.md — 实体/规范锚点表:每个 canonical 锚点一行(当前结论 + 挂载它的文档 + status),

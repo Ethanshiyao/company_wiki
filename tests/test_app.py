@@ -496,25 +496,6 @@ def test_review_integrated_into_doc_and_sidebar(client):
                    for x in c.get("/api/docs").json()["docs"])                           # 标记消失
 
 
-def test_restructure_merges_material_as_pending(client, monkeypatch):
-    """AI 整理并入:把未整理材料交给 AI → 整理结果写进文档,并作为「待评审改动」呈现(由 owner 审核合并)。"""
-    from kb import commands
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    path = "经验/订单缓存/经验.md"
-    c.post("/api/merge", json={"path": path})                       # 干净基线
-    # 空材料 → 拒绝(ValueError → 400,在 LLM 之前就挡)
-    assert c.post("/api/restructure", json={"path": path, "text": "  "}).status_code == 400
-    # 用假 LLM 返回"并入后的正文"
-    monkeypatch.setattr(commands.llm, "available", lambda: True)
-    monkeypatch.setattr(commands.llm, "complete",
-                        lambda sysp, usr, **k: "## 情境快照\nx\n## 关键决策\n- 新并入的决策ABC\n")
-    assert c.post("/api/restructure", json={"path": path, "text": "一段未整理材料…"}).status_code == 200
-    d = c.get("/api/doc", params={"path": path}).json()
-    assert "新并入的决策ABC" in d["raw"]                              # 已写进文档
-    assert "新并入的决策ABC" in d["pending"]["raw"]                    # 且是待评审(未合并)
-
-
 def test_chat_history_persists_per_user_and_clears(client):
     """切换文档/刷新后对话不丢:/api/doc 带回 chat_history,且每个用户私有。
     用 save_chat 直接落盘(免 LLM key),走真实 HTTP 路径验证读取与清空。"""

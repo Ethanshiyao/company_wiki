@@ -460,31 +460,6 @@ def draft_research(workspace: ws.Workspace, source: Path, slug: str, author: str
     return out
 
 
-def restructure(workspace: ws.Workspace, path: str, material: str, author: str) -> dict:
-    """把一段未整理材料用 AI 整理、并入已有文档:写成新版本(commit)。
-    产物作为"待评审改动"呈现(自上次合并以来的彩色 diff),由 owner 审核后合并 —— 对话仍只读,
-    这是显式、可审核、进版本的写入路径(不走聊天)。需要 LLM。"""
-    p = (workspace.root / path).resolve()
-    if workspace.root not in p.parents or not p.exists():
-        raise FileNotFoundError(f"文档不存在: {path}")
-    if not material.strip():
-        raise ValueError("没有要并入的内容")
-    if not llm.available():
-        raise RuntimeError("AI 不可用:请先接入 ANTHROPIC_API_KEY")
-    doc = load(p)
-    new_body = llm.complete(   # LLM 锁外
-        prompts.RESTRUCTURE_SYSTEM,
-        prompts.RESTRUCTURE_USER.format(body=doc.body, material=material[:20000]),
-    )
-    rel = workspace.rel(p)
-    new_body = _strip_open_questions(new_body)   # 不自动造开放问题
-    with vcs.GIT_LOCK:   # 只锁写盘 + 提交
-        Document(path=p, frontmatter=doc.frontmatter, body="\n" + new_body.strip() + "\n").save()
-        # 含 questions/ + 重建的 index/entities
-        _commit(workspace, [workspace.rel(p.parent), *memory.refresh(workspace)], f"AI 整理并入 {rel} (by {author})", author)
-    return {"ok": True, "path": rel}
-
-
 # --- folders (类型下的归档分组) -----------------------------------------------
 
 VALID_TYPES = ("经验", "工程转化", "调研", "契约", "canonical")
