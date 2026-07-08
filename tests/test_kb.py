@@ -401,6 +401,18 @@ def test_graph_report_marks_generated(workspace):
     assert "DO NOT EDIT" in text
 
 
+def test_graph_node_hover_enriches_docs_and_contracts(workspace):
+    # 星图 hover 摘要:文档节点带 title+summary,契约节点带契约 summary
+    from kb import app as kbapp
+    doc_meta = kbapp._node_hover(workspace, "经验/good/经验.md", "Experience")
+    assert doc_meta["title"]
+    assert doc_meta["summary"]   # frontmatter summary/title 或正文首段
+    con_meta = kbapp._node_hover(workspace, "user-auth", "Contract")
+    assert con_meta["summary"] == "统一鉴权"
+    dec_meta = kbapp._node_hover(workspace, "是否给X做缓存", "Decision")
+    assert "决策" in dec_meta["title"]
+
+
 # --- export -----------------------------------------------------------------
 
 def test_export_inlines_contract_and_strips_rationale(workspace):

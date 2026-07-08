@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import shutil
 import threading
 import uuid
@@ -104,6 +105,46 @@ def _title(body: str, fallback: str) -> str:
         if s and not s.startswith("<!--"):
             return s[:40]
     return fallback
+
+
+def _body_gist(body: str, limit: int = 120) -> str:
+    """取正文里第一段"人话",给星图 hover 摘要用(跳过标题/引用/代码块/表格/注释)。"""
+    for line in body.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", ">", "---", "```", "|", "<!--", "$ref", "@contract")):
+            continue
+        s = re.sub(r"\[\[src:[^\]]+\]\]", "", s)          # 去掉溯源锚点标记
+        s = re.sub(r"[*_`#\[\]]", "", s).strip()
+        if len(s) >= 4:
+            return s[:limit] + ("…" if len(s) > limit else "")
+    return ""
+
+
+def _node_hover(workspace: ws.Workspace, nid: str, kind: str) -> dict:
+    """给星图节点补 title + summary,让鼠标悬停能看到对应文档/概念的摘要。"""
+    try:
+        if kind in ("Experience", "Engineering") and nid.endswith(".md"):
+            p = workspace.root / nid
+            if p.exists():
+                doc = load(p)
+                fm = doc.frontmatter
+                title = str(fm.get("title") or Path(nid).parent.name or nid)
+                summary = str(fm.get("summary") or "").strip() or _body_gist(doc.body)
+                return {"title": title, "summary": summary, "status": str(fm.get("status") or "")}
+        if kind == "Contract":
+            cf = workspace.contracts_dir / f"{nid}.md"
+            if cf.exists():
+                doc = load(cf)
+                summary = str(doc.frontmatter.get("summary") or "").strip() or _body_gist(doc.body)
+                return {"title": f"共享契约 · {nid}", "summary": summary}
+            return {"title": f"共享契约 · {nid}", "summary": "（契约文件缺失）"}
+        if kind == "Decision":
+            return {"title": f"决策锚点 · {nid}", "summary": "canonical 决策点 —— 经验/工程转化挂载于此"}
+        if kind == "Person":
+            return {"title": nid, "summary": "贡献者 / 相关人"}
+    except Exception:
+        pass
+    return {"title": nid, "summary": "未声明的引用 —— 需在 entities.md 或契约中声明"}
 
 
 def create_app(workspace: ws.Workspace) -> FastAPI:
@@ -313,7 +354,10 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.get("/api/graph")
     def graph_report(user: str = Depends(current_user)):
         g = graph.build(workspace)
-        return {"report": graph.report(workspace, g), **g.to_dict()}
+        data = g.to_dict()
+        for n in data["nodes"]:
+            n.update(_node_hover(workspace, n["id"], n["kind"]))
+        return {"report": graph.report(workspace, g), **data}
 
     @app.get("/api/questions")
     def questions(user: str = Depends(current_user)):
