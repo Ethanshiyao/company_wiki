@@ -121,11 +121,21 @@ function makeBackground(container) {
   };
 }
 
+function bhRingTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.30, 'rgba(0,0,0,0)');
+  g.addColorStop(0.40, 'rgba(255,246,230,0.06)'); g.addColorStop(0.46, 'rgba(255,240,214,0.85)');
+  g.addColorStop(0.50, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,236,206,0.9)');
+  g.addColorStop(0.63, 'rgba(190,214,255,0.18)'); g.addColorStop(0.8, 'rgba(160,190,255,0.03)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c);
+}
+
 function unmount() {
   if (!R) return;
   cancelAnimationFrame(R.raf); R.ro && R.ro.disconnect();
   R.c3d.removeEventListener('mousemove', R.onMove); R.c3d.removeEventListener('mousedown', R.onDown);
-  window.removeEventListener('mouseup', R.onUp); R.c3d.removeEventListener('mouseleave', R.onLeave);
+  window.removeEventListener('mouseup', R.onUp); R.c3d.removeEventListener('mouseleave', R.onLeave); R.c3d.removeEventListener('wheel', R.onWheel);
   try { R.renderer.dispose(); R.composer.dispose && R.composer.dispose(); } catch (e) {}
   try { R.bg.destroy(); } catch (e) {}
   R.scene && R.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const m = o.material; (Array.isArray(m) ? m : [m]).forEach(mm => { mm.map && mm.map.dispose(); mm.dispose(); }); } });
@@ -192,9 +202,9 @@ function mount(container, data, cb) {
   // 背景星场 3800(螺旋臂 + 闪烁 shader)
   const starCount = 3800, sp = new Float32Array(starCount * 3), sc = new Float32Array(starCount * 3), ss = new Float32Array(starCount), sph = new Float32Array(starCount);
   for (let i = 0; i < starCount; i++) {
-    const r = Math.pow(Math.random(), 2.8) * 650; let a = Math.random() * Math.PI * 2;
+    const r = 150 + Math.pow(Math.random(), 1.5) * 620; let a = Math.random() * Math.PI * 2;
     if (Math.random() < 0.7) { const arm = Math.random() < 0.5 ? 0 : 1; a = r * 0.0055 + arm * Math.PI + (Math.random() - 0.5) * 0.35; }
-    sp[i * 3] = Math.cos(a) * r; sp[i * 3 + 2] = Math.sin(a) * r; sp[i * 3 + 1] = (Math.random() - 0.5) * (120 * (1 - r / 650)) + (Math.random() - 0.5) * 15;
+    sp[i * 3] = Math.cos(a) * r; sp[i * 3 + 2] = Math.sin(a) * r; sp[i * 3 + 1] = (Math.random() - 0.5) * (120 * Math.max(0, 1 - r / 770)) + (Math.random() - 0.5) * 15;
     ss[i] = 0.6 + Math.random() * 2.4; sph[i] = Math.random() * Math.PI * 2;
     const col = new THREE.Color(); const rr = Math.random();
     if (rr < 0.22) col.setHSL(0.58 + Math.random() * 0.05, 0.8, 0.82);
@@ -236,15 +246,40 @@ function mount(container, data, cb) {
     galaxyGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending })));
   }
 
-  // 中心核
-  const coreGlowTex = createCircleTexture();
-  const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: coreGlowTex, color: 0x8b5cf6, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending })); coreGlow.scale.set(35, 35, 1); galaxyGroup.add(coreGlow);
-  const coreInner = new THREE.Sprite(new THREE.SpriteMaterial({ map: coreGlowTex, color: 0x38bdf8, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending })); coreInner.scale.set(18, 18, 1); galaxyGroup.add(coreInner);
-  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })); galaxyGroup.add(coreSphere);
-  const crPts = []; for (let j = 0; j <= 64; j++) { const th = (j / 64) * Math.PI * 2; crPts.push(Math.cos(th) * 36, 0, Math.sin(th) * 36); }
-  const crGeo = new THREE.BufferGeometry(); crGeo.setAttribute('position', new THREE.Float32BufferAttribute(crPts, 3));
-  const coreRing1 = new THREE.Line(crGeo, new THREE.LineBasicMaterial({ color: 0x8b5cf6, transparent: true, opacity: 0.32 })); coreRing1.rotation.x = 0.5; coreRing1.rotation.y = 0.5; galaxyGroup.add(coreRing1);
-  const coreRing2 = new THREE.Line(crGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28 })); coreRing2.rotation.x = -0.5; coreRing2.rotation.z = 0.4; galaxyGroup.add(coreRing2);
+  // --- 中心黑洞(参考黑洞图:暗核 + 发光光子环 + 倾斜吸积盘)---
+  // 事件视界:纯黑球,遮挡背后星光 → 真正的"暗核"(不叠任何发光在中心之上,保持全黑)
+  const horizon = new THREE.Mesh(new THREE.SphereGeometry(8, 48, 48), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  horizon.renderOrder = 5; galaxyGroup.add(horizon);
+  // 吸积盘:程序化着色器 —— 层层流动的同心亮带 + 缠绕旋臂丝流 + doppler 增亮 + 暖冷渐变(参考 Interstellar 的密集环)
+  const diskMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `varying vec2 vUv; uniform float uTime;
+      float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+      float nz(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),u.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),u.x),u.y);}
+      float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<6;i++){v+=a*nz(p);p*=2.03;a*=.55;}return v;}
+      void main(){
+        vec2 c=(vUv-0.5)*2.0; float r=length(c); float ang=atan(c.y,c.x);
+        float radial=smoothstep(0.16,0.30,r)*smoothstep(1.0,0.42,r);
+        if(radial<=0.001) discard;
+        float wind=ang*2.0 + 7.0/max(r,0.18) - uTime*0.5;          // 缠绕旋臂(内快外慢)
+        float warp=fbm(vec2(wind, r*2.5));                          // 仅用于相位,让亮带有机流动
+        float flow=0.62+0.38*sin(r*24.0 - uTime*1.8 + warp*3.5);   // 平缓的流动亮带(0.24~1.0,绝不到 0 → 盘连续不破洞)
+        float dens=radial*flow;
+        float beam=pow(clamp(cos(ang+0.6)*0.5+0.5,0.0,1.0),1.8);   // 相对论 doppler:一侧亮一侧暗(柔和过渡)
+        float bright=max(dens*mix(0.6,0.9,beam),0.0);              // doppler 收窄为微弱提示(0.6~0.9),整环亮度均匀,亮侧不再裁剪爆白
+        vec3 hot=vec3(1.0,0.95,0.88), mid=vec3(1.0,0.68,0.32), cold=vec3(0.85,0.34,0.13);  // 温度:内热白→橙→外冷红
+        vec3 col=mix(mix(hot,mid,smoothstep(0.28,0.55,r)),cold,smoothstep(0.55,1.0,r));
+        col=mix(col, vec3(0.82,0.9,1.0), beam*0.3);                // 蓝移:接近侧微偏蓝白
+        gl_FragColor=vec4(min(col*bright*0.95, vec3(0.82)), bright*0.9);   // HDR 上限:任何参数漂移都不会再裁剪成白块
+      }`,
+  });
+  const ringGeo = new THREE.RingGeometry(8.5, 42, 240, 10);
+  const disk = new THREE.Mesh(ringGeo, diskMat);          // 单层吸积盘:近边缘视角,横向铺开(去掉原来的第二层盘,避免"两个光环")
+  disk.rotation.x = 1.4; disk.renderOrder = 2; galaxyGroup.add(disk);
+  // 光子环:面向相机的亮环,围住暗核(黑洞的标志性亮圈)
+  const photon = new THREE.Sprite(new THREE.SpriteMaterial({ map: bhRingTexture(), color: 0x7a6e5c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));   // 调暗:叠在盘亮侧上不再冲成白团(复合峰值~1.1)
+  photon.scale.set(30, 30, 1); photon.renderOrder = 4; galaxyGroup.add(photon);
 
   // 节点星 sprites
   const nodeGroup = new THREE.Group(); galaxyGroup.add(nodeGroup);
@@ -257,7 +292,7 @@ function mount(container, data, cb) {
 
   // 连线 + 行进脉冲
   const linksGeo = new THREE.BufferGeometry();
-  const linksMesh = new THREE.LineSegments(linksGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
+  const linksMesh = new THREE.LineSegments(linksGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending }));
   galaxyGroup.add(linksMesh);
   const pulses = []; const pulseGeo = new THREE.BufferGeometry();
   const pulsePoints = new THREE.Points(pulseGeo, new THREE.PointsMaterial({ size: 7.5, color: 0xfbbf24, transparent: true, opacity: 0.95, map: createCircleTexture(), blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -270,7 +305,7 @@ function mount(container, data, cb) {
   container.appendChild(hud);
   const hint = document.createElement('div');
   hint.style.cssText = "position:absolute;bottom:12px;left:16px;z-index:30;pointer-events:none;font:9px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.1em;color:#64748b;text-transform:uppercase;";
-  hint.textContent = 'DRAG SPACE TO ROTATE GALAXY | DRAG STAR TO SHIFT ORBIT';
+  hint.textContent = 'DRAG SPACE TO ROTATE GALAXY | DRAG STAR TO SHIFT ORBIT | SCROLL TO ZOOM';
   container.appendChild(hint);
 
   const octx = overlay.getContext('2d');
@@ -310,6 +345,14 @@ function mount(container, data, cb) {
   };
   const onUp = () => { if (dragId) { const n = byId[dragId]; if (n && n.doc) cb.onSelect && cb.onSelect(dragId); dragId = null; } orbiting = false; c3d.style.cursor = 'grab'; };
   const onLeave = () => { dragId = null; orbiting = false; R.hoverId = null; bg.clearMouse(); cb.onHover && cb.onHover(null, 0, 0); };
+  const camTarget = new THREE.Vector3(0, -20, 0), camDir = camera.position.clone().sub(camTarget).normalize();
+  let camDist = camera.position.distanceTo(camTarget);
+  const onWheel = (e) => {
+    e.preventDefault();
+    camDist = Math.max(120, Math.min(1600, camDist * Math.exp(e.deltaY * 0.0015)));
+    camera.position.copy(camTarget).addScaledVector(camDir, camDist); camera.lookAt(camTarget);
+  };
+  c3d.addEventListener('wheel', onWheel, { passive: false });
   c3d.addEventListener('mousemove', onMove); c3d.addEventListener('mousedown', onDown); c3d.addEventListener('mouseleave', onLeave); window.addEventListener('mouseup', onUp);
 
   function render() {
@@ -319,7 +362,7 @@ function mount(container, data, cb) {
     galaxyGroup.rotation.x = cur.x; galaxyGroup.rotation.y = cur.y; galaxyGroup.updateMatrixWorld();
     starfield.rotation.y = time * 0.00003; starMat.uniforms.uTime.value = time * 0.001;
     nebGroup.children.forEach(s => { const u = s.userData; u.angle += u.rotSpeed; s.position.x = Math.cos(u.angle) * u.r; s.position.z = Math.sin(u.angle) * u.r; });
-    coreRing1.rotation.y = time * 0.0004; coreRing2.rotation.z = -time * 0.0005;
+    diskMat.uniforms.uTime.value = time * 0.001;   // 吸积盘旋臂流动
     const hoverId = R.hoverId;
     nodes.forEach((n, idx) => {
       if (n.id !== hoverId && n.id !== dragId) n.angle += n.orbitSpeed;
@@ -339,7 +382,7 @@ function mount(container, data, cb) {
     });
     // 连线
     const lp = [], lc = [];
-    const cFaint = [0.576, 0.773, 0.992], cHover = [0.376, 0.647, 0.980];
+    const cFaint = [0.30, 0.42, 0.62], cHover = [0.6, 0.78, 1.0];   // 暗淡星座细丝,不再穿过黑洞成亮光柱
     nodes.forEach(n => conns[n.id].forEach(tid => {
       const t = byId[tid]; if (!t) return;
       const hl = hoverId === n.id || hoverId === tid;
@@ -358,10 +401,8 @@ function mount(container, data, cb) {
 
     composer.render();
 
-    // 覆盖层:CORE + 标签 + 波纹/准星
+    // 覆盖层:标签 + 波纹/准星
     octx.clearRect(0, 0, width, height);
-    tmp.set(0, 0, 0).applyMatrix4(galaxyGroup.matrixWorld).project(camera);
-    if (tmp.z <= 1) { octx.fillStyle = 'rgba(226,232,240,0.4)'; octx.font = '10px monospace'; octx.textAlign = 'center'; octx.fillText('CORE', (tmp.x * 0.5 + 0.5) * width, (-(tmp.y * 0.5) + 0.5) * height + 28); }
     nodes.forEach(n => {
       const s = spritesMap[n.id]; tmp.setFromMatrixPosition(s.matrixWorld).project(camera); if (tmp.z > 1) return;
       const x = (tmp.x * 0.5 + 0.5) * width, y = (-(tmp.y * 0.5) + 0.5) * height, isH = hoverId === n.id;
@@ -370,7 +411,7 @@ function mount(container, data, cb) {
       octx.shadowColor = 'rgba(0,0,0,0.95)'; octx.shadowBlur = 5; octx.fillText(n.title, x, y - n.radius - 12); octx.restore();
     });
   }
-  R = { renderer, composer, scene, bg, c3d, overlay, hud, hint, raf: 0, ro, onMove, onDown, onUp, onLeave, hoverId: null };
+  R = { renderer, composer, scene, bg, c3d, overlay, hud, hint, raf: 0, ro, onMove, onDown, onUp, onLeave, onWheel, hoverId: null };
   R.raf = requestAnimationFrame(render);
   return true;
 }
