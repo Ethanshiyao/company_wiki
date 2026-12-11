@@ -36,9 +36,17 @@ kb serve --host 127.0.0.1 --port 8000            # 打开 http://127.0.0.1:8000
 > **API key**:写进项目根 `.env` 的 `ANTHROPIC_API_KEY=...`——`kb serve`(含 `--reload`)会自动加载。
 > 不接 key 也能浏览/编辑/版本diff/导出/lint/冻结/评审,只是 AI 功能(从原始依据提取、编译、完整性检测、问知识库)关闭。
 > **工作区**:`.env` 里的 `KB_WORKSPACE` 通常指**生产路径**(如 `/srv/kb/...`);**本地务必用上面的启动脚本、或显式 `export KB_WORKSPACE=$(pwd)/kb-workspace`**,否则会连到不存在的工作区、看不到本地文档。
-> 版本引擎是**本地 git,不是 GitHub**:`kb serve` 前在工作区 `git init` 即可启用版本/diff/冻结。
+> 版本引擎是**本地 git,不是 GitHub**。macOS 的 `本地启动.command` 会**自动初始化工作区**(`kb init` + `git init`,幂等);手动跑则在工作区 `git init` 一次即可启用版本/diff/冻结。
 
-**新建一篇知识**:侧栏类型旁的 `📄+` → 走「原始依据优先」:填标题 → 传 raw 证据(+ 单独的说明入口)→ 建好后在「📎 原始依据」点「🧪 从原始依据提取」,生成带**可回溯锚点**的知识文档,owner 审核维护。
+**新建一篇知识**:侧栏类型旁的 `📄` → 走「原始依据优先」:填标题 → 传 raw 证据(+ 单独的说明入口)→ 建好后在「📎 原始依据」点「🧪 从原始依据提取」,生成带**可回溯锚点**的知识文档,owner 审核维护。
+
+## Web 界面
+
+- **星空知识图谱首页**:WebGL 星系(three.js + 自定义着色器,离线打包在 `kb/web/vendor/`,重建方法见该目录 README)。中心是带吸积盘的黑洞,每篇文档是一颗星,按类型着色,连线即引用关系——**hover 星点看摘要,点击打开文档**,滚轮缩放、拖拽旋转。打开文档后点右上 `×` 回到星系。
+- **建议关联**:系统按实体与相似度**自动建议**文档间的关联,一键采纳写入(每条边都能追溯到真实依据行),不必手动 @。
+- **语义问答**:自然语言问知识库,左右分栏气泡(用户靠右 / AI 靠左);问答与检索共用同一套匹配(含模糊回退),检索有结果问答就有结果。
+- **检索 / 体检 / 回收站**:侧栏底部三个 dock 图标;体检生成 SVG 星图 + 孤儿/dangling/bus-factor 报告。
+- **明暗双主题**(cosmic-glass 风格,左下角切换);文档行显示 `owner · 更新时间`;编辑乐观锁、版本 diff、评审队列、原始依据上传/提取都在网页内完成。
 
 ## 核心循环
 
@@ -64,7 +72,7 @@ kb serve --host 127.0.0.1 --port 8000            # 打开 http://127.0.0.1:8000
 
 | 命令 | 作用 | 需 LLM |
 |---|---|---|
-| `kb init [path]` | 初始化工作区 | |
+| `kb init [path]` | 初始化工作区(缺省依次认 `KB_WORKSPACE` → 当前目录,与其它命令一致) | |
 | `kb new <经验\|工程转化\|canonical\|contract> <slug>` | 从模板建文档 | |
 | `kb lint [path]` | 确定性门禁(经验可证伪性 / 工程 4 块·TODO·交叉引用),error 即退出码 1 | |
 | `kb oq sync` | 校验锚点 ↔ 问题文件双向一致 | |
@@ -91,6 +99,7 @@ constraints.md      组织技术约束(注入每次 compile/export)
 index.md            内容目录
 经验/<slug>/经验.md     6 段骨架 + 行内 [事实]/[判断]/[一次性]/[规律] 标签
 工程转化/<slug>/工程转化.md  4 个机器可读契约块 + TODO(human) 槽位
+调研/<slug>/调研.md     调研纪要(同样进图谱/实体索引/相似推荐)
 shared/contracts/   共享契约(被 @contract:id 引用,导出时内联)
 questions/Q<n>.md    开放问题(与正文锚点 <!-- OQ:Qn --> 双向绑定)
 memory/             entities.md(规范锚点)· conflicts.md(矛盾台账)· people.md(在职/离职)
@@ -150,5 +159,5 @@ python -m pytest tests/ -q
 
 ## 当前状态(v1)
 
-已实现确定性核心(lint/oq/graph/export)+ LLM 编译链路(draft/compile/critic/deposit)。
-未做(按设计推迟):漂移信号 spec-lock、向量检索、知识图谱档2/3、Web 协同、入口集成。见 DESIGN.md §12。
+已实现:确定性核心(lint/oq/graph/export)+ LLM 编译链路(draft/compile/critic/deposit)+ Web 系统(星空图谱首页、建议关联、语义问答、检索/体检/回收站、评审队列、版本 diff、乐观锁)。
+未做(按设计推迟):漂移信号 spec-lock、向量检索、知识图谱档2/3、入口集成。见 DESIGN.md §12。
