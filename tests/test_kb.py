@@ -531,3 +531,14 @@ def test_export_drops_background_section(tmp_path):
     w = ws.Workspace(tmp_path)
     text = export.export(w, tmp_path / "工程转化/s/工程转化.md")
     assert "秘密内部信息不应导出" not in text
+
+
+def test_init_honors_kb_workspace(tmp_path, monkeypatch):
+    """kb init 不带 path 时落到 KB_WORKSPACE,而不是污染当前目录。"""
+    target, elsewhere = tmp_path / "ws", tmp_path / "cwd"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setenv("KB_WORKSPACE", str(target))
+    assert cli.main(["init"]) == 0
+    assert (target / "constraints.md").exists()
+    assert not (elsewhere / "constraints.md").exists()

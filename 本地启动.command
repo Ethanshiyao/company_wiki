@@ -17,6 +17,20 @@ if [ -z "$PY" ]; then
   read -r -p "按回车关闭…"; exit 1
 fi
 
+# 工作区不存在 → 先初始化(kb init 认 KB_WORKSPACE,落到同一个空间);已存在则跳过(幂等)
+if [ ! -f "$KB_WORKSPACE/constraints.md" ]; then
+  echo "· 初始化工作区: $KB_WORKSPACE"
+  "$PY" -m kb.cli init
+fi
+# 工作区不是 git 仓库 → git init(版本/diff/冻结需要);顺带补个本地 git 身份,免得首次提交失败
+if [ ! -d "$KB_WORKSPACE/.git" ] && command -v git >/dev/null 2>&1; then
+  echo "· 初始化 git 版本引擎"
+  git -C "$KB_WORKSPACE" init -q
+  git -C "$KB_WORKSPACE" config user.email >/dev/null 2>&1 || git -C "$KB_WORKSPACE" config user.email "kb@local"
+  git -C "$KB_WORKSPACE" config user.name  >/dev/null 2>&1 || git -C "$KB_WORKSPACE" config user.name  "kb-local"
+  git -C "$KB_WORKSPACE" add -A >/dev/null 2>&1 && git -C "$KB_WORKSPACE" commit -qm "init kb workspace" >/dev/null 2>&1 || true
+fi
+
 echo "▶ 启动知识库平台   Python: $PY"
 echo "  工作区: $KB_WORKSPACE"
 echo "  打开 http://127.0.0.1:8000    (停止:回到本窗口按 Ctrl+C)"

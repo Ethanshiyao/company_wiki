@@ -193,7 +193,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         p = (vdir / name).resolve()
         if p.parent != vdir or not p.exists():   # 只允许 vendor 目录下的文件,防目录穿越
             raise HTTPException(404, "not found")
-        return FileResponse(p, media_type="application/javascript")
+        # no-cache:浏览器每次带 ETag 重新验证,重打包后无需手动强刷
+        return FileResponse(p, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
     # --- auth endpoints ---
     @app.get("/api/state")
@@ -259,6 +260,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 "title": str(doc.get("title") or "").strip() or (slug if is_dir else _title(doc.body, path.stem)),
                 "status": status, "owner": doc.get("owner", ""), "badge": _badge(status),
                 "folder": str(doc.get("folder", "") or ""),   # 归档文件夹(类型下分组)
+                "updated": path.stat().st_mtime,              # 侧栏显示「owner · 更新时间」
                 "pending_review": workspace.rel(path) in review_paths,  # 有待评审提案 → 侧栏标记
             })
         return {"docs": out, "folders": workspace.load_folders()}

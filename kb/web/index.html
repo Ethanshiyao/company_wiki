@@ -106,13 +106,11 @@
   .doc:hover .docacts { opacity:.7; }
   .docacts button { padding:1px 5px; font-size:11px; line-height:1.5; background:var(--panel); }
   .docacts button:hover { opacity:1; }
-  .docacts .del { border-color:var(--red); color:var(--red); }
-  .docacts .del:hover { background:color-mix(in srgb, var(--red) 15%, transparent); }
   section.content { grid-column:2; padding:20px 26px; position:relative; z-index:1; display:flex; flex-direction:column; overflow:hidden; }
   .docheader { flex:0 0 auto; }                          /* 标题/操作/tab:固定不滚 */
   .docclose { position:absolute; top:0; right:0; z-index:4; width:32px; height:32px; padding:0; flex:0 0 auto;
-    display:flex; align-items:center; justify-content:center; font-size:16px; line-height:1; color:var(--mut); border-radius:9px; }
-  .docclose:hover { color:var(--fg); border-color:var(--red); background:color-mix(in srgb, var(--red) 15%, transparent); }
+    display:flex; align-items:center; justify-content:center; font-size:16px; line-height:1; color:var(--mut); border-radius:9px; border:none; background:transparent; box-shadow:none; }
+  .docclose:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 10%, transparent); }
   .doctabbody { flex:1; min-height:0; display:flex; flex-direction:column; }   /* tab 内容区:列布局,占满剩余高度 */
   .doctabbody > * { flex:0 0 auto; min-height:0; }                             /* 默认子项:自然高度 */
   .doctabbody > .docscroll, .doctabbody > .splitview, .doctabbody > .editbox { flex:1 1 auto; }  /* 只有正文区吃满剩余高度、置底 */
@@ -190,13 +188,20 @@
   .gedge { stroke:rgba(150,180,255,0.13); stroke-width:0.6; }
   .gnode .glow { pointer-events:none; }
   .gnode .core { transition:filter .12s; }
-  .glabel { fill:rgba(226,234,255,0); font-size:9px; paint-order:stroke; stroke:#05060d; stroke-width:2.4px; transition:fill .12s; pointer-events:none; }
-  .gnode:hover .glabel, .glabel.hub { fill:rgba(228,236,255,0.92); }
+  .glabel { fill:rgba(226,234,255,0); font-size:9px; paint-order:stroke; stroke:transparent; stroke-width:2.4px; transition:fill .12s; pointer-events:none; }
+  .gnode:hover .glabel, .glabel.hub { fill:rgba(228,236,255,0.92); stroke:#05060d; }   /* 非枢纽标签:描边也隐藏,否则只剩黑色描边 */
   .gnode:hover .core { filter:brightness(1.6) drop-shadow(0 0 3px currentColor); }
   .gnode:hover .glow { opacity:.3 !important; }
   .glegend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:12px; color:var(--mut); }
-  .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; box-shadow:0 0 5px currentColor; }
+  .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; border:1px solid color-mix(in srgb, var(--fg) 45%, transparent); }
   .gnode.isdoc { cursor:pointer; }
+  .chatmsg { display:flex; flex-direction:column; max-width:78%; margin:2px 0; }
+  .chatmsg.me { align-self:flex-end; align-items:flex-end; }
+  .chatmsg.ai { align-self:flex-start; align-items:flex-start; }
+  .chatmsg .meta { font-size:11px; color:var(--mut); margin:0 6px 3px; }
+  .cbubble { padding:9px 13px; border-radius:14px; border:1px solid var(--line); background:var(--panel); line-height:1.55; }
+  .chatmsg.me .cbubble { border-color:color-mix(in srgb, var(--acc) 55%, transparent); background:color-mix(in srgb, var(--acc) 14%, transparent); border-bottom-right-radius:4px; }
+  .chatmsg.ai .cbubble { border-bottom-left-radius:4px; }
   /* 首页星图着陆页 */
   .homewrap { flex:1; min-height:0; display:flex; flex-direction:column; }
   .homehead { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
@@ -544,8 +549,8 @@ function renderDocList(){
     const isCol = !!collapsed[type];
     const docFn = {经验:"openCreate('经验')", 调研:"openCreate('调研')", 契约:"openNewContract()", canonical:"openNewCanonical()"}[type];
     let add = "";
-    if(docFn) add += `<button class="mini" title="在『${type}』下新建文档" onclick="event.stopPropagation();${docFn}">📄+</button>`;
-    add += `<button class="mini" title="在『${type}』下新建文件夹" onclick="event.stopPropagation();openNewFolder('${type}')">🗂+</button>`;
+    if(docFn) add += `<button class="mini" title="在『${type}』下新建文档" onclick="event.stopPropagation();${docFn}">📄</button>`;
+    add += `<button class="mini" title="在『${type}』下新建文件夹" onclick="event.stopPropagation();openNewFolder('${type}')">🗂</button>`;
     html += `<div class="grp grpclick" onclick="toggleGroup('${type}')"
         ondragover="event.preventDefault();this.classList.add('dropok')" ondragleave="this.classList.remove('dropok')"
         ondrop="this.classList.remove('dropok');dropDoc(event,'${type}','')">
@@ -590,7 +595,7 @@ function docRow(d, depth){
   return `<div class="doc ${cur&&cur.path===d.path?'sel':''}" style="padding-left:${pad}px" draggable="${mine}"
       ${mine?`ondragstart="dragDoc(event,'${sq(d.path)}')"`:""} onclick="openDoc('${sq(d.path)}')">
     <div class="t">${d.badge} ${esc(d.title)}${d.pending_review?' <span title="有待评审改动" style="color:var(--yellow)">📨</span>':''}</div>
-    <div class="s">${d.status} · ${esc(d.owner||'—')}</div>
+    <div class="s">${esc(d.owner||'—')} · ${fmtTime(d.updated)}</div>
     ${mine?`<span class="docacts">
       <button title="重命名(改显示标题,不动路径/版本)" onclick="event.stopPropagation();renameDoc('${sq(d.path)}','${sq(d.title||'')}')">✎</button>
       <button class="del" title="删除文档(git 留痕,30 天内可从垃圾桶恢复)" onclick="event.stopPropagation();delDocPath('${sq(d.path)}')">🗑</button></span>`:''}</div>`;
@@ -980,14 +985,14 @@ function chatView(){
       ? `<div class="hint" style="margin-top:8px">🌐 联网来源:</div>
          <div class="row" style="flex-wrap:wrap;gap:4px">${m.web.map(w=>`<a class="srcchip" href="${esc(w.url)}" target="_blank" rel="noopener" title="${esc(w.url)}">🌐 ${esc((w.title||w.url).slice(0,42))}</a>`).join("")}</div>`
       : "";
-    h += `<div class="card" style="margin:0;${mine?'border-color:var(--acc)':''}${m._pending?'opacity:.6':''}">
-      <div class="meta">${mine?'我':'🤖 AI'}</div><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div>`;
+    h += `<div class="chatmsg ${mine?'me':'ai'}" style="${m._pending?'opacity:.6':''}">
+      <div class="meta">${mine?'我':'🤖 AI'}</div><div class="cbubble"><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div></div>`;
   });
   h += `</div>`;
   if(cur.read_only){
     h += `<div class="hint" style="flex:0 0 auto">🔒 历史版只读;对话不分版本,切到「当前」可继续对话。</div>`;
   } else {
-    h += `<div class="row" style="flex:0 0 auto"><input class="txt" id="chatInput" style="flex:1;margin:0" placeholder="${state.llm_available?'问点什么…(Enter 发送)':'需先接入 API key'}"
+    h += `<div class="row" style="flex:0 0 auto"><input class="txt" id="chatInput" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?'问点什么…(Enter 发送)':'需先接入 API key'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
       <button id="webBtn" class="${chatWeb?'green':''}" ${state.llm_available?'':'disabled'} onclick="toggleWeb()" title="联网:让 AI 用网页搜索补充/核实,回复附来源(只这轮问答用,不写入文档)">🌐 联网${chatWeb?' ✓':''}</button>
       <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button>
@@ -1443,7 +1448,7 @@ function starmapMarkup(j, W, H){
       <circle class="glow" r="${(r*3.2).toFixed(1)}" fill="${col}" opacity="0.13"/>
       <circle class="core" r="${r.toFixed(1)}" fill="${col}" style="color:${col}"/>
       <text class="glabel ${hubIds.has(n.id)?'hub':''}" x="${(r+3).toFixed(1)}" y="3">${esc(_shortId(n.id))}</text></g>`;}).join("");
-  const legend=Object.values(GKIND).map(([c,l])=>`<span style="color:${c}"><i style="background:${c}"></i>${l}</span>`).join("");
+  const legend=Object.values(GKIND).map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
   const svg=`<svg class="gsky" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
       <defs>
         <radialGradient id="neb1" cx="30%" cy="28%" r="60%"><stop offset="0%" stop-color="rgba(80,110,205,0.18)"/><stop offset="100%" stop-color="transparent"/></radialGradient>
@@ -1457,7 +1462,7 @@ function starmapMarkup(j, W, H){
 
 // 首页:知识星图铺满内容区(无文档打开时的着陆页)
 function leaveGalaxy(){ try{ window.__galaxy && window.__galaxy.unmount(); }catch(e){} hideStarTip(); }
-function galaxyLegend(){ return Object.values(GKIND).map(([c,l])=>`<span style="color:${c}"><i style="background:${c}"></i>${l}</span>`).join(""); }
+function galaxyLegend(){ return Object.values(GKIND).map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join(""); }
 // 星系 hover 悬浮卡:由 WebGL 星系用节点对象回调(与 SVG 版 starShow 同一张卡)
 function galaxyTip(node, x, y){ const t=$("#starTip"); if(!t) return;
   if(!node){ t.style.display="none"; return; }
@@ -1595,6 +1600,11 @@ function uiAlert(msg){ return new Promise(res=>{ _dlgRes=res;
   _openDlg(`<p style="white-space:pre-wrap;margin:0 0 14px">${esc(msg)}</p>
     <div class="row" style="justify-content:flex-end"><button class="primary" onclick="_dlgResolve(true)">知道了</button></div>`); }); }
 $("#modalBg").addEventListener("click", e=>{ if(e.target===$("#modalBg")) closeModal(); });
+function fmtTime(ts){   // epoch 秒 → 今天显示 HH:MM,否则 M/D(跨年带年份)
+  if(!ts) return "—"; const d=new Date(ts*1000), n=new Date(), p=x=>String(x).padStart(2,"0");
+  if(d.toDateString()===n.toDateString()) return p(d.getHours())+":"+p(d.getMinutes());
+  return (d.getFullYear()===n.getFullYear()?"":d.getFullYear()+"/")+(d.getMonth()+1)+"/"+d.getDate();
+}
 function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function escA(s){ return esc(s).replace(/"/g,"&quot;"); }   // 属性安全(含双引号)
 // 轻量 markdown → HTML(零依赖,供阅读/分栏预览用):标题/粗斜体/行内码/代码块/列表/引用/链接/hr;OQ 锚点转成小标记

@@ -32,7 +32,9 @@ def _ws() -> ws.Workspace:
 # --- init -------------------------------------------------------------------
 
 def cmd_init(args: argparse.Namespace) -> int:
-    root = Path(args.path).resolve()
+    # 与其它命令一致的工作区解析:显式 path > KB_WORKSPACE > 当前目录
+    env = os.environ.get("KB_WORKSPACE")
+    root = Path(args.path or env or ".").resolve()
     for d in [ws.EXPERIENCE_DIR, ws.ENGINEERING_DIR, ws.CONTRACTS_DIR, ws.QUESTIONS_DIR, ws.MEMORY_DIR]:
         (root / d).mkdir(parents=True, exist_ok=True)
     _seed(root / "constraints.md", "# 组织技术约束\n\n## 技术栈白名单\n- 语言: \n- 存储: \n\n## 禁用\n- \n\n## 命名规范\n- \n\n## 必用内部库\n- \n")
@@ -343,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pi = sub.add_parser("init", help="初始化一个知识库工作区")
-    pi.add_argument("path", nargs="?", default=".", help="工作区目录(默认当前目录)")
+    pi.add_argument("path", nargs="?", default=None, help="工作区目录(默认 $KB_WORKSPACE,再退回当前目录)")
     pi.set_defaults(func=cmd_init)
 
     pn = sub.add_parser("new", help="从模板创建文档")
