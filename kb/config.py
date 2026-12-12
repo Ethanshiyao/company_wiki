@@ -13,6 +13,7 @@ import yaml
 
 PLUGINS = [            # 装载顺序即依赖
     "kb.providers.model_anthropic",   # 'model'
+    "kb.providers.model_gemini",      # 'model' 包一层:主模型失败时切到 Gemini 备用
     "kb.sessionlog",                  # 'sessionlog'
     "kb.permissions",                 # 'permissions'
     "kb.pipeline",                    # 'llm' + llm.pre 钩子(权限、脱敏)
@@ -21,7 +22,8 @@ PLUGINS = [            # 装载顺序即依赖
 ]
 
 DEFAULTS = {
-    "model": "claude-opus-4-7",
+    "model": "claude-sonnet-5-5",
+    "fallback_model": "gemini-4-neon",   # 主模型调用失败时的备用(需 GEMINI_API_KEY);空 = 不用备用
     "plugins": PLUGINS,
     "context_budget": 150000,         # 一次 agent 运行的上下文预算(token);占用到 80% 开始压缩
     "redaction_enforce": True,        # 发给模型前脱敏;False = dry-run(只记命中,不改发送内容)
@@ -37,7 +39,7 @@ DEFAULTS = {
     "api_key": "",                    # 仅 patch 层/环境变量;空 = 调用时读 ANTHROPIC_API_KEY
 }
 ENV = {   # 环境变量 → 配置键
-    "KB_MODEL": "model", "KB_CONTEXT_BUDGET": "context_budget", "KB_REDACTION_ENFORCE": "redaction_enforce",
+    "KB_MODEL": "model", "KB_FALLBACK_MODEL": "fallback_model", "KB_CONTEXT_BUDGET": "context_budget", "KB_REDACTION_ENFORCE": "redaction_enforce",
     "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
     "KB_MYSQL_DSN": "mysql_dsn", "KB_OPENAPI_URLS": "openapi_urls", "KB_API_TOKEN": "api_token",
     "KB_REFRESH_HOURS": "refresh_hours", "KB_SQL_MASK": "sql_mask",
@@ -51,6 +53,7 @@ class Config:
     workspace: Path | None
     profile: str                      # 'web' | 'cli' | 'headless'
     model: str
+    fallback_model: str
     plugins: list
     context_budget: int
     redaction_enforce: bool

@@ -170,3 +170,37 @@ def test_redaction_keeps_business_ids():
     out = redact("身份证 11010519900307123X 订单 1410934254313483 卡号:6222021234567890123", h, [])
     assert "1410934254313483" in out and "11010519900307123X" not in out and "6222021234567890123" not in out
     assert h == {"id_card": 1, "account": 1}
+
+
+def test_fallback_switches_to_backup_and_stays(monkeypatch):
+    from kb.providers import model_gemini as G
+    calls = []
+
+    class Primary:
+        def available(self): return True
+        def model(self): return "p"
+        def tool_turn(self, *a, **kw): calls.append("p"); raise RuntimeError("503")
+
+    class Backup(G.GeminiAdapter):
+        def available(self): return True
+        def tool_turn(self, *a, **kw): calls.append("b"); return {"text": "ok"}
+
+    import contextvars
+    def run():
+        fm = G.FallbackModel(Primary(), Backup("b"))
+        fm.tool_turn("s", [], [])
+        fm.tool_turn("s", [], [])
+        return fm.model()
+    assert contextvars.copy_context().run(run) == "b" and calls == ["p", "b", "b"]   # 切过去后不再回主模型
+
+
+def test_gemini_message_conversion():
+    from kb.providers.model_gemini import _to_contents
+    out = _to_contents([
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "x"},
+                                          {"type": "tool_use", "id": "t1", "name": "sql_query", "input": {"sql": "select 1"}, "_gsig": "S"}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "1"}]},
+    ])
+    assert out[1] == {"role": "model", "parts": [{"functionCall": {"name": "sql_query", "args": {"sql": "select 1"}}, "thoughtSignature": "S"}]}
+    assert out[2]["parts"][0]["functionResponse"] == {"name": "sql_query", "response": {"content": "1"}}

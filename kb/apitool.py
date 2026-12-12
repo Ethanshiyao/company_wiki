@@ -42,20 +42,49 @@ def _fetch(url: str) -> bytes:
         return r.read()
 
 
+# 填的是文档网页(FastAPI /docs、springfox swagger-ui.html、knife4j doc.html)时,按惯例去找真正的规格
+_SPEC_GUESSES = ("openapi.json", "v2/api-docs", "v3/api-docs")
+
+
+def _load(url: str):
+    try:
+        s = yaml.safe_load(_fetch(url))          # YAML 是 JSON 的超集,两种规格都能读
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return None
+    return s if isinstance(s, dict) and isinstance(s.get("paths"), dict) else None
+
+
 def spec(url: str) -> dict:
     hit = _cache.get(url)
     if hit and time.time() - hit[0] < SPEC_TTL:
         return hit[1]
-    s = yaml.safe_load(_fetch(url)) or {}       # YAML 是 JSON 的超集,两种规格都能读
+    s, last = _load(url), None
+    if s is None and re.match(r"https?://", url):
+        p = urllib.parse.urlsplit(url)
+        page = f"{p.scheme}://{p.netloc}{p.path.rsplit('/', 1)[0]}/"
+        for g in _SPEC_GUESSES:
+            try:
+                s = _load(page + g)
+            except urllib.error.HTTPError as e:
+                if last is None or e.code in (401, 403):     # 优先报「要登录」,比 404 有用
+                    last = e
+                continue
+            if s is not None:
+                s["x-kb-url"] = page + g
+                break
+    if s is None:
+        raise ValueError(f"{url} 不是 OpenAPI/Swagger 规格,也没在惯例位置找到规格"
+                         + (f"(最后一次 HTTP {last.code},可能需要登录)" if last else ""))
     _cache[url] = (time.time(), s)
     return s
 
 
 def _base(s: dict, url: str) -> str:
+    url = s.get("x-kb-url", url)
     if s.get("servers"):                        # OpenAPI 3
         return urllib.parse.urljoin(url, s["servers"][0].get("url", "/"))
     if s.get("host"):                           # Swagger 2
-        return f"{(s.get('schemes') or ['https'])[0]}://{s['host']}{s.get('basePath', '')}"
+        return f"{(s.get('schemes') or [urllib.parse.urlsplit(url).scheme or 'https'])[0]}://{s['host']}{s.get('basePath', '')}"
     return urllib.parse.urljoin(url, s.get("basePath", "/"))
 
 

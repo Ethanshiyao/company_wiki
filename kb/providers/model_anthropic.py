@@ -57,7 +57,7 @@ class AnthropicAdapter:
         return self._key or os.environ.get("ANTHROPIC_API_KEY", "")
 
     def model(self) -> str:
-        return os.environ.get("KB_MODEL") or self._model_name or "claude-opus-4-7"
+        return os.environ.get("KB_MODEL") or self._model_name or "claude-sonnet-5-5"
 
     def available(self) -> bool:
         if not self._api_key():
