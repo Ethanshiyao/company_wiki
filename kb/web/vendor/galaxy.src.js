@@ -363,7 +363,7 @@ function mount(container, data, cb) {
     starfield.rotation.y = time * 0.00003; starMat.uniforms.uTime.value = time * 0.001;
     nebGroup.children.forEach(s => { const u = s.userData; u.angle += u.rotSpeed; s.position.x = Math.cos(u.angle) * u.r; s.position.z = Math.sin(u.angle) * u.r; });
     diskMat.uniforms.uTime.value = time * 0.001;   // 吸积盘旋臂流动
-    const hoverId = R.hoverId;
+    const hoverId = R.hoverId, F = R.focus;   // F: 答案板聚焦集 Map(id→编号) | null
     nodes.forEach((n, idx) => {
       if (n.id !== hoverId && n.id !== dragId) n.angle += n.orbitSpeed;
       const tx = Math.cos(n.angle) * n.orbitRadius, tz = Math.sin(n.angle) * n.orbitRadius, ty = Math.sin(n.angle * 2.2 + idx) * 14;
@@ -378,7 +378,8 @@ function mount(container, data, cb) {
       }
       const s = spritesMap[n.id]; s.position.set(n.x, n.y, n.z);
       const tf = time * 0.0035 + n.orbitRadius * 12.5, tw = 1 + Math.sin(tf) * 0.14 + Math.cos(tf * 2.2) * 0.04;
-      const bsc = n.radius * (n.id === hoverId ? 1.25 : 1) * tw; s.scale.set(bsc * 1.6, bsc * 1.6, 1);
+      const inF = F && F.has(n.id); s.material.opacity = F && !inF ? 0.1 : 1;
+      const bsc = n.radius * (n.id === hoverId ? 1.25 : 1) * (inF ? 1.5 : 1) * tw; s.scale.set(bsc * 1.6, bsc * 1.6, 1);
     });
     // 连线
     const lp = [], lc = [];
@@ -387,7 +388,8 @@ function mount(container, data, cb) {
       const t = byId[tid]; if (!t) return;
       const hl = hoverId === n.id || hoverId === tid;
       lp.push(n.x, n.y, n.z, t.x, t.y, t.z);
-      const c = hl ? cHover : cFaint; lc.push(c[0], c[1], c[2], c[0], c[1], c[2]);
+      const both = F && F.has(n.id) && F.has(tid), c = hl || both ? cHover : cFaint, k = F && !both && !hl ? 0.25 : 1;
+      lc.push(c[0] * k, c[1] * k, c[2] * k, c[0] * k, c[1] * k, c[2] * k);
       if (time % 12 === 0 && (hl || Math.random() < 0.001)) pulses.push({ s: n.id, t: tid, p: 0, sp: 0.008 + Math.random() * 0.012 });
     }));
     linksGeo.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
@@ -405,15 +407,21 @@ function mount(container, data, cb) {
     octx.clearRect(0, 0, width, height);
     nodes.forEach(n => {
       const s = spritesMap[n.id]; tmp.setFromMatrixPosition(s.matrixWorld).project(camera); if (tmp.z > 1) return;
-      const x = (tmp.x * 0.5 + 0.5) * width, y = (-(tmp.y * 0.5) + 0.5) * height, isH = hoverId === n.id;
+      const x = (tmp.x * 0.5 + 0.5) * width, y = (-(tmp.y * 0.5) + 0.5) * height, isH = hoverId === n.id, num = F && F.get(n.id);
+      if (F && !num && !isH) return;   // 聚焦时只留涉及的标签
+      if (num) { octx.save(); octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x, y - n.radius - 30, 9, 0, Math.PI * 2); octx.fill();
+        octx.fillStyle = '#0b0e18'; octx.font = '700 11px Inter,sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillText(String(num), x, y - n.radius - 29.5); octx.restore(); }
       if (isH) { octx.strokeStyle = 'rgba(255,255,255,0.35)'; octx.lineWidth = 0.95; octx.setLineDash([4, 4]); octx.beginPath(); octx.arc(x, y, n.radius * 2.2, time * 0.002, time * 0.002 + Math.PI * 2); octx.stroke(); octx.setLineDash([]); }
       octx.save(); octx.fillStyle = isH ? '#ffffff' : 'rgba(226,232,240,0.85)'; octx.font = isH ? "600 12px Inter,sans-serif" : "500 11px Inter,sans-serif"; octx.textAlign = 'center';
       octx.shadowColor = 'rgba(0,0,0,0.95)'; octx.shadowBlur = 5; octx.fillText(n.title, x, y - n.radius - 12); octx.restore();
     });
   }
-  R = { renderer, composer, scene, bg, c3d, overlay, hud, hint, raf: 0, ro, onMove, onDown, onUp, onLeave, onWheel, hoverId: null };
+  R = { renderer, composer, scene, bg, c3d, overlay, hud, hint, raf: 0, ro, onMove, onDown, onUp, onLeave, onWheel, hoverId: null, focus: null };
   R.raf = requestAnimationFrame(render);
   return true;
 }
 
-window.__galaxy = { mount, unmount };
+// focus(ids): 只点亮这些节点并按顺序编号(传空恢复全图);peek(id): 从外部面板悬停时高亮某颗星
+function focus(ids) { if (!R) return; const m = new Map(); (ids || []).forEach((id, i) => { if (!m.has(id)) m.set(id, i + 1); }); R.focus = m.size ? m : null; }
+function peek(id) { if (R) R.hoverId = id || null; }
+window.__galaxy = { mount, unmount, focus, peek };

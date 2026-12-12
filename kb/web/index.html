@@ -40,7 +40,8 @@
   .pill.off { color:var(--mut); }
   /* 底部悬浮工具坞(检索/体检/垃圾桶图标)—— 居中于内容区,随折叠状态对齐 */
   #toolDock { display:none; position:fixed; z-index:15; bottom:24px; left:var(--side-w); right:var(--rail-w); justify-content:center; pointer-events:none; }
-  body.authed:not(.has-doc) #toolDock { display:flex; right:0; }   /* 仅首页星系显示;打开文档时隐藏(不挡正文)*/
+  body.authed:not(.has-doc) #toolDock { display:flex; right:0; justify-content:flex-start; padding-left:38px; bottom:64px; }
+  body.authed:not(.has-doc) .dockbar { flex-direction:column; }   /* 首页:竖排靠左下,把底部正中让给提问栏 */   /* 仅首页星系显示;打开文档时隐藏(不挡正文)*/
   body.side-collapsed #toolDock { left:0; }
   body.rail-collapsed #toolDock { right:0; }
   .dockbar { pointer-events:auto; display:flex; gap:6px; padding:7px 9px; border-radius:16px;
@@ -206,7 +207,30 @@
   .homewrap { flex:1; min-height:0; display:flex; flex-direction:column; }
   .homehead { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
   .homehead h2 { margin:0; font-size:17px; }
-  .homesky { flex:1; min-height:0; margin-top:6px; }
+  .homesky { flex:1; min-height:0; margin-top:6px; position:relative; }
+  #galaxyHost { position:absolute; inset:0; }
+  /* 问知识库答案板:回答浮在星图上,星图只点亮涉及的文档(交互参考 floorplan 的 Ask) */
+  #askLayer { position:absolute; inset:0; z-index:40; pointer-events:none; --aw:min(660px, calc(100% - 190px)); --ax:50%; }
+  #askLayer.has-side { --aw:min(660px, calc(100% - 420px)); --ax:calc((100% - 308px) / 2 + 36px); }   /* 让开右侧出处栏与左下工具坞 */
+  #askLayer > * { pointer-events:auto; position:absolute; border:1px solid var(--line2); box-shadow:0 12px 44px rgba(0,0,0,.38);
+    background:color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); }
+  .askbar { left:var(--ax); bottom:16px; transform:translateX(-50%); width:var(--aw); display:flex; gap:8px; align-items:center; padding:7px 7px 7px 18px; border-radius:999px; }
+  .askbar input { flex:1; min-width:0; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:14px; }
+  .askbar button { width:34px; height:34px; border-radius:50%; padding:0; flex:0 0 auto; }
+  .askans { left:var(--ax); bottom:74px; transform:translateX(-50%); width:var(--aw); max-height:min(60%, 520px); overflow:auto; padding:14px 18px 16px; border-radius:16px; }
+  .askans .aq { display:flex; gap:10px; align-items:center; color:var(--mut); font-size:13px; margin-bottom:8px; }
+  .askans .aq span { flex:1; min-width:0; }
+  .askside { top:10px; right:10px; bottom:10px; width:290px; overflow:auto; padding:14px 14px 10px; border-radius:16px; }
+  .askside h4 { margin:0 0 2px; font-size:15px; } .askside .hint { margin:0 0 10px; }
+  .asrc { display:flex; gap:9px; padding:8px 6px; border-radius:9px; cursor:pointer; }
+  .asrc:hover, .asrc.on { background:color-mix(in srgb, var(--acc) 13%, transparent); }
+  .asrc b { display:block; font-size:13px; } .asrc small { display:block; color:var(--mut); font-size:12px; line-height:1.5; }
+  .asrc code { font-size:10.5px; color:var(--mut); background:none; padding:0; word-break:break-all; }
+  .anum { display:inline-grid; place-items:center; flex:0 0 auto; width:18px; height:18px; border-radius:50%; background:var(--fg); color:var(--bg); font-size:11px; font-weight:700; font-style:normal; }
+  .cite { display:inline-flex; align-items:center; gap:5px; padding:1px 8px 1px 3px; margin:0 2px; border-radius:999px; cursor:pointer; font-size:12.5px; white-space:nowrap;
+    max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; background:color-mix(in srgb, var(--fg) 9%, transparent); border:1px solid var(--line); }
+  .cite:hover { border-color:var(--acc); }
+  @media (max-width:900px){ .askside { display:none; } #askLayer.has-side { --aw:min(660px, calc(100% - 190px)); --ax:50%; } }
   .homesky .gsky { height:100%; width:100%; border-radius:14px; }
   .homeempty { margin:auto; text-align:center; max-width:440px; }
   .homeempty h2 { font-size:20px; margin-bottom:8px; }
@@ -1164,7 +1188,7 @@ function navSearchKey(e){ if(e.key==='Enter'){ e.preventDefault(); navAsk(); } e
 function navOpen(path){ const d=$("#navsearchDrop"); if(d) d.style.display="none"; $("#navsearch").value=""; openDoc(path); }
 function navAsk(){ const q=($("#navsearch").value||"").trim(); if(!q) return;
   const d=$("#navsearchDrop"); if(d) d.style.display="none";
-  openSearch(); const i=$("#skq"); if(i){ i.value=q; askKB(); } }   // 开检索面板,填入并让 AI 作答
+  $("#navsearch").value=""; askOnMap(q); }   // 回车 → 在星图答案板上作答
 document.addEventListener("click", e=>{ const w=$("#navSearchWrap"); const d=$("#navsearchDrop");
   if(w && d && !w.contains(e.target)) d.style.display="none"; });
 
@@ -1201,17 +1225,7 @@ async function _doSearch(){
       : `<p class="muted">没搜到相关内容。</p>`;
   }catch(e){ box.innerHTML=`<p class="err">${esc(e.message)}</p>`; }
 }
-async function askKB(){
-  const q=($("#skq").value||"").trim(); if(!q){ toast("先输入问题",false); return; }
-  if(!state.llm_available){ toast("需接入 API key 才能问 AI",false); return; }
-  const ans=$("#skAns"); if(ans) ans.innerHTML=`<p class="muted">AI 通读相关片段中…</p>`;
-  try{ const j = await post("/api/ask", {q});
-    if(!j.available){ if(ans) ans.innerHTML=`<p class="hint">LLM 不可用,下面是检索到的相关片段:</p>`; $("#skHits").innerHTML=_hitCards(j.sources,"出处"); return; }
-    ans.innerHTML = `<div class="card" style="border-color:var(--acc)"><b>🤖 回答</b>
-      <div class="mdbody" style="margin-top:6px">${mdToHtml(j.answer||"(空)")}</div></div>`;
-    $("#skHits").innerHTML=_hitCards(j.sources,"出处");
-  }catch(e){ if(ans) ans.innerHTML=`<p class="err">${esc(e.message)}</p>`; }
-}
+function askKB(){ askOnMap(($("#skq").value||"")); }   // 检索面板的「问知识库」→ 关面板,在星图答案板上作答
 
 function exportSpec(){   // 下载 spec 包为 .md(不再只在标签页打开)
   const a=document.createElement("a");
@@ -1479,14 +1493,14 @@ async function showHome(){
   $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星图…</div></div>`;
   let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="muted" style="margin:auto;text-align:center">← 从左侧选择一篇文档</p>`; return; }
   const total=(j.nodes||[]).length;
-  if(!total){ $("#homeWrap").innerHTML=`<div class="homeempty"><h2>知识库星系</h2>
+  if(!total){ $("#homeWrap").innerHTML=`<div class="homesky"><div id="galaxyHost" style="display:grid"><div class="homeempty"><h2>知识库星系</h2>
       <p class="muted">还没有能连成星座的关系。<br>新建文档,挂上 entities / <code>@contract:</code> 引用,知识点之间就会亮起连线。</p>
-      <p class="hint">← 从左侧新建 / 选择一篇文档</p></div>`; return; }
+      <p class="hint">← 从左侧新建 / 选择一篇文档</p></div></div><div id="askLayer"></div></div>`; renderAsk(); return; }
   const ids=new Set(j.nodes.map(n=>n.id)), ecount=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d)).length;
   $("#homeWrap").innerHTML=`<div class="homehead"><h2>知识库星系</h2>
       <span class="hint">${total} 个知识点 · ${ecount} 条关联 · 悬停查看摘要 · 点亮星(文档)打开</span></div>
     <div class="glegend">${galaxyLegend()}</div>
-    <div class="homesky" id="galaxyHost"></div>`;
+    <div class="homesky"><div id="galaxyHost"></div><div id="askLayer"></div></div>`;
   const host=$("#galaxyHost");
   const cb={ onSelect:(id)=>{ hideStarTip(); openDoc(id); },
              onHover:(node,x,y)=>galaxyTip(node,x,y) };
@@ -1495,6 +1509,56 @@ async function showHome(){
   if(!ok){   // WebGL 不可用 → 回退到零依赖 SVG 星图
     const m=starmapMarkup(j,1280,720); if(m) host.innerHTML=m.svg;
   }
+  renderAsk();
+}
+
+// --- 问知识库答案板(交互参考 floorplan 的 Ask):底部提问栏 → 回答浮在星图上,文内出处是可点的编号胶囊;
+//     星图只点亮本次涉及的文档并编号,右侧列出每条出处;「返回星图」恢复全图 ---
+let askState=null;   // {q, pending, answer, sources, available, err, hide}
+function askLayerHtml(){
+  const a=askState, src=(a&&a.sources)||[];
+  let h="";
+  if(a && !a.hide){
+    let body;
+    if(a.pending) body=`<p class="muted">AI 通读相关片段中…</p>`;
+    else if(a.err) body=`<p class="err">${esc(a.err)}</p>`;
+    else if(!a.available) body=`<p class="hint">LLM 不可用,右侧是检索到的相关片段。</p>`;
+    else body=`<div class="mdbody">${mdToHtml(a.answer||"(空)").replace(/\[来源\s*(\d+)\]/g,(m,n)=>{ const s=src[n-1];
+        return s ? `<span class="cite" title="${escA(s.title+' · '+s.heading)}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek(${n})" onmouseleave="askPeek(0)"><i class="anum">${n}</i>${esc(s.title)}</span>` : m; })}</div>`;
+    h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星图</button>
+        <button class="mini" title="收起回答(星图保持聚焦)" onclick="askState.hide=true;renderAsk()">×</button></div>${body}</div>`;
+  }
+  if(src.length) h+=`<div class="askside"><h4>${esc(a.q)}</h4><p class="hint">本次回答涉及 ${src.length} 处 · 点击打开文档</p>`
+    + src.map((s,i)=>`<div class="asrc" id="asrc${i+1}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek(${i+1})" onmouseleave="askPeek(0)">
+        <i class="anum">${i+1}</i><div><b>${esc(s.title)}</b><small>${esc(s.heading||"")}</small><small>${esc((s.snippet||"").slice(0,90))}</small><code>${esc(s.path)}</code></div></div>`).join("")
+    + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
+  h+=`<form class="askbar" onsubmit="event.preventDefault();askOnMap($('#askq').value)">
+      <input id="askq" autocomplete="off" placeholder="${a?'继续追问…':'问知识库任何问题…(Enter 发送)'}">
+      <button class="primary" title="发送">↑</button></form>`;
+  return h;
+}
+function renderAsk(){
+  const L=$("#askLayer"); if(!L) return;
+  const src=(askState&&askState.sources)||[], ids=src.length?src.map(s=>s.path):null;
+  L.classList.toggle("has-side", !!ids); L.innerHTML=askLayerHtml();
+  if(window.__galaxy && window.__galaxy.focus) window.__galaxy.focus(ids);
+  document.querySelectorAll("#galaxyHost .gnode").forEach(g=>{ g.style.opacity = ids && !ids.includes(g.dataset.doc) ? .15 : ""; });   // SVG 回退版同样压暗
+}
+function askPeek(n){   // 悬停出处 → 星图上对应的星高亮 + 右侧条目联动
+  const s=n && askState && askState.sources[n-1];
+  if(window.__galaxy && window.__galaxy.peek) window.__galaxy.peek(s?s.path:null);
+  document.querySelectorAll(".asrc.on").forEach(e=>e.classList.remove("on"));
+  const el=n && $("#asrc"+n); if(el) el.classList.add("on");
+}
+function clearAsk(){ askState=null; renderAsk(); }
+async function askOnMap(q){
+  q=(q||"").trim(); if(!q){ toast("先输入问题",false); return; }
+  const st=askState={q, pending:true, sources:[]};
+  closeModal();
+  if(cur || !$("#askLayer")){ cur=null; renderSidebar(); await showHome(); } else renderAsk();
+  try{ const j=await post("/api/ask", {q}); Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available}); }
+  catch(e){ Object.assign(st, {pending:false, err:e.message}); }
+  if(askState===st) renderAsk();   // 期间又问了新问题 → 丢弃旧结果
 }
 
 async function openGraph(){
