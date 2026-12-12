@@ -196,6 +196,16 @@
   .glegend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:12px; color:var(--mut); }
   .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; border:1px solid color-mix(in srgb, var(--fg) 45%, transparent); }
   .gnode.isdoc { cursor:pointer; }
+  /* 使用者(viewer):隐藏一切写入口 */
+  body.no-write .vmtabs, body.no-write .docacts, body.no-write .grp .mini, body.no-write .fbtn,
+  body.no-write [onclick^="compile("], body.no-write [onclick^="critic("], body.no-write [onclick^="freeze("],
+  body.no-write [onclick^="uploadRaw("], body.no-write [onclick^="extractRaw("], body.no-write [onclick^="delRaw("],
+  body.no-write [onclick^="saveNote("], body.no-write [onclick^="openNewQ("], body.no-write [onclick^="answerQ("],
+  body.no-write [onclick^="delQ("], body.no-write [onclick^="deposit("], body.no-write [onclick^="adoptDoc("],
+  body.no-write [onclick^="adoptAnchor("], body.no-write [onclick^="openTrash("], body.no-write [onclick^="restoreDoc("] { display:none !important; }
+  .seg { display:inline-flex; border:1px solid var(--line2); border-radius:9px; overflow:hidden; flex:0 0 auto; }
+  .seg span { padding:5px 10px; font-size:12.5px; cursor:pointer; color:var(--mut); white-space:nowrap; }
+  .seg span.sel { background:color-mix(in srgb, var(--acc) 22%, transparent); color:var(--fg); }
   .chatmsg { display:flex; flex-direction:column; max-width:78%; margin:2px 0; }
   .chatmsg.me { align-self:flex-end; align-items:flex-end; }
   .chatmsg.ai { align-self:flex-start; align-items:flex-start; }
@@ -344,6 +354,7 @@
 <div id="toolDock"><div class="dockbar">
   <button class="dockbtn" onclick="openSearch()" title="全库检索 / 问知识库">🔍</button>
   <button class="dockbtn navbtn" id="graphBtn" onclick="openGraph()" title="体检 · 知识库星图报告" style="display:none">🩺</button>
+  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="账号与角色管理" style="display:none">👥</button>
   <button class="dockbtn navbtn" onclick="openTrash()" title="垃圾桶 · 已删除文档" style="display:none">🗑</button>
 </div></div>
 <main>
@@ -394,7 +405,7 @@ async function api(path, opts){ const r = await fetch(path, opts); let j={};
 // AI 类接口:调用期间显示持久"处理中"提示条(带已用秒数),避免长耗时被误判为卡死。
 const AI_LABELS = { "/api/draft":"AI 起草中", "/api/compile":"AI 编译中", "/api/critic":"AI 完整性检测中",
   "/api/insight":"AI 通读全文中", "/api/deposit":"AI 沉淀中",
-  "/api/propose":"生成语义 diff 中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中", "/api/raw/extract":"AI 从原始依据提取中" };
+  "/api/chat/edit":"AI 修改文档中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中", "/api/raw/extract":"AI 从原始依据提取中" };
 let _aiTimer=null;
 function aiBusy(label){
   const b=$("#aibusy"), t=$("#aibusyText"); if(!b) return;
@@ -418,7 +429,8 @@ async function boot(){
   if(!state.authenticated){ return renderLogin(); }
   // authenticated
   const _m=document.querySelector('main'); if(_m) _m.style.gridTemplateColumns="";   // 恢复侧栏(登录页曾占满)
-  $("#whoami").textContent = "👤 "+state.user+(state.role==="admin"?" (管理员)":"");
+  $("#whoami").textContent = "👤 "+state.user+" ("+(ROLE_LABEL[state.role]||state.role)+")";
+  document.body.classList.toggle("no-write", !can("write"));   // 使用者:只读 + 问答
   $("#logoutBtn").style.display="";
   document.querySelectorAll(".navbtn").forEach(b=>b.style.display="");   // 工具坞:垃圾桶(所有登录用户)、体检(下方 setAdminUI 再按角色收)
   setAdminUI(state.role==="admin");   // 系统状态徽章 + 体检 仅管理员可见
@@ -483,12 +495,30 @@ function renderLogin(){
   document.querySelectorAll(".navbtn").forEach(b=>b.style.display="none");
   setAdminUI(false); }   // 工具坞随 body.authed 自动隐藏
 // 仅管理员可见:系统状态徽章(git/LLM)、体检(API key 走环境变量,不在界面管理)
-function setAdminUI(on){ ["gitPill","llmPill","graphBtn"].forEach(id=>{
+const can = c => ((state && state.caps) || []).includes(c);
+const ROLE_LABEL = {viewer:"使用者", trainer:"训练者", admin:"管理员"};
+function setAdminUI(on){ ["gitPill","llmPill","graphBtn","usersBtn"].forEach(id=>{
   const el=$("#"+id); if(el) el.style.display = on ? "" : "none"; }); }
 async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,password:$("#lp").value});
   toast("登录成功 ✓"); boot(); }catch(e){ toast(e.message,false); } }
 async function doRegister(){ try{ await post("/api/register",{username:$("#lu").value,password:$("#lp").value,invite_code:$("#lc").value});
   toast("注册成功,已登录 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
+async function openUsers(){
+  const j = await api("/api/users");
+  showModal(`<h3>👥 账号与角色</h3>
+    <p class="hint">使用者:只能查阅和问答 · 训练者:可通过对话/编辑修改知识 · 管理员:另可管理账号。改角色立即生效。</p>
+    ${j.users.map(u=>`<div class="row" style="margin:6px 0;align-items:center;flex-wrap:nowrap;gap:8px"><b style="flex:1">${esc(u.username)}</b>
+      <select style="width:110px;flex:0 0 110px;margin:0" onchange="setUserRole('${sq(u.username)}',this.value)">${Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}" ${k===u.role?'selected':''}>${l}</option>`).join("")}</select>
+      ${u.username===state.user?'<span style="width:52px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
+    <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新用户名" autocomplete="off" style="flex:1;margin:0">
+      <input class="txt" id="nuPw" type="password" placeholder="初始密码" autocomplete="new-password" style="flex:1;margin:0">
+      <select id="nuRole" style="width:110px;flex:0 0 110px;margin:0">${Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select>
+      <button class="primary" onclick="addUser()">新建</button></div>`);
+}
+async function setUserRole(username, role){ try{ await post("/api/users",{username, role}); toast("已改为"+ROLE_LABEL[role]+" ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
+async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
+async function delUser(username){ if(!await uiConfirm(`删除账号「${username}」?`, {okText:"删除"})) return;
+  try{ await post("/api/users/delete",{username}); toast("已删除 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
 async function logout(){ await post("/api/logout",{}); cur=null; boot(); }
 function setLLMPill(){ $("#llmPill").className="pill "+(state.llm_available?"on":"off");
   $("#llmPill").textContent = state.llm_available ? "LLM ✓" : "LLM 未接入"; }
@@ -534,7 +564,7 @@ async function checkFreshness(){
   if(cur){ const h=$("#freshHint"); if(h) h.style.display="block"; }   // 打开着文档 → 提示可刷新
 }
 function reloadCurrent(){ const h=$("#freshHint"); if(h) h.style.display="none";
-  if(cur) openDoc(cur.path, curVersion==='current'?undefined:curVersion); }
+  if(cur) openDoc(cur.path); }
 setInterval(checkFreshness, 8000);
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkFreshness(); });
 window.addEventListener("focus", checkFreshness);
@@ -612,13 +642,13 @@ function renderFolderNodes(type, node, depth){
 function countDocs(node){ let n=node.docs.length; Object.values(node.kids).forEach(k=>n+=countDocs(k)); return n; }
 function sq(s){ return String(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'"); }
 function folderOwner(type, path){ const f=(folders[type]||[]).find(x=>(typeof x==="string"?x:x.path)===path); return f&&typeof f==="object" ? f.owner : null; }
-function canManageFolder(type, path){ if(state.role==="admin") return true; const o=folderOwner(type,path); return !o || o===me(); }   // 无主(旧数据)也可管理
-function canManageDoc(d){ return state.role==="admin" || d.owner===me(); }
+function canManageFolder(type, path){ if(!can("write")) return false; if(state.role==="admin") return true; const o=folderOwner(type,path); return !o || o===me(); }   // 无主(旧数据)也可管理
+function canManageDoc(d){ return can("write") && (state.role==="admin" || d.owner===me()); }
 function docRow(d, depth){
   const mine = canManageDoc(d), pad = 15 + (depth||0)*14;
   return `<div class="doc ${cur&&cur.path===d.path?'sel':''}" style="padding-left:${pad}px" draggable="${mine}"
       ${mine?`ondragstart="dragDoc(event,'${sq(d.path)}')"`:""} onclick="openDoc('${sq(d.path)}')">
-    <div class="t">${d.badge} ${esc(d.title)}${d.pending_review?' <span title="有待评审改动" style="color:var(--yellow)">📨</span>':''}</div>
+    <div class="t">${d.badge} ${esc(d.title)}</div>
     <div class="s">${esc(d.owner||'—')} · ${fmtTime(d.updated)}</div>
     ${mine?`<span class="docacts">
       <button title="重命名(改显示标题,不动路径/版本)" onclick="event.stopPropagation();renameDoc('${sq(d.path)}','${sq(d.title||'')}')">✎</button>
@@ -659,36 +689,21 @@ async function renameFolder(type, path, name){
   }catch(e){ toast(e.message,false); }
 }
 
-async function openDoc(path, version){
+async function openDoc(path){
   leaveGalaxy();   // 离开首页星系 → 释放 WebGL 上下文
   const sameDoc = cur && cur.path === path;   // 重新加载同一篇(删问题/作答/沉淀后)→ 保留右栏当前 tab,别弹回语义问答
-  curVersion = version || "current";
-  cur = await api("/api/doc?path="+encodeURIComponent(path)+"&version="+encodeURIComponent(curVersion));
-  // 有待评审改动时,内容默认展示彩色"待评审"视图(没有则显示干净正文)
-  contentMode = (cur.pending && cur.pending.raw) ? "diff" : "clean";
+  cur = await api("/api/doc?path="+encodeURIComponent(path));
   editing = false; viewMode = "read"; editBuf = "";   // 默认阅读模式
   if(!sameDoc){ railTab = "qa"; tab = "内容"; }          // 仅切换到别的文档才回默认 tab / 右栏
   const fh=$("#freshHint"); if(fh) fh.style.display="none";   // 刚加载了最新,清掉"有更新"提示
   chatMsgs = cur.chat_history || []; render(); loadDocs();
 }
-function switchVersion(v){ openDoc(cur.path, v); }   // 版本下拉
-async function forkFrom(version){   // 从历史冻结版继续编辑(单工作区切换)
-  if(!await uiConfirm(`从 v${version} 继续编辑?\n\n会把当前工作副本切到 v${version} 的内容(git 里各版本都留着,可再切换)。之后冻结将产出该版的小版本(如 v${version}.1)。`, {okText:"切到此版编辑"})) return;
-  try{ await post("/api/fork", {path:cur.path, version}); toast("已切到 v"+version+" 继续编辑 ✓"); await openDoc(cur.path, "current"); }
-  catch(e){ toast(e.message,false); }
-}
-function forkToLatestMain(){   // 切回主线最新版(继续出主版本)
-  const majors=(cur.versions||[]).filter(v=>v!=="current" && !v.includes(".")).map(Number);
-  if(!majors.length){ toast("没有主版本可切",false); return; }
-  forkFrom(String(Math.max(...majors)));
-}
-
 function tabBar(){
   const raw = (cur.type==="经验"||cur.type==="调研");   // 原始依据(溯源)面向"从 raw 提炼的知识"
   const n = (cur.sources||[]).length;
   const tabs = [["内容","内容"]];
   if(raw) tabs.push(["原始依据", "📎 原始依据"+(n?` (${n})`:'')]);
-  tabs.push(["版本 & diff","版本 & diff"]);
+  tabs.push(["版本 & diff","修改历史"]);
   return `<div class="tabs">${tabs.map(([k,label])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${label}</div>`).join("")}</div>`;
 }
 function setTab(t){ tab=t; render(); if(t==="版本 & diff") loadDiff(); }
@@ -767,88 +782,34 @@ async function extractRaw(){
 
 function actions(){
   const d = cur;
-  if(d.read_only){   // 历史冻结版:只读;owner/管理员可从此版分叉继续编辑
-    const forkBtn = canMerge(d) ? `<button class="primary" onclick="forkFrom('${curVersion.slice(1)}')">✎ 从此版继续编辑</button>` : "";
-    return `<div class="row" style="margin:10px 0">${forkBtn}<button onclick="downloadRaw()">⬇ 导出 .md</button>
-      <span class="hint">🔒 历史冻结版 ${esc(curVersion)},只读。"从此版继续编辑"会把工作副本切到这一版,冻结后产出小版本(如 ${esc(curVersion)}.1)。</span></div>`;
-  }
   let btns = "";
   if(d.type==="经验"||d.type==="调研") btns += `<button class="primary" onclick="compile()">⚙ 一键转化 → 工程spec</button>`;
   if(d.type==="工程转化"){ btns += `<button class="primary" onclick="critic()" title="以零上下文 coding agent 视角通读,挑出要猜/有歧义/缺失的地方(结果进「全篇洞察」)">🔍 完整性检测</button>`;
     btns += `<button onclick="exportSpec()" title="组装成自包含的可粘贴件(内联契约+约束,去背景散文)喂 coding agent">⬇ 导出 .md</button>`; }
   else btns += `<button onclick="downloadRaw()" title="导出这一篇的原始 markdown">⬇ 导出 .md</button>`;   // 工程转化导出的是组装后的 spec 包;其余类型是原始 .md
   if((d.type==="经验"||d.type==="工程转化"||d.type==="调研") && ((d.owner && d.owner===me()) || d.is_admin)){
-    const can = d.gate && d.gate.passed;   // 冻结=owner 具名担保(🟢),仅 owner 本人/管理员可操作(与后端 403 一致)
-    // 不再禁用:门禁没过也能点,点了弹出"差什么"(取代原 lint 门禁 tab,改成按需查看)
-    btns += `<button class="${can?'green':''}" onclick="freeze()" title="${can?'冻结为 🟢 官方版':'点击查看冻结门禁还差什么'}">🔒 冻结${d.frozen_tag?'(已冻结)':''}</button>`;
+    const ok = d.gate && d.gate.passed;   // 定稿=owner 具名担保(🟢),仅 owner 本人/管理员可操作(与后端 403 一致)
+    // 门禁没过也能点,点了弹出"差什么";定稿后再改,状态自动回到 Draft
+    btns += `<button class="${ok?'green':''}" onclick="freeze()" title="${ok?'标记为 🟢 定稿':'点击查看定稿门禁还差什么'}">🔒 定稿${d.status==='Frozen'?'(已定稿)':''}</button>`;
   }
   // 归档=侧栏拖拽;起草/新建文件夹=侧栏入口;删除=侧栏文档条悬停 🗑 —— 操作栏只留"对本文档做什么"
   return `<div class="row" style="margin:10px 0">${btns}</div>`;
-}
-
-function canMerge(d){ return d.is_admin || (d.owner && d.owner===me()); }
-// 评审面板:把原「评审队列」整合进文档——待评审改动 + 评审请求 + 批准/否决,就地处理
-function pendingBanner(d){
-  let add=0, del=0;
-  for(const l of d.pending.raw.split("\n")){
-    if(l.startsWith("+")&&!l.startsWith("+++")) add++;
-    else if(l.startsWith("-")&&!l.startsWith("---")) del++;
-  }
-  const since = d.pending.since ? `自上次合并(${d.pending.since})` : "尚未合并过 — 全文为待评审内容";
-  const props = d.proposals||[], mine = canMerge(d);
-  let h = `<div class="card" style="border-color:var(--yellow)">
-    <b>🟡 有改动待评审</b> <span class="muted">${since} · <span style="color:var(--green)">＋${add}</span> <span style="color:var(--red)">－${del}</span></span>
-    <div class="hint">改动已记录(可在「修改历史」回溯),但要 owner <b>批准合并</b> 后才算并入正文。下方绿/红即待评审改动。</div>`;
-  // 评审请求(原"评审队列"内容,现就地显示)
-  props.forEach(p=>{
-    const who = (p.requesters && p.requesters.length) ? p.requesters.join("、") : p.author;
-    h += `<div style="margin-top:8px;padding:8px 10px;background:var(--panel)">
-      <div class="meta">📨 ${esc(who)} 提交评审 · ${p.created}${p.lazy_eligible?' · ⏰已超SLA,可lazy通过':''}${p.note?' · '+esc(p.note):''}</div>`;
-    if(p.semantic_diff) h += `<div style="white-space:pre-wrap;margin:6px 0;font-size:13px">${esc(p.semantic_diff)}</div>`;
-    if(mine) h += `<div class="row"><button class="green" onclick="approve('${p.id}',${!!p.lazy_eligible})">✅ 批准合并</button>
-      <button onclick="reject('${p.id}')">✖ 否决</button></div>`;
-    else h += `<div class="hint">等待 owner 评审。</div>`;
-    h += `</div>`;
-  });
-  // 动作:owner/管理员 → 直接批准合并;其他人 → 仅当待评审改动里有自己的提交时,才显示提交评审
-  if(!props.length){
-    let btn = "";
-    if(mine) btn = `<button class="green" onclick="approveDoc()">✅ 批准合并</button>`;
-    else if(d.pending && d.pending.mine) btn = `<button onclick="propose()">📤 提交评审</button>`;
-    if(btn) h += `<div class="row" style="margin-top:8px">${btn}</div>`;
-  }
-  return h + `</div>`;
-}
-function toggleContentMode(){ contentMode = contentMode==="diff" ? "clean" : "diff"; render(); }
-async function approveDoc(){
-  if(!await uiConfirm("把当前所有待评审改动并入正文?\n\n之后「内容」里的高亮会清空,表示这些改动已成为正式内容。", {okText:"批准合并"})) return;
-  try{ await post("/api/merge", {path:cur.path}); toast("已批准合并,改动并入正文 ✓"); await openDoc(cur.path); }
-  catch(e){ toast(e.message,false); }
 }
 
 function render(){
   if(!cur){ return; }
   document.body.classList.add("has-doc");   // 有文档打开 → 显示右侧面板的拖拽条
   const d = cur, ro = d.read_only;
-  const vsel = (d.versions && d.versions.length>1)
-    ? `<select onchange="switchVersion(this.value)" title="选择版本(历史冻结版只读)" style="margin-left:6px;padding:3px 6px;border-radius:6px">
-        ${d.versions.map(v=>`<option value="${v}" ${v===d.version?'selected':''}>${v==='current'?'当前(工作中)':v}</option>`).join("")}</select>`
-    : "";
   let head = `<button class="docclose" onclick="closeDoc()" title="关闭文档,返回知识星空">✕</button>
     <div class="row" style="padding-right:40px"><span class="badge">${d.badge}</span>
     <b style="font-size:16px" title="${esc(d.path)}">${esc(d.title||d.slug)}</b>
-    <span class="muted">${d.status}${d.frozen_tag?' · '+esc(d.frozen_tag):''}</span>${vsel}</div>`;
-  if(!ro && d.fork_base) head += `<div class="card" style="border-color:var(--green);padding:8px 12px;margin:8px 0">
-    🌿 当前基于 <b>v${esc(d.fork_base)}</b> 的分支 · 冻结将产出 <b>v${esc(d.next_version||'')}</b>
-    <button class="mini" style="margin-left:8px" onclick="forkToLatestMain()">↩ 切回主线最新</button></div>`;
+    <span class="muted">${d.status}</span></div>`;
   head += actions();
   head += tabBar();
   let leftBody = "";
   if(tab==="内容"){
-    const hasPending = !ro && d.pending && d.pending.raw;
     const vm = ro ? "read" : viewMode;   // 历史只读版恒为阅读
     let col = "";
-    if(hasPending && !ro) col += pendingBanner(d);
     if(!ro){
       col += `<div class="row" style="margin:2px 0 12px;flex:0 0 auto">
         <div class="vmtabs">
@@ -856,12 +817,9 @@ function render(){
           <span class="vmtab ${vm==='split'?'sel':''}" onclick="setView('split')">🔀 分栏</span>
           <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span>
         </div>
-        ${hasPending?`<button onclick="toggleContentMode()">${contentMode==='diff'?'📄 看干净正文':'🎨 看待评审改动'}</button>`:''}
       </div>`;
     }
-    if(hasPending && contentMode==='diff' && vm==='read'){
-      col += `<div class="docscroll">${renderDiff(d.pending.raw)}</div>`;   // 待评审彩色 diff
-    } else if(vm==='edit'){
+    if(vm==='edit'){
       col += editorBox();
     } else if(vm==='split'){
       col += `<div class="splitview"><div class="editpane">${editorBox()}</div><div class="mdbody read-pane" id="splitPreview">${mdToHtml(editBuf||d.raw)}</div></div>`;
@@ -901,7 +859,7 @@ async function save(){ const raw = $("#ed").value;
       // 冲突:绝不丢稿——你的文字仍在编辑器里(不 openDoc、不清空)。让你选覆盖还是保留后自行合并。
       const go = await uiConfirm("⚠ 别人在你编辑期间也改了这篇。\n\n你的修改还留在编辑器里,没有丢。\n\n· 覆盖保存:用你现在这版覆盖(会盖掉对方的改动)\n· 取消:先保留你的文字,去「版本 & diff」看对方改了啥,再手动合并", {okText:"覆盖保存", danger:true});
       if(go){
-        try{ const latest = await api("/api/doc?path="+encodeURIComponent(cur.path)+"&version=current");
+        try{ const latest = await api("/api/doc?path="+encodeURIComponent(cur.path));
           await post("/api/save", {path:cur.path, raw, base_hash:latest.content_hash});
           toast("已覆盖保存 ✓"); await openDoc(cur.path);
         }catch(e2){ toast(e2.message,false); }
@@ -912,12 +870,6 @@ async function save(){ const raw = $("#ed").value;
 
 async function loadDiff(){
   const area = $("#diffArea"); if(!area) return;
-  if(cur.read_only){   // 历史冻结版:展示"这一版相对上一冻结版的改动"
-    area.innerHTML = `<div class="card"><b>${esc(curVersion)} 相对上一版的改动</b>
-      <div class="hint">绿=新增,红=删除。这是该冻结版定格时引入的变化。</div>
-      ${cur.version_diff && cur.version_diff.trim() ? renderDiff(cur.version_diff) : '<p class="muted">(无改动)</p>'}</div>`;
-    return;
-  }
   const hist = cur.history||[];
   let h = `<div class="card"><b>修改历史</b>
     <div class="hint">每次起草/编辑/沉淀都自动存一版(谁、何时、改了啥)——自动记录,无需手动管理。点某一版看它改了什么,或「还原」到那一版。</div>`;
@@ -996,7 +948,9 @@ async function genInsight(){
   catch(e){ toast(e.message,false); }
 }
 function chatView(){
-  let h = `<div class="hint" style="flex:0 0 auto;margin:0 0 6px">🔒 仅对话参考,<b>不会写入文档</b>——即使你让 AI"记下来",它也只在这里回应,改文档只能你自己点「编辑」。</div>`;
+  let h = chatEdit && can("write")
+    ? `<div class="hint" style="flex:0 0 auto;margin:0 0 6px">✏️ 修改模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」里查看和还原。</div>`
+    : `<div class="hint" style="flex:0 0 auto;margin:0 0 6px">💬 问答模式:只回答,<b>不会写入文档</b>。${can("write")?'要让 AI 动手改,切到「✏️ 修改」。':''}</div>`;
   h += `<div id="chatLog" style="flex:1;min-height:0;overflow:auto;margin:0 0 8px;display:flex;flex-direction:column;gap:8px">`;
   if(!chatMsgs.length) h += `<p class="muted">还没对话。问点什么,比如"这篇缺了哪些关键信息?""帮我把'结果'段写得更可证伪"。</p>`;
   chatMsgs.forEach(m=>{
@@ -1010,7 +964,7 @@ function chatView(){
          <div class="row" style="flex-wrap:wrap;gap:4px">${m.web.map(w=>`<a class="srcchip" href="${esc(w.url)}" target="_blank" rel="noopener" title="${esc(w.url)}">🌐 ${esc((w.title||w.url).slice(0,42))}</a>`).join("")}</div>`
       : "";
     h += `<div class="chatmsg ${mine?'me':'ai'}" style="${m._pending?'opacity:.6':''}">
-      <div class="meta">${mine?'我':'🤖 AI'}</div><div class="cbubble"><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div></div>`;
+      <div class="meta">${mine?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div><div class="cbubble"><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div></div>`;
   });
   h += `</div>`;
   if(cur.read_only){
@@ -1018,6 +972,8 @@ function chatView(){
   } else {
     h += `<div class="row" style="flex:0 0 auto"><input class="txt" id="chatInput" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?'问点什么…(Enter 发送)':'需先接入 API key'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
+      ${can("write") ? `<span class="seg" title="问答:只回答,不动文档。修改:AI 按你的话直接改这篇文档并提交(可在「修改历史」里还原)">
+        <span class="${chatEdit?'':'sel'}" onclick="setChatEdit(false)">💬 问答</span><span class="${chatEdit?'sel':''}" onclick="setChatEdit(true)">✏️ 修改</span></span>` : ""}
       <button id="webBtn" class="${chatWeb?'green':''}" ${state.llm_available?'':'disabled'} onclick="toggleWeb()" title="联网:让 AI 用网页搜索补充/核实,回复附来源(只这轮问答用,不写入文档)">🌐 联网${chatWeb?' ✓':''}</button>
       <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button>
       ${chatMsgs.length?'<button onclick="clearChat()">清空</button>':''}</div>`;
@@ -1041,6 +997,8 @@ function toggleWeb(){   // 不整块重渲染(保住输入框里已打的字):�
   chatWeb=!chatWeb; const b=$("#webBtn");
   if(b){ b.classList.toggle('green',chatWeb); b.textContent='🌐 联网'+(chatWeb?' ✓':''); }
 }
+let chatEdit=false;
+function setChatEdit(on){ chatEdit=on; const v=($("#chatInput")||{}).value||""; render(); const i=$("#chatInput"); if(i){ i.value=v; i.focus(); } }
 async function sendChat(){
   const inp=$("#chatInput"); if(!inp) return; const text=inp.value.trim(); if(!text) return;
   if(!state.llm_available){ toast("先接入 API key",false); return; }
@@ -1050,6 +1008,11 @@ async function sendChat(){
   try{
     // 带上 matched(命中段落)/web(联网来源)一起回传 → 后端持久化 → 切文档/刷新后跳转入口不丢
     const hist = chatMsgs.filter(m=>!m._pending).map(m=>({role:m.role, content:m.content, matched:m.matched, web:m.web}));
+    if(chatEdit && can("write")){   // 修改模式:agent 读文档 → 精确替换 → 提交;改完重新载入这篇
+      const j = await post("/api/chat/edit", {path:cur.path, text});
+      toast(j.edited ? `已修改 ${j.edited} 处并提交 ✓` : "这次没有改动文档", !!j.edited || undefined);
+      await openDoc(cur.path); return;
+    }
     const j = await post("/api/chat", {path:cur.path, messages:hist, web:chatWeb});
     chatMsgs = chatMsgs.filter(m=>!m._pending);
     chatMsgs.push({role:"assistant", content:j.reply, matched:j.matched||[], web:j.web||[]});
@@ -1128,7 +1091,7 @@ function questionsView(d){
     <div class="hint" style="margin-bottom:8px"><b>团队交互区</b>:对正文有疑问就在这里问同事,谁清楚谁答;<b>回答即完成</b>,owner 觉得有价值可「沉淀」进正文(可选)。AI 的完善建议在「全篇洞察」里,不占这里。</div>`;
   else h += `<div class="hint" style="margin-bottom:8px">🔒 这是 ${esc(curVersion)} 冻结时的留言&提问快照,只读。</div>`;
   if(!d.questions.length) h += `<p class="muted">暂无留言/提问。</p>`;
-  const owner = canMerge(d);   // owner 或管理员
+  const owner = d.is_admin || (d.owner && d.owner===me());   // owner 或管理员
   d.questions.forEach(q=>{
     const tag = q.status==="resolved" ? '✅ 已沉淀入正文' : (q.status==="answered" ? '✓ 已回答' : '🟡 待回答');
     h += `<div class="q"><div><b>${esc(q.id)}</b> ${esc(q.question)}
@@ -1159,7 +1122,7 @@ async function compile(){ if(!state.llm_available){ toast("先接入 API key",fa
   try{ const j = await post("/api/compile", {slug:cur.slug, src_type:st});
     toast("已生成 "+j.path+" ✓"); await loadDocs(); await openDoc(j.path);
   }catch(e){ if(e.message.includes("未冻结")){ if(await uiConfirm(e.message+"\n\n要用草稿强制编译吗?")){
-      const j=await post("/api/compile",{slug:cur.slug,src_type:st,allow_draft:true}); await loadDocs(); await openDoc(j.path);} }
+      const j=await post("/api/compile",{slug:cur.slug,src_type:st}); await loadDocs(); await openDoc(j.path);} }
     else toast(e.message,false); } }
 
 async function critic(){ if(!state.llm_available){ toast("先接入 API key",false); return; }
@@ -1238,12 +1201,12 @@ function downloadRaw(){ const blob=new Blob([cur.raw],{type:"text/markdown"});
 
 async function freeze(){
   try{ const j = await post("/api/freeze", {path:cur.path, author:me()});
-    toast("已冻结 🔒 "+(j.tag||"(status=Frozen)"));
-    await openDoc(cur.path, j.version?("v"+j.version):"current");   // 冻结后默认选中新版本
-  }catch(e){ showModal(`<h3 class="err">冻结门禁未通过</h3><pre class="doc-body">${esc(e.message)}</pre>`); } }
+    toast("已定稿 🔒");
+    await openDoc(cur.path);
+  }catch(e){ showModal(`<h3 class="err">定稿门禁未通过</h3><pre class="doc-body">${esc(e.message)}</pre>`); } }
 
 async function renameDoc(path, title){   // 侧栏文档条上的 ✎(改显示标题,不动磁盘/版本)
-  const nn = await uiPrompt("重命名文档(改显示标题,不影响路径与冻结版本):", {value:title, placeholder:"新标题", okText:"重命名"});
+  const nn = await uiPrompt("重命名文档(改显示标题,不影响路径):", {value:title, placeholder:"新标题", okText:"重命名"});
   if(nn===null) return;
   const v = (nn||"").trim(); if(!v || v===title) return;
   try{ await post("/api/doc/rename", {path, title:v});
@@ -1261,18 +1224,6 @@ async function delDocPath(path){   // 侧栏文档条上的 🗑(删任意一篇
   }catch(e){ toast(e.message,false); }
 }
 
-function propose(){   // 先填备注(可留空),点提交才正式提案给 owner
-  showModal(`<h3>📤 提交评审</h3>
-    <p class="hint">给 owner 说明这次改动的原因/要点。可以留空。</p>
-    <textarea id="proposeNote" style="min-height:120px" placeholder="例:补充了 A 场景的处理逻辑,请重点看第 2 节…(可留空)"></textarea>
-    <div class="modalfoot"><button class="primary" onclick="submitPropose()">提交给 owner</button></div>`);
-}
-async function submitPropose(){
-  const note = ($("#proposeNote").value||"").trim();
-  try{ await post("/api/propose", {path:cur.path, author:me(), note});
-    closeModal(); toast("已提交评审,等 owner 批准合并 ✓"); await openDoc(cur.path);  // 提案就地显示在文档里
-  }catch(e){ toast(e.message,false); }
-}
 
 function answerQ(qid){
   showModal(`<h3>作答 ${qid}</h3><textarea id="ans" style="min-height:160px" placeholder="研究/确认结论…"></textarea>
@@ -1623,10 +1574,6 @@ async function restoreDoc(path){ try{ await post("/api/restore", {path});
 }catch(e){ toast(e.message,false); } }
 
 // 评审在文档内就地处理(原独立「评审队列」已并入文档视图);批准/否决后刷新当前文档
-async function approve(pid, lazy){ try{ await post("/api/approve",{pid, approver:me(), lazy});
-  toast("已批准合并,改动并入正文 ✓"); if(cur) await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
-async function reject(pid){ const r=await uiPrompt("否决理由?", {placeholder:"可留空"}); if(r===null) return;  // 点取消不否决
-  try{ await post("/api/reject",{pid, approver:me(), reason:r}); toast("已否决"); if(cur) await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
 
 // --- modal / util ---
 function showModal(html){
