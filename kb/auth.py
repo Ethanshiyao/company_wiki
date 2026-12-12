@@ -67,7 +67,7 @@ def save_users(root: Path, users: dict) -> None:
     )
 
 
-def add_user(root: Path, username: str, password: str, role: str = "member") -> None:
+def add_user(root: Path, username: str, password: str, role: str = "viewer") -> None:
     users = load_users(root)
     users[username] = {"hash": hash_password(password), "role": role}
     save_users(root, users)
@@ -77,12 +77,43 @@ def verify_login(root: Path, username: str, password: str) -> str | None:
     """Return the role on success, else None."""
     u = load_users(root).get(username)
     if u and verify_password(password, u.get("hash", "")):
-        return u.get("role", "member")
+        return norm_role(u.get("role"))
     return None
 
 
+def norm_role(role: str | None) -> str:
+    """三级角色 viewer / trainer / admin。存量 'member' = trainer(迁移不收紧);缺失/未知 = viewer。"""
+    if role == "member":
+        return "trainer"
+    return role if role in ("viewer", "trainer", "admin") else "viewer"
+
+
 def get_role(root: Path, username: str) -> str:
-    return load_users(root).get(username, {}).get("role", "member")
+    """每次从盘上读 → 改角色即时生效。不存在的用户按最低权限。"""
+    return norm_role(load_users(root).get(username, {}).get("role"))
+
+
+def set_role(root: Path, username: str, role: str) -> None:
+    users = load_users(root)
+    if username not in users:
+        raise FileNotFoundError(f"没有用户『{username}』")
+    if role not in ("viewer", "trainer", "admin"):
+        raise ValueError(f"未知角色: {role}")
+    if users[username].get("role") == "admin" and role != "admin" and \
+            sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
+        raise ValueError("不能降级最后一个管理员")
+    users[username]["role"] = role
+    save_users(root, users)
+
+
+def delete_user(root: Path, username: str) -> None:
+    users = load_users(root)
+    if username not in users:
+        raise FileNotFoundError(f"没有用户『{username}』")
+    if users[username].get("role") == "admin" and sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
+        raise ValueError("不能删除最后一个管理员")
+    del users[username]
+    save_users(root, users)
 
 
 def has_users(root: Path) -> bool:

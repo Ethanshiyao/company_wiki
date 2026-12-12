@@ -12,7 +12,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import auth, commands, export, graph, lint, memory, oq, review, templates, vcs
+from . import auth, commands, config, export, graph, lint, memory, oq, templates, vcs
+from . import kernel as K
 from . import workspace as ws
 
 
@@ -242,37 +243,19 @@ def cmd_deposit(args: argparse.Namespace) -> int:
 def cmd_freeze(args: argparse.Namespace) -> int:
     w = _ws()
     res = commands.freeze(w, Path(args.doc).resolve(), args.author or "owner")
-    print(f"✓ 已冻结 {res['doc']}" + (f" → tag {res['tag']}" if res["tag"] else " (status=Frozen;未 git init,无 tag)"))
+    print(f"✓ 已定稿 {res['doc']}(status=Frozen)" + (f" → commit {res['rev'][:8]}" if res["rev"] else ""))
     return 0
 
 
-def cmd_propose(args: argparse.Namespace) -> int:
-    w = _ws()
-    sem = commands.semantic_diff(w, Path(args.doc).resolve()).get("semantic", "")
-    p = review.propose(w, Path(args.doc).resolve(), args.by or "someone", semantic_diff=sem, note=args.note or "")
-    print(f"✓ 已创建提案 {p.id}(待 owner 评审)")
-    print(f"  语义 diff: {sem}")
-    return 0
-
-
-def cmd_approve(args: argparse.Namespace) -> int:
-    w = _ws()
-    p = review.get(w, args.pid)
-    lazy = review.lazy_eligible(p)
-    rev = review.approve(w, args.pid, args.by or "owner", lazy=lazy and args.lazy)
-    print(f"✓ 已批准 {args.pid}" + (f"(lazy)" if lazy and args.lazy else "") + (f" → commit {rev[:8]}" if rev else ""))
-    return 0
-
-
-def cmd_review_list(args: argparse.Namespace) -> int:
-    w = _ws()
-    ps = review.list_proposals(w)
-    if not ps:
-        print("无提案。")
-        return 0
-    for p in ps:
-        lazy = " ⏰可lazy" if review.lazy_eligible(p) else ""
-        print(f"  {p.id} [{p.status}{lazy}] {p.path} · {p.author} · {p.created}")
+def cmd_dump_config(args: argparse.Namespace) -> int:
+    root = None
+    try:
+        root = ws.discover().root
+    except FileNotFoundError:
+        pass
+    for k, v in config.load("cli", root).dump().items():
+        print(f"  {k:18} = {v['value']!r:40}  ← {v['from']}")
+    print("  plugins loaded     =", ", ".join(K.current().plugins))
     return 0
 
 
@@ -333,7 +316,7 @@ def cmd_users(args: argparse.Namespace) -> int:
         if not users:
             print("还没有用户。用 `kb users add <name> --role admin` 创建第一个管理员。")
         for name, info in sorted(users.items()):
-            print(f"  {name} — {info.get('role', 'member')}")
+            print(f"  {name} — {auth.norm_role(info.get('role'))}")
         return 0
     return 2
 
@@ -408,25 +391,13 @@ def build_parser() -> argparse.ArgumentParser:
     pdep.add_argument("qid")
     pdep.set_defaults(func=cmd_deposit)
 
-    pf = sub.add_parser("freeze", help="跑门禁+lint,通过则提交并打 git tag(= 冻结)")
+    pf = sub.add_parser("freeze", help="定稿:跑门禁+lint,通过则标记 status=Frozen 并提交")
     pf.add_argument("doc")
     pf.add_argument("--author")
     pf.set_defaults(func=cmd_freeze)
 
-    pr = sub.add_parser("propose", help="提交一篇文档的改动给 owner 评审(自研评审,非 GitHub PR)")
-    pr.add_argument("doc")
-    pr.add_argument("--by")
-    pr.add_argument("--note")
-    pr.set_defaults(func=cmd_propose)
-
-    pa = sub.add_parser("approve", help="owner 批准提案并提交")
-    pa.add_argument("pid")
-    pa.add_argument("--by")
-    pa.add_argument("--lazy", action="store_true", help="满足 SLA 时按 lazy approval 通过")
-    pa.set_defaults(func=cmd_approve)
-
-    prl = sub.add_parser("proposals", help="列出评审队列")
-    prl.set_defaults(func=cmd_review_list)
+    pdc = sub.add_parser("dump-config", help="打印生效配置及每个键来自哪一层(默认/patch/环境变量)")
+    pdc.set_defaults(func=cmd_dump_config)
 
     pdl = sub.add_parser("deleted", help="列出已删除的文档(可恢复)")
     pdl.set_defaults(func=cmd_deleted)
@@ -446,7 +417,8 @@ def build_parser() -> argparse.ArgumentParser:
     usub = pu.add_subparsers(dest="users_cmd", required=True)
     ua = usub.add_parser("add", help="创建/更新用户")
     ua.add_argument("username")
-    ua.add_argument("--role", choices=["admin", "member"], default="member")
+    ua.add_argument("--role", choices=["viewer", "trainer", "admin"], default="viewer",
+                    help="viewer=只读+问答;trainer=可改知识;admin=另管账号")
     ua.add_argument("--password", help="省略则交互输入")
     ua.set_defaults(func=cmd_users)
     usub.add_parser("list", help="列出用户").set_defaults(func=cmd_users)
@@ -458,8 +430,21 @@ def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     parser = build_parser()
     args = parser.parse_args(argv)
+    # 装配内核 + 设置调用上下文:CLI 与 web 走同一条 LLM 管线(脱敏/日志/权限)。
+    try:
+        root = ws.discover().root
+    except FileNotFoundError:
+        root = None                      # init 等命令还没有工作区
+    K.boot(config.load("cli", root))
+    who = getattr(args, "author", None) or getattr(args, "by", None) or os.environ.get("KB_USER") or "local"
+    # ponytail: CLI 使用者能直接改工作区文件,等同本机操作员 → 库里没有的名字按 admin;登记过的用户按其角色
+    role = auth.get_role(root, who) if (root and auth.user_exists(root, who)) else "admin"
+    K.CALL_CTX.set(K.CallCtx(user=who, role=role, origin="cli"))
     try:
         return args.func(args)
+    except K.Denied as e:
+        print(f"拒绝: {e}", file=sys.stderr)
+        return 1
     except (FileNotFoundError, ValueError) as e:
         print(f"错误: {e}", file=sys.stderr)
         return 1

@@ -1,195 +1,48 @@
-"""Thin wrapper around the Anthropic SDK for the LLM-backed commands.
+"""LLM 入口的薄 shim:签名与原来一致,内部一律走统一管线(kb.pipeline.LLMPipeline)。
 
-Design rules (see DESIGN.md §13):
-  * Model is always claude-opus-4-7 with adaptive thinking.
-  * Streaming is used so large max_tokens never hits the SDK HTTP timeout.
-  * If the SDK or API key is missing, calls raise LLMUnavailable; the command
-    layer catches it and degrades to printing the prompt + writing a stub, so
-    the deterministic half of the platform stays usable offline.
+真正的 SDK 代码在 kb/providers/model_anthropic.py(全仓库唯一 import anthropic 的文件)。
+命令层照旧调 llm.complete / chat / complete_json / complete_blocks;多出的 purpose / session / doc
+只是给管线做权限判定与会话日志归档用。无 SDK / 无 key 时抛 LLMUnavailable,命令层据此降级。
 """
 
 from __future__ import annotations
 
-import json
-import os
 from typing import Any
 
-MODEL = "claude-opus-4-7"  # 默认;可用 KB_MODEL 环境变量覆盖成你账号支持的模型
-
-
-def _model() -> str:
-    return os.environ.get("KB_MODEL") or MODEL
-
-
-def _llm_error(model: str, e: Exception) -> RuntimeError:
-    m = str(e).lower()
-    if "authentication" in m or "401" in m or "x-api-key" in m:
-        hint = "→ API key 无效:确认 ANTHROPIC_API_KEY 正确、未过期/吊销,且没被 shell 里旧的环境变量覆盖(可用 GET /v1/models 验证)。"
-    else:
-        hint = "→ 若提示模型不存在/无权限,用 KB_MODEL 环境变量改成你账号支持的模型。"
-    return RuntimeError(f"调用 Claude 失败(model={model}): {type(e).__name__}: {e} {hint}")
-
-
-class LLMUnavailable(RuntimeError):
-    """Raised when the Anthropic SDK or API key is not available."""
+from . import kernel
+from .pipeline import LLMRequest
+from .providers.model_anthropic import LLMUnavailable  # noqa: F401  (对外保留)
 
 
 def available() -> bool:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return False
-    try:
-        import anthropic  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    return kernel.current().get("model").available()
 
 
 def check() -> dict:
-    """自检:服务端实际用的是哪把 key(打码)、是否有效、账号有哪些可用模型。
-    用来排查 401(被旧环境变量覆盖 / key 写错)和模型不可用。"""
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    out: dict = {"set": bool(key), "model": _model()}
-    if not key:
-        return out
-    out["preview"] = (key[:10] + "…" + key[-4:]) if len(key) > 16 else (key[:4] + "…")
-    try:
-        import anthropic
-        client = anthropic.Anthropic()
-        models = [m.id for m in client.models.list()]  # 迭代即自动翻页
-        out["ok"] = True
-        out["models"] = models[:12]
-        out["model_ok"] = _model() in models
-    except Exception as e:  # noqa: BLE001
-        out["ok"] = False
-        out["error"] = f"{type(e).__name__}: {e}"
-    return out
+    return kernel.current().get("model").check()
 
 
-def _client():
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise LLMUnavailable(
-            "ANTHROPIC_API_KEY is not set — LLM commands are disabled. "
-            "Deterministic commands (lint/oq/graph/export) still work."
-        )
-    try:
-        import anthropic
-    except ImportError as e:
-        raise LLMUnavailable(
-            "the 'anthropic' package is not installed. Install with: "
-            "pip install 'anthropic>=0.40'  (or: pip install -e '.[llm]')"
-        ) from e
-    return anthropic.Anthropic()
+def _run(verb, system, payload, effort, max_tokens, purpose, session, doc):
+    return kernel.current().get("llm").execute(LLMRequest(
+        purpose=purpose, verb=verb, system=system, payload=payload,
+        effort=effort, max_tokens=max_tokens, session=session, doc=doc))
 
 
-def complete(
-    system: str,
-    user: str,
-    *,
-    effort: str = "high",
-    max_tokens: int = 32000,
-) -> str:
-    """Return the model's text response. Adaptive thinking, streamed."""
-    client = _client()
-    model = _model()
-    try:
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort},
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        ) as stream:
-            msg = stream.get_final_message()
-    except Exception as e:  # noqa: BLE001 — surface a readable error to the UI
-        raise _llm_error(model, e) from e
-    return "".join(b.text for b in msg.content if b.type == "text").strip()
+def complete(system: str, user: str, *, effort: str = "high", max_tokens: int = 32000,
+             purpose: str = "unspecified", session: str | None = None, doc: str | None = None) -> str:
+    return _run("complete", system, {"prompt": user}, effort, max_tokens, purpose, session, doc)
 
 
-def complete_blocks(system: str, content: list, *, effort: str = "high", max_tokens: int = 32000) -> str:
-    """多模态 complete:content 是内容块列表(text / image 块),给"带图片的原始依据提取"用。
-    Claude 原生支持图片输入;image 块格式见 Anthropic messages API。"""
-    client = _client()
-    model = _model()
-    try:
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort},
-            system=system,
-            messages=[{"role": "user", "content": content}],
-        ) as stream:
-            msg = stream.get_final_message()
-    except Exception as e:  # noqa: BLE001
-        raise _llm_error(model, e) from e
-    return "".join(b.text for b in msg.content if b.type == "text").strip()
+def complete_blocks(system: str, content: list, *, effort: str = "high", max_tokens: int = 32000,
+                    purpose: str = "unspecified", session: str | None = None, doc: str | None = None) -> str:
+    return _run("complete_blocks", system, {"content": content}, effort, max_tokens, purpose, session, doc)
 
 
-def _web_sources(msg) -> list[dict]:
-    """从带 web_search 的回复里抽出联网来源(去重):web_search_tool_result 的结果 + text 块 citations。"""
-    seen: set = set()
-    out: list[dict] = []
-    for b in msg.content:
-        t = getattr(b, "type", None)
-        if t == "web_search_tool_result":
-            for r in (getattr(b, "content", None) or []):
-                u = getattr(r, "url", None)
-                if u and u not in seen:
-                    seen.add(u); out.append({"url": u, "title": getattr(r, "title", None) or u})
-        elif t == "text":
-            for c in (getattr(b, "citations", None) or []):
-                u = getattr(c, "url", None)
-                if u and u not in seen:
-                    seen.add(u); out.append({"url": u, "title": getattr(c, "title", None) or u})
-    return out[:8]
+def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000, web: bool = False,
+         purpose: str = "doc_chat", session: str | None = None, doc: str | None = None) -> dict:
+    return _run("chat", system, {"messages": messages, "web": web}, effort, max_tokens, purpose, session, doc)
 
 
-def chat(system: str, messages: list[dict], *, effort: str = "medium", max_tokens: int = 8000, web: bool = False) -> dict:
-    """多轮对话:messages 是 [{role,content}] 列表。web=True 时开启 Claude 联网搜索(模型自行决定是否搜)。
-    返回 {text, web_sources}(web_sources 为本轮引用到的联网来源,无则空)。"""
-    client = _client()
-    model = _model()
-    kwargs = dict(
-        model=model, max_tokens=max_tokens, thinking={"type": "adaptive"},
-        output_config={"effort": effort},
-        # 文档上下文放进可缓存的 system 块:多轮对话里前缀命中缓存(~0.1x),省 token。
-        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        messages=messages,
-    )
-    if web:
-        kwargs["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}]
-    try:
-        with client.messages.stream(**kwargs) as stream:
-            msg = stream.get_final_message()
-    except Exception as e:  # noqa: BLE001
-        raise _llm_error(model, e) from e
-    text = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text").strip()
-    return {"text": text, "web_sources": _web_sources(msg) if web else []}
-
-
-def complete_json(
-    system: str,
-    user: str,
-    schema: dict[str, Any],
-    *,
-    effort: str = "high",
-    max_tokens: int = 32000,
-) -> Any:
-    """Return structured JSON validated against `schema` (output_config.format)."""
-    client = _client()
-    model = _model()
-    try:
-        with client.messages.stream(
-            model=model,
-            max_tokens=max_tokens,
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        ) as stream:
-            msg = stream.get_final_message()
-    except Exception as e:  # noqa: BLE001
-        raise _llm_error(model, e) from e
-    text = next((b.text for b in msg.content if b.type == "text"), "")
-    return json.loads(text)
+def complete_json(system: str, user: str, schema: dict[str, Any], *, effort: str = "high", max_tokens: int = 32000,
+                  purpose: str = "unspecified", session: str | None = None, doc: str | None = None) -> Any:
+    return _run("complete_json", system, {"prompt": user, "schema": schema}, effort, max_tokens, purpose, session, doc)

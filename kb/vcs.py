@@ -85,8 +85,27 @@ def _ident(author: str) -> list[str]:
     return ["-c", f"user.name={name}", "-c", f"user.email={name}@kb.local"]
 
 
+_EXCLUDED: set[str] = set()
+
+
+def _exclude_operational(root: Path) -> None:
+    """.kb/(账号密码哈希、签名密钥、会话日志、配置里的 API key)绝不进 git —— git 按设计不物删,误提交=永久入库。
+    写进 .git/info/exclude(不依赖工作区有没有 .gitignore),每个仓库每进程只检查一次。"""
+    key = str(root)
+    if key in _EXCLUDED:
+        return
+    f = root / ".git" / "info" / "exclude"
+    if (root / ".git").is_dir():
+        cur = f.read_text(encoding="utf-8") if f.exists() else ""
+        if ".kb/" not in cur.split():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(cur.rstrip("\n") + "\n.kb/\n", encoding="utf-8")
+    _EXCLUDED.add(key)
+
+
 def snapshot(root: Path, paths: list[str], message: str, author: str = "kb") -> str:
     """Stage `paths` and commit. Returns the new commit sha (or '' if nothing to commit)."""
+    _exclude_operational(root)
     if paths:
         _git(root, "add", "--", *paths)
     else:
@@ -224,55 +243,3 @@ def restore_to(root: Path, path: str, rev: str, author: str = "kb") -> str:
     short = _git(root, "rev-parse", "--short", rev, check=False).strip() or rev[:7]
     _git(root, "checkout", rev, "--", path)  # 取该版本的文件内容到工作区
     return snapshot(root, [path], f"restore {path} to {short} (by {author})", author=author)
-
-
-def freeze_tag_name(slug: str, version) -> str:
-    # 版本号是字符串:主版本 "4" 或分支小版本 "4.1"。slashes 是合法 ref 层级;避开 '@'。
-    return f"kb-freeze/{safe_slug(slug)}/v{version}"
-
-
-def _ver_tuple(v: str) -> tuple:
-    try:
-        return tuple(int(x) for x in v.split("."))
-    except ValueError:
-        return (0,)
-
-
-def freeze_versions(root: Path, slug: str) -> list[str]:
-    """该 slug 所有冻结版本号(按版本序升序),如 ["1","2","4","4.1","4.2","5"]。"""
-    prefix = freeze_tag_name(slug, "")   # kb-freeze/<slug>/v
-    out = [t[len(prefix):] for t in tags_with_prefix(root, prefix) if t.startswith(prefix) and t[len(prefix):]]
-    return sorted(out, key=_ver_tuple)
-
-
-def latest_freeze(root: Path, slug: str) -> str | None:
-    vs = freeze_versions(root, slug)
-    return freeze_tag_name(slug, vs[-1]) if vs else None
-
-
-def next_freeze_version(root: Path, slug: str, fork_base: str | None = None) -> str:
-    """下一个冻结版本号。主线(fork_base 空)→ 下一个主版本;分支(fork_base=如 '4')→ 该主版本下的下一个小版本 '4.x'。"""
-    vs = freeze_versions(root, slug)
-    if not fork_base:
-        majors = [_ver_tuple(v)[0] for v in vs if "." not in v]
-        return str(max(majors, default=0) + 1)
-    major = _ver_tuple(str(fork_base))[0]
-    minors = [_ver_tuple(v)[1] for v in vs if "." in v and _ver_tuple(v)[0] == major]
-    return f"{major}.{max(minors, default=0) + 1}"
-
-
-# --- merge baseline (轻量"已并入正文"水位线,独立于冻结) -----------------------
-# 一篇文档的改动 commit 后仍算"待评审",owner 批准合并才把基线推进到当前 = 并入正文。
-# 用一个会移动的 tag kb-merged/<slug> 记录基线(在 git 仓库里,全员共享)。
-
-def merged_baseline(root: Path, slug: str) -> str | None:
-    """该文档上次被批准合并到的提交(kb-merged/<slug>);从未合并过返回 None。"""
-    out = _git(root, "rev-parse", "--verify", "-q", f"refs/tags/kb-merged/{safe_slug(slug)}", check=False).strip()
-    return out or None
-
-
-def set_merged(root: Path, slug: str, rev: str = "HEAD") -> str:
-    """把合并基线推进到 rev(默认 HEAD)= 把当前改动并入正文。返回基线指向的 sha。"""
-    target = _git(root, "rev-parse", rev).strip()
-    _git(root, "tag", "-f", f"kb-merged/{safe_slug(slug)}", target)
-    return target

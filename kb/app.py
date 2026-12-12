@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 import re
 import shutil
 import threading
@@ -24,8 +23,10 @@ from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.routing import APIRoute
 
-from . import auth, commands, export, extract, graph, lint, llm, memory, oq, review, vcs
+from . import auth, commands, config, export, extract, graph, lint, llm, memory, oq, permissions, vcs
+from . import kernel as K
 from . import workspace as ws
 from .frontmatter import load, parse
 
@@ -148,24 +149,30 @@ def _node_hover(workspace: ws.Workspace, nid: str, kind: str) -> dict:
 
 
 def create_app(workspace: ws.Workspace) -> FastAPI:
-    app = FastAPI(title="企业知识库平台")
+    app = FastAPI(title="企业知识库平台", docs_url=None, redoc_url=None, openapi_url=None)
     root = workspace.root
+    cfg = config.load("web", root)
+    kernel = K.boot(cfg)                         # 装配插件:模型适配器 / 会话日志 / 权限 / LLM 管线
     # 默认配置:种入管理员账号(默认 admin/0086,可用 KB_ADMIN_PASSWORD 覆盖)。免"首次登录建管理员"。
-    auth.ensure_default_admin(root, password=os.environ.get("KB_ADMIN_PASSWORD", "0086"))
+    auth.ensure_default_admin(root, password=cfg.admin_password)
     commands.migrate_flat_questions(workspace)   # 旧扁平问题集 → 各文档独立问题集(幂等)
-    INVITE_CODE = os.environ.get("KB_INVITE_CODE", "200032")  # 注册邀请码,默认 200032
+    INVITE_CODE = cfg.invite_code                # 注册邀请码
 
     # --- auth plumbing ---
-    def current_user(request: Request) -> str:
+    async def current_user(request: Request) -> str:
+        """全站唯一的鉴权收口:验身份 → 按路由查权限表 → 设置调用上下文(LLM 管线据此记日志/判权限)。
+        必须是 async:这样 contextvar 设在请求任务里,之后在线程池跑的同步端点才看得到。
+        业务 handler 里不再写角色判断(owner 细则除外)。"""
         token = request.cookies.get(COOKIE)
         user = auth.verify_token(root, token) if token else None
-        if not user:
+        if not user or not auth.user_exists(root, user):
             raise HTTPException(status_code=401, detail="未登录")
-        return user
-
-    def require_admin(user: str = Depends(current_user)) -> str:
-        if auth.get_role(root, user) != "admin":
-            raise HTTPException(status_code=403, detail="需要管理员权限")
+        role = auth.get_role(root, user)
+        route = request.scope.get("route")
+        d = permissions.check_route(role, request.method, getattr(route, "path", request.url.path))
+        if not d.allow:
+            raise HTTPException(status_code=403, detail=d.reason)
+        K.CALL_CTX.set(K.CallCtx(user=user, role=role, origin="web"))
         return user
 
     def abspath(rel: str) -> Path:
@@ -205,6 +212,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             "authenticated": bool(user),
             "user": user,
             "role": auth.get_role(root, user) if user else None,
+            "caps": permissions.caps(auth.get_role(root, user)) if user else [],
             "workspace": str(root),
             "llm_available": llm.available(),
             "git": vcs.is_repo(root),
@@ -212,7 +220,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.post("/api/register")
     def register(response: Response, body: dict = Body(...)):
-        """凭邀请码自助注册(普通成员),注册成功即登录。管理员账号由默认配置提供,不在此创建。"""
+        """凭邀请码自助注册,默认是使用者(viewer,只读+问答);要改知识需管理员升为训练者。注册成功即登录。"""
         if (body.get("invite_code") or "").strip() != INVITE_CODE:
             raise HTTPException(403, "邀请码不正确")
         username, pw = (body.get("username") or "").strip(), body.get("password") or ""
@@ -220,10 +228,10 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             raise HTTPException(400, "用户名必填,密码至少 4 位")
         if auth.user_exists(root, username):
             raise HTTPException(409, f"用户名『{username}』已存在,请直接登录或换一个")
-        auth.add_user(root, username, pw, role="member")
+        auth.add_user(root, username, pw, role="viewer")
         token = auth.make_token(root, username)
         response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=auth.SESSION_TTL)
-        return {"ok": True, "user": username, "role": "member"}
+        return {"ok": True, "user": username, "role": "viewer"}
 
     @app.post("/api/login")
     def login(response: Response, body: dict = Body(...)):
@@ -241,13 +249,13 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/me")
     def me(user: str = Depends(current_user)):
-        return {"user": user, "role": auth.get_role(root, user), "llm_available": llm.available()}
+        role = auth.get_role(root, user)
+        return {"user": user, "role": role, "caps": permissions.caps(role), "llm_available": llm.available()}
 
     # --- docs (read) ---
     @app.get("/api/docs")
     def docs(user: str = Depends(current_user)):
         out = []
-        review_paths = {p.path for p in review.list_proposals(workspace) if p.status == "pending"}
         canon = sorted((root / "canonical").glob("*.md")) if (root / "canonical").exists() else []
         for path in (workspace.experience_docs() + workspace.engineering_docs()
                      + workspace.research_docs() + workspace.contract_files() + canon):
@@ -261,58 +269,14 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 "status": status, "owner": doc.get("owner", ""), "badge": _badge(status),
                 "folder": str(doc.get("folder", "") or ""),   # 归档文件夹(类型下分组)
                 "updated": path.stat().st_mtime,              # 侧栏显示「owner · 更新时间」
-                "pending_review": workspace.rel(path) in review_paths,  # 有待评审提案 → 侧栏标记
             })
         return {"docs": out, "folders": workspace.load_folders()}
 
     @app.get("/api/doc")
-    def doc(path: str, version: str = "current", user: str = Depends(current_user)):
+    def doc(path: str, user: str = Depends(current_user)):
         p = abspath(path)
         is_dir = ws.is_unit_doc(p)
         slug = p.parent.name if is_dir else p.stem
-        # 版本列表:当前 + 各冻结版(新→旧)
-        fvs = vcs.freeze_versions(root, p.parent.name) if vcs.is_repo(root) else []
-        versions = ["current"] + [f"v{n}" for n in sorted(fvs, reverse=True)]
-        _fm = load(p).frontmatter if p.exists() else {}
-        common = {
-            "path": path, "type": _doc_type(p), "slug": slug,
-            "title": str(_fm.get("title") or "").strip() or slug,   # 显示标题(可 owner 重命名);slug 仍是稳定 id
-            "owner": str(_fm.get("owner", "")),
-            "is_admin": auth.get_role(root, user) == "admin",
-            "versions": versions, "version": version,
-            "chat_history": commands.load_chat(workspace, user, path),  # 对话不分版本
-            "sources": commands.load_sources(workspace, p),   # 原始依据(raw)清单 —— 溯源底账
-            "note": commands.get_note(workspace, p),          # 说明.md(人填的 raw 上下文)
-        }
-        # —— 历史冻结版:只读快照(正文/提问/diff 来自 git 冻结标签)——
-        if version != "current" and version in versions:
-            tag = vcs.freeze_tag_name(p.parent.name, int(version[1:]))
-            snap = parse(vcs.show(root, tag, path))
-            qdir = workspace.rel(workspace.questions_dir_for(p))
-            qs = []
-            for qf_rel in vcs.ls_tree(root, tag, qdir):
-                try:
-                    qd = parse(vcs.show(root, tag, qf_rel))
-                except Exception:
-                    continue
-                qid = Path(qf_rel).stem
-                st = str(qd.get("status", "open"))
-                qs.append({"id": qid, "question": _title(qd.body, qid),
-                           "status": st, "source_person": qd.get("source_person", ""),
-                           "blocks_freeze": bool(qd.get("blocks_freeze", True)),
-                           "raised_by_user": str(qd.get("raised_by_user", "") or ""),
-                           "answer": _answer_text(qd.body) if st in ("answered", "resolved") else "",
-                           "answered_by": qd.get("assignee", "") or ""})
-            vt = vcs._ver_tuple(version[1:])
-            prev = [v for v in fvs if vcs._ver_tuple(v) < vt]
-            base = vcs.freeze_tag_name(p.parent.name, max(prev, key=vcs._ver_tuple)) if prev else vcs.EMPTY_TREE
-            return {**common, "frontmatter": snap.frontmatter, "body": snap.body, "raw": snap.render(),
-                    "content_hash": _hash(snap.render()), "status": "Frozen", "badge": "🟢", "read_only": True,
-                    "lint": [], "questions": qs, "history": [], "frozen_tag": tag,
-                    "pending": {"raw": "", "since": None, "mine": False}, "proposals": [],
-                    "related": memory.related_anchors(workspace, snap),
-                    "version_diff": vcs.diff(root, path, base, tag), "gate": None}
-        # —— 当前(工作中):可编辑 ——
         d = load(p)
         status = _effective_status(workspace, p, d)
         qs = []
@@ -326,22 +290,18 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                        "answer": _answer_text(qd.body) if st in ("answered", "resolved") else "",
                        "answered_by": qd.get("assignee", "") or ""})
         hist = [vars(c) for c in vcs.history(root, path)] if vcs.is_repo(root) else []
-        frozen = vcs.latest_freeze(root, p.parent.name) if vcs.is_repo(root) else None
-        pending = {"raw": "", "since": None, "mine": False}
-        if vcs.is_repo(root):
-            base = vcs.merged_baseline(root, p.parent.name)
-            pending = {"raw": vcs.diff(root, path, base or vcs.EMPTY_TREE),
-                       "since": (base[:8] if base else None),
-                       "mine": user in vcs.authors_since(root, path, base)}
-        props = [{**vars(pr), "lazy_eligible": review.lazy_eligible(pr)}
-                 for pr in review.list_proposals(workspace) if pr.path == path and pr.status == "pending"]
-        fb = commands.get_fork_base(workspace, path) if vcs.is_repo(root) else None
-        next_v = vcs.next_freeze_version(root, p.parent.name, fb) if vcs.is_repo(root) else ""
-        return {**common, "frontmatter": d.frontmatter, "body": d.body,
+        return {"path": path, "type": _doc_type(p), "slug": slug,
+                "title": str(d.frontmatter.get("title") or "").strip() or slug,   # 显示标题(可 owner 重命名);slug 仍是稳定 id
+                "owner": str(d.frontmatter.get("owner", "")),
+                "is_admin": auth.get_role(root, user) == "admin",
+                "chat_history": commands.load_chat(workspace, user, path),
+                "sources": commands.load_sources(workspace, p),   # 原始依据(raw)清单 —— 溯源底账
+                "note": commands.get_note(workspace, p),          # 说明.md(人填的 raw 上下文)
+                "frontmatter": d.frontmatter, "body": d.body,
                 "raw": d.render(), "content_hash": _hash(d.render()), "status": status, "badge": _badge(status),
-                "read_only": False, "fork_base": fb, "next_version": next_v,
+                "read_only": False,
                 "lint": [{"level": f.level, "message": f.message} for f in lint.lint_path(p, workspace)],
-                "questions": qs, "history": hist, "frozen_tag": frozen, "pending": pending, "proposals": props,
+                "questions": qs, "history": hist,
                 "related": memory.related_anchors(workspace, d),
                 "gate": vars(oq.gate(workspace, p)) if _doc_type(p) in ("经验", "工程转化") else None}
 
@@ -411,39 +371,6 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             new_rev = vcs.restore_to(root, workspace.rel(p), body["rev"], author=user)
         return {"ok": True, "rev": new_rev[:8], "changed": bool(new_rev)}
 
-    @app.post("/api/merge")
-    def merge(body: dict = Body(...), user: str = Depends(current_user)):
-        """批准合并:把当前待评审改动并入正文(推进合并基线)。owner/管理员可操作。"""
-        with GIT_LOCK:
-            p = abspath(body["path"])
-            if not p.exists():
-                raise HTTPException(404, "文档不存在")
-            owner = str(load(p).frontmatter.get("owner", "")) if p.suffix == ".md" else ""
-            if not (auth.get_role(root, user) == "admin" or (owner and owner == user)):
-                raise HTTPException(403, f"只有 owner『{owner or '?'}』或管理员能批准合并")
-            rev = vcs.set_merged(root, p.parent.name, "HEAD") if vcs.is_repo(root) else ""
-            review.resolve_pending(workspace, workspace.rel(p), user)  # 直接合并 → 解决该文档待评审请求
-        return {"ok": True, "merged_at": rev[:8]}
-
-    @app.post("/api/fork")
-    def fork(body: dict = Body(...), user: str = Depends(current_user)):
-        """从历史冻结版继续编辑(单工作区切换)。owner/管理员可操作。"""
-        with GIT_LOCK:
-            p = abspath(body["path"])
-            owner = str(load(p).frontmatter.get("owner", "")) if p.exists() else ""
-            if not (auth.get_role(root, user) == "admin" or (owner and owner == user)):
-                raise HTTPException(403, f"只有 owner『{owner or '?'}』或管理员能切换/分支版本")
-            return commands.fork_to(workspace, p, str(body["version"]), user)
-
-    @app.get("/api/proposals")
-    def proposals(user: str = Depends(current_user)):
-        out = []
-        for p in review.list_proposals(workspace):
-            d = vars(p).copy()
-            d["lazy_eligible"] = review.lazy_eligible(p)
-            out.append(d)
-        return {"proposals": out}
-
     # --- writes (locked; identity from session, not client) ---
     @app.post("/api/save")
     def save(body: dict = Body(...), user: str = Depends(current_user)):
@@ -453,7 +380,14 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             base = body.get("base_hash")
             if base and current and base != current:
                 raise HTTPException(409, "别人已经改过这篇了,请刷新后重新编辑(避免覆盖)")
-            p.write_text(body["raw"], encoding="utf-8")
+            raw = body["raw"]
+            if p.exists() and p.suffix == ".md":   # 定稿后的文档被改了 → 状态回到 Draft
+                old, new = load(p), parse(raw)
+                if str(old.get("status", "")).lower() == "frozen" and new.body != old.body:
+                    commands.unfreeze_on_edit(new.frontmatter)
+                    raw = new.render()
+            body = {**body, "raw": raw}
+            p.write_text(raw, encoding="utf-8")
             if vcs.is_repo(root):
                 vcs.snapshot(root, [body["path"]], f"edit {body['path']} (by {user})", author=user)
             return {"ok": True, "content_hash": _hash(body["raw"])}
@@ -462,7 +396,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def compile_(body: dict = Body(...), user: str = Depends(current_user)):
         # 不在此持锁:compile_spec 内部只锁"写盘+提交",LLM 在锁外跑(不阻塞别人保存)
         out = commands.compile_spec(workspace, body["slug"], body.get("out_slug"),
-                                    allow_draft=bool(body.get("allow_draft")), src_type=body.get("src_type", "经验"))
+                                    src_type=body.get("src_type", "经验"))
         return {"ok": True, "path": workspace.rel(out), "llm": llm.available()}
 
     @app.post("/api/critic")
@@ -472,6 +406,11 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.post("/api/chat")
     def chat(body: dict = Body(...), user: str = Depends(current_user)):
         return commands.chat(workspace, body["path"], body.get("messages", []), user=user, web=bool(body.get("web")))
+
+    @app.post("/api/chat/edit")
+    def chat_edit(body: dict = Body(...), user: str = Depends(current_user)):
+        """训练者通过对话修改知识:AI 给出精确替换 → 直接写入并提交(署名=当前用户)。权限表限 trainer 以上。"""
+        return commands.chat_edit(workspace, body["path"], body.get("text", ""), user)
 
     @app.post("/api/chat/clear")
     def chat_clear(body: dict = Body(...), user: str = Depends(current_user)):
@@ -682,11 +621,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/version")
     def version(user: str = Depends(current_user)):
-        """新鲜度令牌:git HEAD + 待评审提案目录 mtime。变了 = 库里有别人的改动,前端据此刷新。极轻。"""
-        head = vcs.current_rev(root) if (vcs.is_repo(root) and vcs.has_commits(root)) else ""
-        pdir = root / ".kb" / "proposals"
-        pmt = max((f.stat().st_mtime for f in pdir.glob("*.json")), default=0.0) if pdir.exists() else 0.0
-        return {"v": f"{head}:{pmt:.0f}"}
+        """新鲜度令牌 = git HEAD。变了 = 库里有别人的改动,前端据此刷新。极轻。"""
+        return {"v": vcs.current_rev(root) if (vcs.is_repo(root) and vcs.has_commits(root)) else ""}
 
     @app.get("/api/search")
     def search(q: str = "", user: str = Depends(current_user)):
@@ -738,10 +674,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 raise HTTPException(404, "文档不存在")
             owner = str(load(p).frontmatter.get("owner", "")) if p.suffix == ".md" else ""
             if not (auth.get_role(root, user) == "admin" or (owner and owner == user)):
-                raise HTTPException(403, f"只有 owner『{owner or '?'}』或管理员能冻结(🟢 = owner 具名担保)")
-            res = commands.freeze(workspace, p, user)
-            review.resolve_pending(workspace, workspace.rel(p), user)  # 冻结即合并 → 解决待评审请求
-            return res
+                raise HTTPException(403, f"只有 owner『{owner or '?'}』或管理员能定稿(🟢 = owner 具名担保)")
+            return commands.freeze(workspace, p, user)
 
     @app.post("/api/oq/new")
     def oq_new(body: dict = Body(...), user: str = Depends(current_user)):
@@ -794,37 +728,6 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             qd.save()
         return {"ok": True}
 
-    @app.post("/api/propose")
-    def propose(body: dict = Body(...), user: str = Depends(current_user)):
-        p = abspath(body["path"])
-        rel = workspace.rel(p)
-        with GIT_LOCK:
-            # 先把"当前提交评审的状态"落进 git(若已提交则空操作),保证 what-you-see=what-you-propose
-            if vcs.is_repo(root):
-                vcs.snapshot(root, [rel], f"submit {rel} for review (by {user})", author=user)
-            # 评审 diff = 自上次冻结基线以来的变化;从未冻结过则跟空树比(=全文待首次评审)
-            base = (vcs.merged_baseline(root, p.parent.name) or vcs.EMPTY_TREE) if vcs.is_repo(root) else None
-        d = commands.semantic_diff(workspace, p, base, "HEAD")   # 生成语义 diff 的 LLM 放锁外,不阻塞别人
-        sem = d["raw"] if (not d.get("available") and d.get("raw")) else d["semantic"]  # 没 LLM 时退回文本 diff
-        with GIT_LOCK:
-            pr = review.propose(workspace, p, user, semantic_diff=sem, note=body.get("note", ""))
-        return {"ok": True, "id": pr.id, "semantic_diff": sem}
-
-    @app.post("/api/approve")
-    def approve(body: dict = Body(...), user: str = Depends(current_user)):
-        with GIT_LOCK:
-            p = review.get(workspace, body["pid"])
-            lazy = review.lazy_eligible(p) and bool(body.get("lazy"))
-            is_admin = auth.get_role(root, user) == "admin"
-            rev = review.approve(workspace, body["pid"], user, lazy=lazy, is_admin=is_admin)
-        return {"ok": True, "rev": rev}
-
-    @app.post("/api/reject")
-    def reject(body: dict = Body(...), user: str = Depends(current_user)):
-        with GIT_LOCK:   # 与 approve/propose 并发时,对同一 P*.json 的读-改-写不能交错
-            review.reject(workspace, body["pid"], user, body.get("reason", ""))
-        return {"ok": True}
-
     @app.post("/api/delete")
     def delete_doc(body: dict = Body(...), user: str = Depends(current_user)):
         with GIT_LOCK:
@@ -845,19 +748,53 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 vcs.snapshot(root, [rel], f"delete {rel} (by {user})", author=user)
             return {"ok": True, "deleted": rel}
 
-    # admin-only: set the server-wide API key (prefer the ANTHROPIC_API_KEY env var in prod)
+    # --- 管理(权限表限 admin)---
     @app.post("/api/apikey")
-    def apikey(body: dict = Body(...), admin: str = Depends(require_admin)):
-        import os
+    def apikey(body: dict = Body(...), user: str = Depends(current_user)):
+        """接入/更换 API key:写配置 patch 层(.kb/config.yaml,0600)并热重建模型适配器。不再写 os.environ。"""
         key = (body.get("key") or "").strip()
         if key:
-            os.environ["ANTHROPIC_API_KEY"] = key
+            from .providers.model_anthropic import AnthropicAdapter
+            config.write_patch(root, api_key=key)
+            kernel.provide("model", AnthropicAdapter(key, cfg.model), replace=True)
         return {"llm_available": llm.available()}
 
-    # admin-only: self-check which key the server actually uses + whether it's valid + available models
     @app.get("/api/llm/check")
-    def llm_check(admin: str = Depends(require_admin)):
+    def llm_check(user: str = Depends(current_user)):
         return llm.check()
+
+    @app.get("/api/config")
+    def config_dump(user: str = Depends(current_user)):
+        """生效配置及每个键来自哪一层(密钥打码)。"""
+        return {"config": config.load("web", root).dump(), "plugins": kernel.plugins}
+
+    @app.get("/api/users")
+    def users_list(user: str = Depends(current_user)):
+        return {"users": [{"username": n, "role": auth.norm_role(i.get("role"))}
+                          for n, i in sorted(auth.load_users(root).items())]}
+
+    @app.post("/api/users")
+    def users_upsert(body: dict = Body(...), user: str = Depends(current_user)):
+        """建账号(给 password)或改角色(只给 role)。"""
+        name, role, pw = (body.get("username") or "").strip(), body.get("role") or "viewer", body.get("password") or ""
+        if not name:
+            raise HTTPException(400, "用户名必填")
+        if role not in permissions.ROLES:
+            raise HTTPException(400, f"未知角色: {role}")
+        if auth.user_exists(root, name) and not pw:
+            auth.set_role(root, name, role)
+        else:
+            if len(pw) < 4:
+                raise HTTPException(400, "新建账号需给密码(至少 4 位)")
+            auth.add_user(root, name, pw, role=role)
+        return {"ok": True, "username": name, "role": role}
+
+    @app.post("/api/users/delete")
+    def users_delete(body: dict = Body(...), user: str = Depends(current_user)):
+        if body.get("username") == user:
+            raise HTTPException(400, "不能删除自己")
+        auth.delete_user(root, body.get("username", ""))
+        return {"ok": True}
 
     # turn our domain errors into clean 4xx JSON instead of 500s
     @app.exception_handler(ValueError)
@@ -872,12 +809,30 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def _perm_err(request: Request, exc: PermissionError):
         return JSONResponse({"detail": str(exc)}, status_code=403)
 
+    @app.exception_handler(K.Denied)
+    def _denied(request: Request, exc: K.Denied):
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+
     @app.exception_handler(Exception)
     def _any_err(request: Request, exc: Exception):
         # 把真实错误暴露给前端(否则只是空白的 HTTP 500),同时打到服务端日志
         import traceback
         traceback.print_exc()
         return JSONResponse({"detail": f"{type(exc).__name__}: {exc}"}, status_code=500)
+
+    # 默认拒:每条路由必须在权限表里定级(或显式列为公开),且受保护路由必须挂了 current_user。漏一条 → 起不来。
+    for r in app.routes:
+        if not isinstance(r, APIRoute):
+            continue
+        guarded = any(d.call is current_user for d in r.dependant.dependencies)
+        for m in r.methods - {"HEAD", "OPTIONS"}:
+            key = (m, r.path)
+            if key in permissions.PUBLIC:
+                continue
+            if key not in permissions.ROUTE_MIN_ROLE:
+                raise RuntimeError(f"路由未定级,拒绝启动: {m} {r.path}(在 kb/permissions.py 的权限表里给它一个最低角色)")
+            if not guarded:
+                raise RuntimeError(f"路由未挂鉴权依赖,拒绝启动: {m} {r.path}")
 
     return app
 

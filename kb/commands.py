@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import blobstore, lint, llm, memory, oq, prompts, templates, vcs
+from . import blobstore, lint, llm, memory, oq, prompts, sessionlog, templates, vcs
 from . import workspace as ws
 from .frontmatter import Document, load, parse
 
@@ -131,55 +131,32 @@ def _write_doc(path: Path, frontmatter: dict, body: str) -> None:
     Document(path=path, frontmatter=frontmatter, body=body).save()
 
 
-def _read_frozen_experience(workspace, exp_slug, exp_path, allow_draft, label="经验"):
-    root = workspace.root
-    rel = workspace.rel(exp_path)
-    if vcs.is_repo(root):
-        tag = vcs.latest_freeze(root, exp_slug)
-        if tag:
-            return parse(vcs.show(root, tag, rel), path=exp_path)
-    if allow_draft or str(load(exp_path).get("status")) == "Frozen":
-        # allow_draft, or seed data marked Frozen but not yet tagged
-        return load(exp_path)
-    raise ValueError(
-        f"{label}『{exp_slug}』尚未冻结,无法编译(设计:只有冻结版能作为编译输入)。"
-        f"先冻结它,或用 --allow-draft 强制编译草稿(不推荐)。"
-    )
-
-
 # --- freeze -----------------------------------------------------------------
 
 def freeze(workspace: ws.Workspace, doc_path: Path, author: str = "owner") -> dict:
-    """Run the gate + deterministic lint, then commit and tag (= freeze)."""
+    """定稿:过门禁(lint + 开放问题)→ 标记 status=Frozen 并提交。
+    只是一个信任标记,不再打版本标签/出版本号;之后再改,状态自动回到 Draft。回滚靠 git 历史。"""
     rel = workspace.rel(doc_path)
-    slug = doc_path.parent.name
-
     errors = [f for f in lint.lint_path(doc_path, workspace) if f.level == "error"]
     if errors:
-        raise ValueError("lint 未通过,无法冻结:\n" + "\n".join(str(e) for e in errors))
+        raise ValueError("lint 未通过,无法定稿:\n" + "\n".join(str(e) for e in errors))
     g = oq.gate(workspace, doc_path)
     if not g.passed:
-        raise ValueError("冻结门禁未通过:\n" + g.report())
-
-    # set status Frozen, commit, tag
+        raise ValueError("定稿门禁未通过:\n" + g.report())
     doc = load(doc_path)
     doc.frontmatter["status"] = "Frozen"
     doc.save()
-    tag_name = ""
     rev = ""
-    version = ""
     if vcs.is_repo(workspace.root):
-        # 提交整个文档目录(含 questions/)→ 冻结标签里能读到该版的正文 + 留言提问快照
-        vcs.snapshot(workspace.root, [workspace.rel(doc_path.parent)], f"freeze {rel}", author=author)
-        fb = get_fork_base(workspace, rel)                 # 在分支上?(如 "4" → 出 4.x)
-        version = vcs.next_freeze_version(workspace.root, slug, fb)
-        tag_name = vcs.freeze_tag_name(slug, version)
-        vcs.tag(workspace.root, tag_name, f"freeze {rel} v{version} by {author}", author=author)
+        vcs.snapshot(workspace.root, [workspace.rel(doc_path.parent)], f"freeze {rel} (by {author})", author=author)
         rev = vcs.current_rev(workspace.root)
-        vcs.set_merged(workspace.root, slug, "HEAD")  # 冻结是更强的认可,顺带把改动并入正文(推进合并基线)
-        if fb:
-            set_fork_base(workspace, rel, version)         # 分支上:基线推进到新小版本(继续出 4.2…)
-    return {"tag": tag_name, "rev": rev, "doc": rel, "version": version}
+    return {"rev": rev, "doc": rel}
+
+
+def unfreeze_on_edit(frontmatter: dict) -> None:
+    """定稿后的文档一旦再被修改,就不再是"定稿" → 状态回到 Draft(由门禁重新自动判定)。"""
+    if str(frontmatter.get("status", "")).lower() == "frozen":
+        frontmatter["status"] = "Draft"
 
 
 # --- chat about a document --------------------------------------------------
@@ -260,45 +237,6 @@ def _bm25_scores(sec_tokens: list[list[str]], q_tokens: list[str]) -> list[float
     return scores
 
 
-# --- fork base(单工作区分叉:工作副本基于哪个冻结版,决定下次冻结出主版本还是小版本)---
-
-def _forkbase_file(workspace: ws.Workspace, rel: str) -> Path:
-    h = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
-    d = workspace.root / ".kb" / "forkbase"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / f"{h}.txt"
-
-
-def get_fork_base(workspace: ws.Workspace, rel: str) -> str | None:
-    f = _forkbase_file(workspace, rel)
-    return (f.read_text(encoding="utf-8").strip() or None) if f.exists() else None
-
-
-def set_fork_base(workspace: ws.Workspace, rel: str, version: str | None) -> None:
-    f = _forkbase_file(workspace, rel)
-    if version:
-        f.write_text(str(version), encoding="utf-8")
-    elif f.exists():
-        f.unlink()
-
-
-def fork_to(workspace: ws.Workspace, doc_path: Path, version: str, author: str) -> dict:
-    """从历史冻结版 v{version} 继续编辑(单工作区):把工作副本切到该版正文 + 设置分支基线。
-    若该版是最新主版本 → 视为继续主线(不设分支,下次冻结出新主版本)。git 全留着,可切回。"""
-    slug = doc_path.parent.name
-    rel = workspace.rel(doc_path)
-    versions = vcs.freeze_versions(workspace.root, slug)
-    if version not in versions:
-        raise ValueError(f"版本不存在: v{version}")
-    vcs.restore_to(workspace.root, rel, vcs.freeze_tag_name(slug, version), author=author)  # 工作副本切到该版 + 提交
-    vcs.set_merged(workspace.root, slug, "HEAD")   # 分叉是干净起点,清空待评审
-    majors = [v for v in versions if "." not in v]
-    latest_major = max(majors, key=vcs._ver_tuple) if majors else None
-    base = None if version == latest_major else version   # 从最新主版本继续=接着主线;否则进分支
-    set_fork_base(workspace, rel, base)
-    return {"version": version, "fork_base": base}
-
-
 def _chat_context(body: str, query: str, budget: int = CHAT_CONTEXT_BUDGET) -> tuple[str, list[str]]:
     """返回 (要发给模型的上下文, 命中的段落标题列表)。
     文档短就整篇发;长了就用 BM25 给各段落打分,只发最相关的片段,省 token。
@@ -330,35 +268,72 @@ def _chat_context(body: str, query: str, budget: int = CHAT_CONTEXT_BUDGET) -> t
     return ctx, matched
 
 
-# --- chat history persistence (per user, per doc; operational state in .kb/) ---
+# --- chat history = 会话日志的投影(per user, per doc;append-only JSONL in .kb/sessions/) ---
 
-def _chat_file(workspace: ws.Workspace, user: str, path: str) -> Path:
-    safe_user = re.sub(r"[^\w.-]", "_", user or "local")
-    h = hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
-    d = workspace.root / ".kb" / "chats" / safe_user
-    d.mkdir(parents=True, exist_ok=True)
-    return d / f"{h}.json"
+CHAT_COMPACT_AT = 40        # 历史超过这么多条 → 把较早的压成一段摘要(压缩本身也是一行日志事件)
+
+COMPACT_SYSTEM = "你在为一段较长的『用户与知识库助手的对话』写记忆摘要。只保留:用户关心的问题、已得到的结论、" \
+                 "用户的偏好与未解决的事项。不超过 300 字,用条目。不要编造对话里没有的内容。"
+
+
+def _session_id(path: str) -> str:
+    return "doc-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
+
+
+def _slog(workspace: ws.Workspace) -> sessionlog.JsonlSessionLog:
+    return sessionlog.JsonlSessionLog(workspace.root)
+
+
+def _import_legacy_chat(workspace: ws.Workspace, user: str, path: str) -> None:
+    """旧 .kb/chats/<user>/<sha1>.json(40 条覆盖写)→ 首次读取时导入为一行 session.imported;旧文件原样留着。"""
+    log, sid = _slog(workspace), _session_id(path)
+    if log.exists(user, sid):
+        return
+    old = workspace.root / ".kb" / "chats" / sessionlog.safe_name(user) / (hashlib.sha1(path.encode("utf-8")).hexdigest()[:16] + ".json")
+    if old.exists():
+        try:
+            msgs = json.loads(old.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return
+        if msgs:
+            log.append(user, "session.imported", {"messages": msgs, "doc": path}, session=sid)
 
 
 def load_chat(workspace: ws.Workspace, user: str, path: str) -> list[dict]:
-    f = _chat_file(workspace, user, path)
-    if f.exists():
-        try:
-            return json.loads(f.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            return []
-    return []
+    _import_legacy_chat(workspace, user, path)
+    return _slog(workspace).messages(user, _session_id(path))
 
 
 def save_chat(workspace: ws.Workspace, user: str, path: str, messages: list[dict]) -> None:
-    f = _chat_file(workspace, user, path)
-    f.write_text(json.dumps(messages[-40:], ensure_ascii=False), encoding="utf-8")  # 留最近 40 条
+    """把一段现成的对话记入会话日志(导入/测试种子用)。"""
+    _slog(workspace).append(user, "session.imported", {"messages": messages, "doc": path}, session=_session_id(path))
 
 
 def clear_chat(workspace: ws.Workspace, user: str, path: str) -> None:
-    f = _chat_file(workspace, user, path)
-    if f.exists():
-        f.unlink()
+    log, sid = _slog(workspace), _session_id(path)
+    if log.exists(user, sid):
+        log.append(user, "session.cleared", {"doc": path}, session=sid)   # 清空也只追加,已写的行不动
+
+
+def _chat_history(workspace: ws.Workspace, user: str, path: str, text: str) -> tuple[list[dict], str]:
+    """把本轮用户输入记入日志,返回 (喂模型的历史, session id)。历史过长先压缩。"""
+    _import_legacy_chat(workspace, user, path)
+    log, sid = _slog(workspace), _session_id(path)
+    hist = log.derive_messages(user, sid)
+    if len(hist) >= CHAT_COMPACT_AT:
+        old = "\n".join(f"{m['role']}: {m['content']}" for m in hist[:-sessionlog.KEEP_TAIL])
+        summary = llm.complete(COMPACT_SYSTEM, old[-20000:], effort="low", max_tokens=800,
+                               purpose="compaction", session=sid, doc=path)
+        log.append(user, "session.compaction", {"summary": summary, "keep": sessionlog.KEEP_TAIL, "doc": path}, session=sid)
+        hist = log.derive_messages(user, sid)
+    log.append(user, "session.user_message", {"content": text, "doc": path}, session=sid)
+    return hist + [{"role": "user", "content": text}], sid
+
+
+def _user_memory(workspace: ws.Workspace, user: str) -> str:
+    """用户级记忆:该用户各会话压缩摘要的只读投影,拼进 system(同样经管线脱敏)。"""
+    ss = _slog(workspace).summaries(user)
+    return ("\n\n<该用户此前对话的记忆摘要(仅供参考,以文档内容为准)>\n" + "\n---\n".join(ss) + "\n</记忆摘要>") if ss else ""
 
 
 def chat(workspace: ws.Workspace, path: str, messages: list[dict], user: str = "local", web: bool = False) -> dict:
@@ -366,21 +341,78 @@ def chat(workspace: ws.Workspace, path: str, messages: list[dict], user: str = "
     if workspace.root not in p.parents or not p.exists():
         raise FileNotFoundError(f"文档不存在: {path}")
     doc = load(p)
-    # 给 LLM 的只保留干净的 role/content(matched/web 是 UI 用的,不喂模型)
-    clean = [{"role": m["role"], "content": m["content"]} for m in messages if m.get("content")]
-    last_user = next((m["content"] for m in reversed(clean) if m["role"] == "user"), "")
+    # 客户端只提供"本轮输入"(取最后一条 user);历史以服务端会话日志为准,不信任客户端回传的历史
+    last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user" and m.get("content")), "")
+    if not last_user:
+        raise ValueError("没有提问内容")
+    hist, sid = _chat_history(workspace, user, path, last_user)
     context, matched = _chat_context(doc.body, last_user)
-    sys = prompts.CHAT_SYSTEM.format(path=path, doc=context)
-    res = llm.chat(sys, clean[-CHAT_SEND_TURNS:], web=web)   # 只发最近若干轮;web=True 开联网
+    sys = prompts.CHAT_SYSTEM.format(path=path, doc=context) + _user_memory(workspace, user)
+    res = llm.chat(sys, hist[-CHAT_SEND_TURNS:], web=web, purpose="doc_chat", session=sid, doc=path)
     reply, web_sources = res["text"], res["web_sources"]
-    # 持久化时保留历史 assistant 的 matched(命中段落)/web(联网来源)→ 切文档/刷新后跳转入口不丢
-    to_save = [{"role": m["role"], "content": m["content"],
-                **({"matched": m["matched"]} if m.get("matched") else {}),
-                **({"web": m["web"]} if m.get("web") else {})}
-               for m in messages if m.get("content")]
-    to_save.append({"role": "assistant", "content": reply, "matched": matched, "web": web_sources})
-    save_chat(workspace, user, path, to_save)
+    _slog(workspace).append(user, "session.assistant_message",
+                            {"content": reply, "matched": matched, "web": web_sources, "doc": path}, session=sid)
     return {"reply": reply, "matched": matched, "web": web_sources}
+
+
+# --- 训练者通过对话修改知识(去人工审查:改了即生效,git 历史兜底回滚) ---
+
+CHAT_EDIT_SYSTEM = """\
+你是企业知识库的编辑助手。训练者会用自然语言让你修改下面这篇文档。
+- 只做用户要求的修改;不要顺手改写别处、不要编造文档里没有依据的事实(缺信息就在 reply 里问)。
+- 用 edits 给出精确替换:old 必须是文档正文里**原样存在且只出现一次**的一段文字(带足够上下文以保证唯一),new 是替换后的文字。
+  新增内容 = 选一段紧邻的原文作 old,new 里保留它并接上新增部分。删除 = new 为空串。
+- 用户只是提问、不需要改文档时,edits 给空数组,在 reply 里回答。
+- reply 用一两句话说明你改了什么(或为什么没改)。
+"""
+CHAT_EDIT_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["reply", "edits"],
+    "properties": {
+        "reply": {"type": "string"},
+        "edits": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["old", "new"],
+            "properties": {"old": {"type": "string"}, "new": {"type": "string"}}}},
+    },
+}
+
+
+def chat_edit(workspace: ws.Workspace, path: str, text: str, user: str) -> dict:
+    """对话式修改:LLM 给出精确替换 → 校验 → 写盘并提交(署名=当前用户)。LLM 在锁外,只锁写段。"""
+    p = (workspace.root / path).resolve()
+    if workspace.root not in p.parents or not p.exists():
+        raise FileNotFoundError(f"文档不存在: {path}")
+    if not (text or "").strip():
+        raise ValueError("没有修改指令")
+    doc = load(p)
+    before = doc.render()
+    hist, sid = _chat_history(workspace, user, path, text)
+    convo = "\n".join(f"{m['role']}: {m['content']}" for m in hist[-CHAT_SEND_TURNS:-1])
+    r = llm.complete_json(
+        CHAT_EDIT_SYSTEM,
+        f"<文档 path=\"{path}\">\n{doc.body}\n</文档>\n\n<此前对话>\n{convo or '(无)'}\n</此前对话>\n\n训练者的指令:{text}",
+        CHAT_EDIT_SCHEMA, effort="medium", max_tokens=16000, purpose="chat_edit", session=sid, doc=path)
+    body, applied, skipped = doc.body, 0, []
+    for e in r.get("edits") or []:
+        old, new = e.get("old", ""), e.get("new", "")
+        if old and body.count(old) == 1:
+            body = body.replace(old, new); applied += 1
+        else:
+            skipped.append(old[:40])
+    reply, rev = r.get("reply", ""), ""
+    if skipped:
+        reply += f"\n\n(有 {len(skipped)} 处修改没能定位到唯一原文,已跳过:" + ";".join(f"「{s}…」" for s in skipped) + ")"
+    if applied and body != doc.body:
+        with vcs.GIT_LOCK:
+            if load(p).render() != before:
+                raise ValueError("AI 思考期间这篇文档被别人改过了,本次修改未写入;请再说一遍。")
+            unfreeze_on_edit(doc.frontmatter)
+            Document(path=p, frontmatter=doc.frontmatter, body=body).save()
+            unit = workspace.rel(p.parent if ws.is_unit_doc(p) else p)
+            _commit(workspace, [unit, *memory.refresh(workspace)], f"chat-edit {path} (by {user})", user)
+            rev = vcs.current_rev(workspace.root)[:8] if vcs.is_repo(workspace.root) else ""
+    _slog(workspace).append(user, "session.assistant_message",
+                            {"content": reply, "edited": applied if rev or applied else 0, "rev": rev, "doc": path}, session=sid)
+    return {"reply": reply, "edited": applied, "skipped": len(skipped), "rev": rev}
 
 
 # --- semantic diff ----------------------------------------------------------
@@ -398,7 +430,7 @@ def semantic_diff(workspace: ws.Workspace, doc_path: Path, rev_a: str | None = N
         prompts.SEMANTIC_DIFF_SYSTEM,
         prompts.SEMANTIC_DIFF_USER.format(path=rel, diff=raw[:12000]),
         effort="medium",
-        max_tokens=2000,
+        max_tokens=2000, purpose="semantic_diff", doc=rel,
     )
     return {"raw": raw, "semantic": summary, "available": True}
 
@@ -430,7 +462,7 @@ def draft(workspace: ws.Workspace, source: Path, slug: str, author: str, folder:
         body = _stub("draft", sys, user)
     else:
         # 不自动造开放问题(缺口交给「全篇洞察」按需给);LLM 在锁外跑,不占写锁
-        body = "\n" + _strip_open_questions(llm.complete(sys, user)).strip() + "\n"
+        body = "\n" + _strip_open_questions(llm.complete(sys, user, purpose="draft")).strip() + "\n"
     with vcs.GIT_LOCK:   # 只锁"写盘 + 重建 index/entities + 提交"这几毫秒
         _write_doc(out, fm, body)
         _commit(workspace, [docdir, *memory.refresh(workspace)], f"draft {rel} (by {author})", author)
@@ -453,7 +485,7 @@ def draft_research(workspace: ws.Workspace, source: Path, slug: str, author: str
     if not llm.available():
         body = _stub("research", sys, user)
     else:
-        body = "\n" + _strip_open_questions(llm.complete(sys, user)).strip() + "\n"   # LLM 锁外
+        body = "\n" + _strip_open_questions(llm.complete(sys, user, purpose="draft")).strip() + "\n"   # LLM 锁外
     with vcs.GIT_LOCK:
         _write_doc(out, fm, body)
         _commit(workspace, [docdir, *memory.refresh(workspace)], f"draft {rel} (by {author})", author)
@@ -838,11 +870,11 @@ def extract_from_raw(workspace: ws.Workspace, doc_path: Path, author: str) -> di
                 content.append({"type": "text", "text": f"[{c['id']}] 下面这张图片:"})
                 content.append({"type": "image", "source": {"type": "base64",
                                 "media_type": c["media_type"], "data": base64.b64encode(c["data"]).decode("ascii")}})
-        body = llm.complete_blocks(prompts.EXTRACT_SYSTEM, content)
+        body = llm.complete_blocks(prompts.EXTRACT_SYSTEM, content, purpose="extract")
     else:                                            # 纯文本 → 普通 complete
         corpus = "\n\n".join(f"[{c['id']}]\n{c['text']}" for c in chunks)
         body = llm.complete(prompts.EXTRACT_SYSTEM,
-                            prompts.EXTRACT_USER.format(note=note, chunks=corpus, skeleton=skeleton))
+                            prompts.EXTRACT_USER.format(note=note, chunks=corpus, skeleton=skeleton), purpose="extract")
     body, dropped = _validate_anchors(_strip_open_questions(body), {c["id"] for c in chunks})
     rel = workspace.rel(doc_path)
     with vcs.GIT_LOCK:   # 只锁写盘 + 重建记忆 + 提交
@@ -940,7 +972,7 @@ def compile_spec(
 
     # Only frozen versions compile (DESIGN.md §3). Read the source from its
     # freeze tag; fall back to the working tree only with --allow-draft.
-    exp_doc = _read_frozen_experience(workspace, exp_slug, exp_path, allow_draft, label=src_type)
+    exp_doc = load(exp_path)   # 编译读当前内容(不再有冻结版快照)
     constraints = workspace.constraints.read_text(encoding="utf-8") if workspace.constraints.exists() else "(无)"
     assets = _compile_assets(workspace, exp_doc)   # 相关性预筛(契约多时),见 _compile_assets
 
@@ -958,7 +990,7 @@ def compile_spec(
         body = _stub("compile", sys, user)
     else:
         # 编译不再自动造开放问题;缺口交给「全篇洞察」。LLM 在锁外跑。
-        body = "\n" + _strip_open_questions(llm.complete(sys, user)).strip() + "\n"
+        body = "\n" + _strip_open_questions(llm.complete(sys, user, purpose="compile")).strip() + "\n"
     with vcs.GIT_LOCK:   # 只锁写盘 + reindex(重建并提交 index/entities)
         _write_doc(out, fm, body)
         _reindex(workspace, f"reindex: compile {workspace.rel(out)}")   # 新 spec 进目录
@@ -977,7 +1009,8 @@ def critic(workspace: ws.Workspace, spec_slug: str) -> dict:
         return {"available": False, "prompt": prompts.CRITIC_USER.format(spec=spec_doc.body)}
 
     result = llm.complete_json(
-        prompts.CRITIC_SYSTEM, prompts.CRITIC_USER.format(spec=spec_doc.body), prompts.CRITIC_SCHEMA
+        prompts.CRITIC_SYSTEM, prompts.CRITIC_USER.format(spec=spec_doc.body), prompts.CRITIC_SCHEMA,
+        purpose="critic",
     )
     findings = result.get("findings", [])
     # 防幻觉(DESIGN §6.5):每条引用的 loc 必须能在正文里找到,找不到的当作瞎编丢弃。
@@ -1222,7 +1255,7 @@ def ask_kb(workspace: ws.Workspace, query: str, user: str = "local") -> dict:
     answer = llm.complete(
         prompts.ASK_KB_SYSTEM,
         prompts.ASK_KB_USER.format(context=context, question=query),
-        effort="medium", max_tokens=1200,
+        effort="medium", max_tokens=1200, purpose="ask", session="ask",
     )
     return {"available": True, "answer": answer, "sources": hits}
 
@@ -1237,7 +1270,7 @@ def insight(workspace: ws.Workspace, doc_path: Path) -> dict:
     r = llm.complete_json(
         prompts.INSIGHT_SYSTEM,
         prompts.INSIGHT_USER.format(doc=doc.render()[:16000]),
-        prompts.INSIGHT_SCHEMA, effort="medium", max_tokens=2000,
+        prompts.INSIGHT_SCHEMA, effort="medium", max_tokens=2000, purpose="insight",
     )
     return {"available": True, "summary": r.get("summary", ""), "suggestions": r.get("suggestions", [])}
 
@@ -1269,6 +1302,7 @@ def deposit(workspace: ws.Workspace, doc_path: Path, qid: str) -> dict:
     new_body = llm.complete(   # 沉淀的 LLM 锁外
         prompts.DEPOSIT_SYSTEM.format(qid=qid),
         prompts.DEPOSIT_USER.format(qid=qid, question=question, who=who, date=_today(), answer=answer, body=tdoc.body),
+        purpose="deposit",
     )
     # 沉淀同时清掉该问题的锚点 —— TODO/OQ 这条待填槽位就算真正解决(请求1:答完即清)
     new_body = re.sub(rf"<!--\s*OQ:{re.escape(qid)}\b[^>]*-->\s*", "", new_body)
@@ -1303,7 +1337,7 @@ def _check_contradictions(workspace: ws.Workspace, target: Path, question: str, 
                 prompts.CONFLICT_SYSTEM,
                 prompts.CONFLICT_USER.format(anchor=a["anchor"], conclusion=a["conclusion"],
                                              question=question, answer=answer),
-                prompts.CONFLICT_SCHEMA, effort="medium", max_tokens=1000,
+                prompts.CONFLICT_SCHEMA, effort="medium", max_tokens=1000, purpose="deposit",
             )
         except Exception:  # noqa: BLE001 — 防漂移检查失败绝不该挡住沉淀
             continue

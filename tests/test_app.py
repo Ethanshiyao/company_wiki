@@ -165,68 +165,18 @@ def test_status_auto_reviewed_then_draft_on_blocking(client):
     assert c.get("/api/doc", params={"path": rel}).json()["status"] == "Draft"
 
 
-def test_version_browsing_snapshots(client):
-    """冻结后可按版本浏览:每个冻结版是只读快照,正文/状态各自定格;当前版可编辑。"""
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    rel = "经验/版本测试/经验.md"
-    (root / "经验" / "版本测试").mkdir(parents=True)
-    (root / rel).write_text(GOOD_EXP, encoding="utf-8")
-
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "1"   # v1
-    d = c.get("/api/doc", params={"path": rel}).json()
-    c.post("/api/save", json={"path": rel, "raw": d["raw"] + "\n## 额外段v2\nv2 新增\n",
-                              "base_hash": d["content_hash"]})
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "2"   # v2
-
-    cur = c.get("/api/doc", params={"path": rel}).json()
-    assert cur["versions"] == ["current", "v2", "v1"] and cur["read_only"] is False
-    v1 = c.get("/api/doc", params={"path": rel, "version": "v1"}).json()
-    assert v1["read_only"] is True and v1["status"] == "Frozen" and "额外段v2" not in v1["raw"]
-    v2 = c.get("/api/doc", params={"path": rel, "version": "v2"}).json()
-    assert v2["read_only"] is True and "额外段v2" in v2["raw"]                   # v2 快照含新段
-
-
-def test_slug_with_spaces_parens_merges_and_freezes(client):
-    """slug 含空格/括号(git tag 非法字符)时,合并/冻结不报 'not a valid tag name'(回归)。"""
+def test_freeze_is_status_only_and_edit_reverts_to_draft(client):
+    """定稿=状态标记(slug 含空格/括号也行);没有版本下拉/快照;定稿后再改正文 → 状态自动回 Draft。"""
     c, root = client
     c.post("/api/login", json={"username": "admin", "password": "pw"})
     rel = "经验/NCA 窗口现状 (调研)/经验.md"
     (root / "经验" / "NCA 窗口现状 (调研)").mkdir(parents=True)
     (root / rel).write_text(GOOD_EXP, encoding="utf-8")
-    assert c.post("/api/merge", json={"path": rel}).status_code == 200            # 原 bug 在此报错
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "1"      # 冻结也 OK
+    assert c.post("/api/freeze", json={"path": rel}).status_code == 200
     d = c.get("/api/doc", params={"path": rel}).json()
-    assert "v1" in d["versions"]
-    assert c.get("/api/doc", params={"path": rel, "version": "v1"}).json()["read_only"] is True
-
-
-def test_fork_from_old_version_makes_subversion(client):
-    """选旧版继续编辑→分支:从 v1 分叉,工作副本切到 v1 内容,冻结产出 v1.1(小版本),再冻结 v1.2。"""
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    rel = "经验/分支测试/经验.md"
-    (root / "经验" / "分支测试").mkdir(parents=True)
-    (root / rel).write_text(GOOD_EXP, encoding="utf-8")
-    c.post("/api/freeze", json={"path": rel})                                    # v1
-    d = c.get("/api/doc", params={"path": rel}).json()
-    c.post("/api/save", json={"path": rel, "raw": d["raw"] + "\nMAIN线改动\n", "base_hash": d["content_hash"]})
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "2"     # v2(主线)
-
-    # 从 v1 分叉(v1 不是最新主版本 → 进分支)
-    assert c.post("/api/fork", json={"path": rel, "version": "1"}).json()["fork_base"] == "1"
-    cur = c.get("/api/doc", params={"path": rel}).json()
-    assert cur["fork_base"] == "1" and "MAIN线改动" not in cur["raw"]             # 工作副本=v1 内容(无主线改动)
-    assert cur["next_version"] == "1.1"                                           # 冻结将出 v1.1
-    c.post("/api/save", json={"path": rel, "raw": cur["raw"] + "\n分支改动\n", "base_hash": cur["content_hash"]})
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "1.1"   # 分支冻结 → v1.1
-    # 继续在分支上 → v1.2
-    d2 = c.get("/api/doc", params={"path": rel}).json()
-    assert d2["fork_base"] == "1.1" and d2["next_version"] == "1.2"
-    c.post("/api/save", json={"path": rel, "raw": d2["raw"] + "\n再改\n", "base_hash": d2["content_hash"]})
-    assert c.post("/api/freeze", json={"path": rel}).json()["version"] == "1.2"
-    # 版本下拉含 v2 / v1.2 / v1.1 / v1;切回主线最新(v2)→ 不再是分支
-    assert c.post("/api/fork", json={"path": rel, "version": "2"}).json()["fork_base"] is None
+    assert d["status"] == "Frozen" and "versions" not in d and "proposals" not in d
+    c.post("/api/save", json={"path": rel, "raw": d["raw"] + "\n补一句\n", "base_hash": d["content_hash"]})
+    assert c.get("/api/doc", params={"path": rel}).json()["frontmatter"]["status"] == "Draft"
 
 
 def test_delete_question_permissions_and_anchor(client):
@@ -258,23 +208,9 @@ def test_deposit_requires_owner_or_admin(client):
     assert c.post("/api/deposit", json={"path": path, "qid": qid}).status_code == 403  # 非 owner/admin 不能沉淀
 
 
-def test_pending_mine_reflects_authorship(client):
-    """pending.mine:待评审改动里有没有当前用户自己的提交。"""
-    c, root = client
-    path = "经验/订单缓存/经验.md"
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    c.post("/api/merge", json={"path": path})
-    base = c.get("/api/doc", params={"path": path}).json()
-    c.post("/api/save", json={"path": path, "raw": base["raw"] + "\nadmin的改动\n",
-                              "base_hash": base["content_hash"]})
-    assert c.get("/api/doc", params={"path": path}).json()["pending"]["mine"] is True   # 作者=admin
-    c.post("/api/login", json={"username": "bob", "password": "pw"})
-    assert c.get("/api/doc", params={"path": path}).json()["pending"]["mine"] is False  # 不是 bob 的
-
-
 def test_default_admin_seeded_and_invite_register(tmp_path, monkeypatch):
     """全新工作区:create_app 种入默认管理员 admin/0086(免首次建号);
-    自助注册需正确邀请码 200032,成功即登录为 member。"""
+    自助注册需正确邀请码 200032,成功即登录为 viewer(只读+问答,不能改知识)。"""
     monkeypatch.delenv("KB_SECRET", raising=False)
     monkeypatch.delenv("KB_ADMIN_PASSWORD", raising=False)
     monkeypatch.delenv("KB_INVITE_CODE", raising=False)
@@ -290,7 +226,10 @@ def test_default_admin_seeded_and_invite_register(tmp_path, monkeypatch):
     assert c.post("/api/register", json={"username": "zhao", "password": "pw12",
                                          "invite_code": "wrong"}).status_code == 403   # 邀请码错
     r = c.post("/api/register", json={"username": "zhao", "password": "pw12", "invite_code": "200032"})
-    assert r.status_code == 200 and r.json()["role"] == "member"                       # 注册成功=member
+    assert r.status_code == 200 and r.json()["role"] == "viewer"                       # 注册成功=viewer
+    assert c.get("/api/me").json()["caps"] == ["read", "ask"]
+    assert c.post("/api/save", json={"path": "constraints.md", "raw": "x"}).status_code == 403   # 使用者不能改知识
+    assert c.get("/api/users").status_code == 403                                      # 也不能管账号
     assert c.get("/api/docs").status_code == 200                                       # 注册即登录(带 cookie)
     assert c.post("/api/register", json={"username": "zhao", "password": "pw12",
                                          "invite_code": "200032"}).status_code == 409   # 重名拒绝
@@ -310,45 +249,6 @@ def test_unhandled_error_surfaces_message(client, monkeypatch):
     r = c2.post("/api/draft", json={"text": "x", "slug": "t"})
     assert r.status_code == 500
     assert "调用 Claude 失败" in r.json()["detail"]   # real error is visible, not blank
-
-
-def test_propose_uncommitted_doc_shows_diff_and_commits(client):
-    """复现并锁住:新建/沉淀后还没进 git 的文档,提交评审应显示全文为新增,而非'(无改动)'。
-    旧 bug:propose 用 `git diff HEAD`,对未跟踪文件永远为空 → 误显示无改动。
-    修复:propose 先把当前状态提交,再 diff 自上次冻结基线以来的变化(从未冻结则跟空树比)。"""
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    rel = "经验/新经验/经验.md"
-    d = root / "经验" / "新经验"
-    d.mkdir(parents=True)
-    (d / "经验.md").write_text(EXP + "\n全新的内容标记ABC\n", encoding="utf-8")
-    assert not vcs.history(root, rel)            # 提交前:未跟踪,无历史
-
-    r = c.post("/api/propose", json={"path": rel})
-    assert r.status_code == 200, r.text
-    sem = r.json()["semantic_diff"]
-    assert sem and sem != "(无改动)"             # 不再是"无改动"
-    assert "全新的内容标记ABC" in sem            # 全文作为新增出现在评审 diff 里(无 LLM 时回退文本 diff)
-    assert vcs.history(root, rel)                # propose 已把它提交进 git → 从此有版本历史
-
-
-def test_propose_note_is_stored_and_returned(client):
-    """提交评审时填的备注随提案保存,owner 能在 /api/doc 的 proposals 里看到(留空也合法)。"""
-    c, root = client
-    path = "经验/订单缓存/经验.md"
-    c.post("/api/login", json={"username": "bob", "password": "pw"})
-    base = c.get("/api/doc", params={"path": path}).json()
-    c.post("/api/save", json={"path": path, "raw": base["raw"] + "\nbob的补充\n",
-                              "base_hash": base["content_hash"]})
-    r = c.post("/api/propose", json={"path": path, "author": "bob", "note": "补充了 A 场景,请重点看"})
-    assert r.status_code == 200, r.text
-    props = c.get("/api/doc", params={"path": path}).json()["proposals"]
-    assert props and props[0]["note"] == "补充了 A 场景,请重点看"
-
-    # 留空备注也应被接受(默认空串)
-    c.post("/api/save", json={"path": path, "raw": base["raw"] + "\nbob又改\n",
-                              "base_hash": c.get("/api/doc", params={"path": path}).json()["content_hash"]})
-    assert c.post("/api/propose", json={"path": path, "author": "bob"}).status_code == 200
 
 
 def test_version_diff_shows_per_commit_change(client):
@@ -402,38 +302,6 @@ def test_restore_to_requires_owner_or_admin(client):
     assert r.status_code == 403
 
 
-def test_doc_shows_pending_changes_until_merged(client):
-    """评审合并模型:改动 commit 后仍是「待评审」(/api/doc 带 pending diff),
-    批准合并(/api/merge)后才并入正文、pending 清空;再编辑又出现 pending。"""
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    path = "经验/订单缓存/经验.md"
-    base = c.get("/api/doc", params={"path": path}).json()
-    assert base["pending"]["raw"]                 # 从未合并 → 整篇待评审
-    assert base["pending"]["since"] is None
-
-    assert c.post("/api/merge", json={"path": path}).status_code == 200
-    d2 = c.get("/api/doc", params={"path": path}).json()
-    assert d2["pending"]["raw"] == ""             # 已并入正文,无待评审
-
-    c.post("/api/save", json={"path": path, "raw": d2["raw"] + "\n新增待评审ABC\n",
-                              "base_hash": d2["content_hash"]})
-    d3 = c.get("/api/doc", params={"path": path}).json()
-    assert "新增待评审ABC" in d3["pending"]["raw"]  # 新编辑=待评审
-    assert d3["pending"]["since"]                  # 已有合并基线
-
-    c.post("/api/merge", json={"path": path})
-    assert c.get("/api/doc", params={"path": path}).json()["pending"]["raw"] == ""  # 再次清空
-
-
-def test_merge_requires_owner_or_admin(client):
-    """批准合并是 owner/管理员的权力(把改动定为正文)。"""
-    c, root = client
-    path = "经验/订单缓存/经验.md"                 # owner=alice
-    c.post("/api/login", json={"username": "bob", "password": "pw"})  # member,非 owner
-    assert c.post("/api/merge", json={"path": path}).status_code == 403
-
-
 def test_freeze_requires_owner_or_admin(client):
     """冻结 = owner 具名担保(🟢),仅 owner 本人或管理员可操作(与 merge/delete 一致,回归)。"""
     c, root = client
@@ -471,31 +339,6 @@ def test_raw_sources_and_note_endpoints(client):
     assert c.get("/api/doc", params={"path": path}).json()["sources"] == []
 
 
-def test_review_integrated_into_doc_and_sidebar(client):
-    """评审队列并入文档:propose 后 /api/doc 带回该文档的 pending 提案、/api/docs 给它打
-    pending_review 标记(替代独立队列的发现入口);管理员可就地批准,批准后标记与提案消失。"""
-    c, root = client
-    c.post("/api/login", json={"username": "admin", "password": "pw"})
-    path = "经验/订单缓存/经验.md"                 # owner=alice(无账号)
-    c.post("/api/merge", json={"path": path})      # 先建干净基线
-    base = c.get("/api/doc", params={"path": path}).json()
-    c.post("/api/save", json={"path": path, "raw": base["raw"] + "\n待审改动XYZ\n",
-                              "base_hash": base["content_hash"]})
-    pid = c.post("/api/propose", json={"path": path}).json()["id"]
-
-    d = c.get("/api/doc", params={"path": path}).json()
-    assert any(pr["id"] == pid and pr["status"] == "pending" for pr in d["proposals"])  # 提案就地可见
-    assert any(x["path"] == path and x["pending_review"]
-               for x in c.get("/api/docs").json()["docs"])                              # 侧栏标记
-
-    # 管理员可越权批准(owner 是 alice;之前 admin 不能批,现已放开)
-    assert c.post("/api/approve", json={"pid": pid}).status_code == 200
-    d2 = c.get("/api/doc", params={"path": path}).json()
-    assert d2["proposals"] == [] and d2["pending"]["raw"] == ""                          # 提案清空、已并入正文
-    assert not any(x["path"] == path and x["pending_review"]
-                   for x in c.get("/api/docs").json()["docs"])                           # 标记消失
-
-
 def test_chat_history_persists_per_user_and_clears(client):
     """切换文档/刷新后对话不丢:/api/doc 带回 chat_history,且每个用户私有。
     用 save_chat 直接落盘(免 LLM key),走真实 HTTP 路径验证读取与清空。"""
@@ -524,3 +367,81 @@ def test_chat_history_persists_per_user_and_clears(client):
     assert c.get("/api/doc", params={"path": path}).json()["chat_history"] == []
     c.post("/api/login", json={"username": "admin", "password": "pw"})
     assert len(c.get("/api/doc", params={"path": path}).json()["chat_history"]) == 2  # admin 未受影响
+
+
+def test_roles_viewer_trainer_admin(client):
+    """三级角色:存量 member=trainer(能改);admin 把人降为 viewer 后即时生效(只读);账号管理仅 admin。"""
+    c, root = client
+    path = "经验/订单缓存/经验.md"
+    c.post("/api/login", json={"username": "bob", "password": "pw"})
+    assert c.get("/api/me").json()["role"] == "trainer"
+    base = c.get("/api/doc", params={"path": path}).json()
+    assert c.post("/api/save", json={"path": path, "raw": base["raw"] + "\nbob 改\n",
+                                     "base_hash": base["content_hash"]}).status_code == 200
+    assert c.post("/api/users", json={"username": "x", "password": "pw12"}).status_code == 403
+    c.post("/api/logout"); c.post("/api/login", json={"username": "admin", "password": "pw"})
+    assert c.post("/api/users", json={"username": "bob", "role": "viewer"}).status_code == 200
+    assert {"username": "bob", "role": "viewer"} in c.get("/api/users").json()["users"]
+    assert c.post("/api/users", json={"username": "admin", "role": "viewer"}).status_code == 400   # 不能降级最后一个管理员
+    c.post("/api/logout"); c.post("/api/login", json={"username": "bob", "password": "pw"})        # 同一 token 格式,角色即时生效
+    base = c.get("/api/doc", params={"path": path}).json()
+    assert base["body"] and c.get("/api/search", params={"q": "缓存"}).status_code == 200            # 读、搜照常
+    assert c.post("/api/save", json={"path": path, "raw": base["raw"], "base_hash": base["content_hash"]}).status_code == 403
+    assert c.post("/api/chat/edit", json={"path": path, "text": "把结论改掉"}).status_code == 403
+
+
+def test_unranked_route_refuses_to_start(tmp_path, monkeypatch):
+    """默认拒:权限表里漏掉任何一条路由 → 应用起不来。"""
+    from kb import permissions
+    (tmp_path / "memory").mkdir(); (tmp_path / "memory/entities.md").write_text("", encoding="utf-8")
+    monkeypatch.delitem(permissions.ROUTE_MIN_ROLE, ("POST", "/api/save"))
+    with pytest.raises(RuntimeError, match="未定级"):
+        kbapp.create_app(ws.Workspace(tmp_path))
+
+
+def test_pipeline_logs_redacts_and_gates(client, monkeypatch):
+    """统一管线:API 调用经 权限→脱敏→模型→会话日志;日志里是模型实际看到的(脱敏后)内容。"""
+    import json
+    from kb import kernel as K
+    c, root = client
+    seen = {}
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def complete(self, system, prompt, **k):
+            seen["prompt"] = prompt
+            return "答:见 [来源 1]"
+
+    monkeypatch.setenv("KB_REDACTION_ENFORCE", "1")
+    app = kbapp.create_app(ws.Workspace(root))
+    K.current().provide("model", Fake(), replace=True)
+    c = TestClient(app)
+    c.post("/api/login", json={"username": "bob", "password": "pw"})
+    r = c.post("/api/ask", json={"q": "缓存 服务器 10.20.30.40 联系 a.b@corp.com 账号 1410934254313483"})
+    assert r.status_code == 200 and r.json()["answer"].startswith("答")
+    assert "10.20.30.40" not in seen["prompt"] and "a.b@corp.com" not in seen["prompt"] and "1410934254313483" not in seen["prompt"]
+    assert "[REDACTED:ip]" in seen["prompt"]
+    lines = [json.loads(x) for x in (root / ".kb/sessions/bob/ask.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"]
+    assert lines[0]["user"] == "bob" and lines[0]["origin"] == "web" and lines[0]["data"]["redaction_hits"]["ip"] == 1
+    assert "10.20.30.40" not in json.dumps(lines[0], ensure_ascii=False)
+    vcs.snapshot(root, [], "add everything", author="x")                 # 即使 git add -A,会话/账号/密钥也不进 git
+    assert not vcs._git(root, "ls-files", ".kb", check=False).strip()
+
+
+def test_chat_edit_by_trainer_writes_and_commits(client, monkeypatch):
+    """训练者通过对话修改知识:精确替换写入并提交(署名=本人),历史进会话日志。"""
+    from kb import commands
+    c, root = client
+    path = "经验/订单缓存/经验.md"
+    monkeypatch.setattr(commands.llm, "complete_json",
+                        lambda s, u, schema, **k: {"reply": "已改", "edits": [{"old": "## 情境快照\nx", "new": "## 情境快照\n新情境"},
+                                                                                 {"old": "不存在的原文", "new": "y"}]})
+    c.post("/api/login", json={"username": "bob", "password": "pw"})
+    r = c.post("/api/chat/edit", json={"path": path, "text": "把情境改成新情境"}).json()
+    assert r["edited"] == 1 and r["skipped"] == 1 and r["rev"]
+    assert "新情境" in (root / path).read_text(encoding="utf-8")
+    assert vcs.history(root, path)[0].author == "bob"
+    hist = c.get("/api/doc", params={"path": path}).json()["chat_history"]
+    assert [m["role"] for m in hist] == ["user", "assistant"] and hist[1]["edited"] == 1
