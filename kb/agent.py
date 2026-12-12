@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import docs, llm, permissions, search, sessionlog
+from . import apitool, docs, llm, permissions, search, sessionlog, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -36,15 +36,16 @@ class Tool:
     input_schema: dict
     min_role: str
     fn: Callable[..., str]
+    when: Callable[[], bool] | None = None    # 依赖的数据源没配置 → 不提供给模型
 
 
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(name: str, description: str, props: dict, min_role: str = "viewer"):
+def tool(name: str, description: str, props: dict, min_role: str = "viewer", when=None):
     def deco(fn):
         TOOLS[name] = Tool(name, description, {"type": "object", "properties": props,
-                                               "required": list(props), "additionalProperties": False}, min_role, fn)
+                                               "required": list(props), "additionalProperties": False}, min_role, fn, when)
         return fn
     return deco
 
@@ -93,6 +94,40 @@ def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
     return f"已修改并提交 {path}" + (f"(commit {rev})" if rev else "")
 
 
+@tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。适合把查询/调研得到的结论沉淀成新知识。",
+      {"folder": {"type": "string", "description": "所在文件夹,如 订单系统 或 系统/数据库;根目录用空串"},
+       "title": {"type": "string"}, "body": {"type": "string", "description": "Markdown 正文"}}, min_role="trainer")
+def _create_doc(env: Env, folder: str, title: str, body: str) -> str:
+    folder = folder.strip().strip("/")
+    if folder and not env.workspace.resolve(folder).is_dir():
+        docs.folder_new(env.workspace, folder, env.user)
+    rel = docs.create(env.workspace, folder, title, env.user, body=body)
+    env.edits.append({"path": rel, "rev": ""})
+    return f"已新建并提交 {rel}"
+
+
+@tool("sql_query", "在业务数据库(MySQL,只读账号)上执行一条只读 SQL:SELECT / SHOW / DESCRIBE / EXPLAIN。"
+                   "不清楚表结构时先在知识库搜「表 <表名>」或用 SHOW TABLES / DESCRIBE。最多返回 200 行,敏感列打码。"
+                   "回答里要说明数据来自实时查询,并给出所用 SQL。",
+      {"sql": {"type": "string"}}, when=sqltool.configured)
+def _sql_query(env: Env, sql: str) -> str:
+    return sqltool.query(sql)
+
+
+@tool("api_find", "按关键词在各系统的 OpenAPI 规格里找可调用的只读(GET)接口,返回路径、说明和参数。",
+      {"keyword": {"type": "string", "description": "空格分隔的关键词,如「订单 详情」;空串 = 列出全部"}},
+      when=apitool.configured)
+def _api_find(env: Env, keyword: str) -> str:
+    return apitool.find(keyword)
+
+
+@tool("api_get", "调用系统的只读 GET 接口(只限 OpenAPI 规格里声明过的),返回响应内容。路径参数直接写进 path。",
+      {"path": {"type": "string", "description": "如 /orders/123"},
+       "params": {"type": "object", "description": "查询参数;没有就传 {}"}}, when=apitool.configured)
+def _api_get(env: Env, path: str, params: dict) -> str:
+    return apitool.get(path, params)
+
+
 def tool_permission_hook(ctx: K.Ctx) -> None:
     t, role = ctx.data["tool"], ctx.data["call"].role
     if not permissions.at_least(role, t.min_role):     # 子 agent 继承父角色,这里同样拦
@@ -136,7 +171,8 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
     k, log = K.current(), sessionlog.JsonlSessionLog(workspace.root)
     env = env or Env(workspace, call.user)
     allowed = {n: t for n, t in TOOLS.items() if permissions.at_least(call.role, t.min_role)
-               and (only is None or n in only) and not (n == "delegate" and call.depth >= MAX_DEPTH)}
+               and (only is None or n in only) and not (n == "delegate" and call.depth >= MAX_DEPTH)
+               and (t.when is None or t.when())}
     specs = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in allowed.values()]
     budget = int(getattr(k.cfg, "context_budget", 150000))
     msgs, text, used = list(messages), "", 0
@@ -174,10 +210,11 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
 # --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
 MAX_DEPTH = 1            # 子 agent 不能再派子 agent
 SUB_STEPS = 6
-SUB_TOOLS = {"search_kb", "read_doc", "read_attachment"}   # ponytail: 子 agent 只做只读调研;需要并行改文档时再开放 edit_doc
+SUB_TOOLS = {"search_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get"}
+# ponytail: 子 agent 只做只读调研(查库/调接口/读文档);需要并行改文档时再开放写工具
 
 SUB_SYSTEM = """\
-你是被派出去做一项调研子任务的助手,只能检索和阅读知识库,不能修改。
+你是被派出去做一项调研子任务的助手,能检索和阅读知识库、只读地查数据库和调系统接口,不能修改任何东西。
 完成后只交回一份简洁的报告:结论、依据(用 [来源 N] 标注)、没找到的部分。父任务只看得到这份报告。
 """
 

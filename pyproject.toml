@@ -13,6 +13,7 @@ llm = ["anthropic>=0.40"]
 # Web server (kb serve, multi-user login). Required for the web app.
 # python-multipart: 附件上传。
 server = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "python-multipart>=0.0.9"]
+db = ["PyMySQL>=1.1"]   # 只读查 MySQL(KB_MYSQL_DSN)
 dev = ["pytest>=7.0"]
 
 [project.scripts]

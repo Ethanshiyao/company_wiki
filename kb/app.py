@@ -13,7 +13,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 
-from . import assistant, auth, config, docs, llm, permissions, search, vcs
+from . import apitool, assistant, auth, config, docs, llm, permissions, refresh, search, sqltool, vcs
 from . import kernel as K
 from . import workspace as ws
 
@@ -232,6 +232,20 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.get("/api/config")
     def config_dump(user: str = Depends(current_user)):
         return {"config": config.load("web", root).dump(), "plugins": kernel.plugins}
+
+    @app.get("/api/datasources")
+    def datasources(user: str = Depends(current_user)):
+        c = kernel.cfg
+        return {"mysql": sqltool.configured(), "openapi": apitool.urls(), "refresh_hours": c.refresh_hours,
+                "redaction_enforce": c.redaction_enforce}
+
+    @app.post("/api/refresh")
+    def refresh_now(user: str = Depends(current_user)):
+        return refresh.run(w)
+
+    @app.on_event("startup")
+    def _start_refresh():
+        refresh.start_scheduler(w)
 
     @app.get("/api/users")
     def users_list(user: str = Depends(current_user)):

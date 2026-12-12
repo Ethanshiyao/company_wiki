@@ -1,0 +1,136 @@
+"""实时数据源:只读 SQL、OpenAPI 白名单接口、表结构/接口文档的自动刷新,以及它们在 agent 里的开放范围。"""
+import http.server
+import json
+import sqlite3
+import threading
+
+import pytest
+
+from kb import agent, apitool, config, refresh, sqltool, vcs
+from kb import kernel as K
+from kb import workspace as ws
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    vcs.init(tmp_path); vcs.snapshot(tmp_path, [], "init", author="seed")
+    monkeypatch.setenv("KB_MYSQL_DSN", "mysql://ro:pw@db.local:3306/shop")
+    K.boot(config.load("headless", tmp_path))
+    apitool._cache.clear()
+    return tmp_path
+
+
+def test_sql_check_only_allows_single_read_statements():
+    assert sqltool.check("select * from orders -- 注释\n;") == "select * from orders"
+    assert sqltool.check("SELECT REPLACE(name,'a','b'), update_time FROM t")      # 函数名/列名不误伤
+    for bad in ["delete from t", "select 1; drop table t", "with x as (select 1) delete from t",
+                "select * from t for update", "select sleep(10)", "select * into outfile '/tmp/x' from t", "  "]:
+        with pytest.raises(ValueError):
+            sqltool.check(bad)
+
+
+def test_sql_query_caps_rows_and_masks_sensitive_columns(root):
+    def conn():
+        c = sqlite3.connect(":memory:")
+        c.execute("create table u (id int, name text, phone text)")
+        c.executemany("insert into u values (?,?,?)", [(i, f"n{i}", "13800138000") for i in range(250)])
+        return c
+    out = sqltool.query("select id, name, phone from u", conn_factory=conn)
+    lines = out.splitlines()
+    assert lines[0] == "id\tname\tphone" and lines[1] == "0\tn0\t***"
+    assert "13800138000" not in out and "只显示前 200 行" in out and "已打码列:phone" in out
+
+
+@pytest.fixture
+def api(tmp_path):
+    """本地起一个假服务:/api/orders/{id} 有 GET,/api/orders 只有 POST。"""
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers()
+            self.wfile.write(json.dumps({"path": self.path, "auth": self.headers.get("Authorization")}).encode())
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    spec = {"openapi": "3.0.0", "info": {"title": "订单服务"}, "servers": [{"url": f"http://127.0.0.1:{srv.server_port}/api"}],
+            "paths": {"/orders/{id}": {"get": {"summary": "订单详情", "tags": ["订单"],
+                                               "parameters": [{"name": "id", "in": "path", "required": True}]}},
+                      "/orders": {"post": {"summary": "下单", "tags": ["订单"]}}}}
+    f = tmp_path / "spec.json"
+    f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    yield f
+    srv.shutdown()
+
+
+def test_api_only_calls_get_endpoints_declared_in_spec(root, api, monkeypatch):
+    monkeypatch.setenv("KB_OPENAPI_URLS", str(api)); monkeypatch.setenv("KB_API_TOKEN", "ro-token")
+    K.boot(config.load("headless", root))
+    assert "GET /orders/{id}" in apitool.find("订单") and "下单" not in apitool.find("")
+    out = apitool.get("/orders/42", {"fields": "status"})
+    assert '"/api/orders/42?fields=status"' in out and "Bearer ro-token" in out
+    for bad, why in [("/orders", "只开放了 POST"), ("/users/1", "规格里没有"), ("/orders/../admin", "不含"),
+                     ("/orders/%2e%2e", "不含")]:
+        with pytest.raises(ValueError, match=why):
+            apitool.get(bad, {})
+
+
+class FakeSchemaConn:
+    def __init__(self, tables, cols):
+        self.tables, self.cols, self.n = tables, cols, 0
+    def cursor(self):
+        return self
+    def execute(self, sql):
+        self.rows = self.tables if "TABLES" in sql else self.cols
+    def fetchall(self):
+        return self.rows
+    def close(self):
+        pass
+
+
+def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch):
+    monkeypatch.setenv("KB_OPENAPI_URLS", str(api))
+    K.boot(config.load("headless", root))
+    tables = [("orders", "订单表"), ("users", "")]
+    cols = [("orders", "id", "bigint", "NO", "PRI", None, "主键"), ("users", "name", "varchar(32)", "YES", "", None, "")]
+    monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
+    w = ws.Workspace(root)
+    r = refresh.run(w)
+    assert sorted(r["changed"]) == ["系统/接口/订单服务/订单.md", "系统/数据库/orders.md", "系统/数据库/users.md"] and r["rev"]
+    body = (root / "系统/数据库/orders.md").read_text(encoding="utf-8")
+    assert "title: 表 orders" in body and "| `id` | bigint |" in body and "订单表" in body
+    api_doc = (root / "系统/接口/订单服务/订单.md").read_text(encoding="utf-8")
+    assert "## GET `/orders/{id}`" in api_doc and "AI 可直接调用" in api_doc and "## POST `/orders`" in api_doc
+    assert refresh.run(w)["rev"] == ""                                   # 没变化 → 不提交
+    monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables[:1], cols[:1]))
+    r = refresh.run(w)
+    assert r["removed"] == ["系统/数据库/users.md"] and not (root / "系统/数据库/users.md").exists()
+    monkeypatch.setattr(sqltool, "connect", lambda: (_ for _ in ()).throw(OSError("连不上")))
+    r = refresh.run(w)                                                    # 数据源挂了:报错,但不删已有文档
+    assert r["errors"] and (root / "系统/数据库/orders.md").exists() and not r["removed"]
+
+
+def test_live_data_tools_offered_by_config_and_role(root, monkeypatch):
+    seen = {}
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def tool_turn(self, system, messages, tools, **k):
+            seen["tools"] = {t["name"] for t in tools}
+            return {"text": "ok", "tool_calls": [], "content": [], "usage_tokens": 1}
+
+    def tools_for(role):
+        K.current().provide("model", Fake(), replace=True)
+        tok = K.CALL_CTX.set(K.CallCtx(user="u", role=role, origin="cli", session="ask"))
+        try:
+            agent.run(ws.Workspace(root), "s", [{"role": "user", "content": "q"}], purpose="ask", session="ask")
+        finally:
+            K.CALL_CTX.reset(tok)
+        return seen["tools"]
+
+    viewer = tools_for("viewer")
+    assert "sql_query" in viewer and "edit_doc" not in viewer and "create_doc" not in viewer
+    assert "api_get" not in viewer                                        # 没配 OpenAPI → 不提供
+    assert {"create_doc", "edit_doc", "sql_query"} <= tools_for("trainer")
+    monkeypatch.delenv("KB_MYSQL_DSN")
+    K.boot(config.load("headless", root))
+    assert "sql_query" not in tools_for("viewer")

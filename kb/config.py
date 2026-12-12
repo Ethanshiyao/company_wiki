@@ -24,7 +24,12 @@ DEFAULTS = {
     "model": "claude-opus-4-7",
     "plugins": PLUGINS,
     "context_budget": 150000,         # 一次 agent 运行的上下文预算(token);占用到 80% 开始压缩
-    "redaction_enforce": False,       # False = dry-run:只在日志记命中,不改发送内容(§4.3)
+    "redaction_enforce": True,        # 发给模型前脱敏;False = dry-run(只记命中,不改发送内容)
+    "mysql_dsn": "",                  # mysql://只读账号:密码@host:3306/库名;空 = 不提供 sql_query
+    "openapi_urls": "",               # 逗号分隔的 OpenAPI/Swagger 规格地址或文件;空 = 不提供接口工具
+    "api_token": "",                  # 调接口时带的 Authorization: Bearer(只读 token)
+    "refresh_hours": 6,               # 表结构 / 接口清单文档的自动刷新间隔(小时);0 = 关
+    "sql_mask": r"pass|pwd|secret|token|salt|id_?card|id_?no|identity|身份证|phone|mobile|tel$|mail|bank|card_?no|addr",
     "invite_code": "200032",
     "admin_password": "0086",
     "api_key": "",                    # 仅 patch 层/环境变量;空 = 调用时读 ANTHROPIC_API_KEY
@@ -32,8 +37,10 @@ DEFAULTS = {
 ENV = {   # 环境变量 → 配置键
     "KB_MODEL": "model", "KB_CONTEXT_BUDGET": "context_budget", "KB_REDACTION_ENFORCE": "redaction_enforce",
     "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
+    "KB_MYSQL_DSN": "mysql_dsn", "KB_OPENAPI_URLS": "openapi_urls", "KB_API_TOKEN": "api_token",
+    "KB_REFRESH_HOURS": "refresh_hours", "KB_SQL_MASK": "sql_mask",
 }
-SECRET_KEYS = {"api_key", "admin_password", "invite_code"}
+SECRET_KEYS = {"api_key", "admin_password", "invite_code", "mysql_dsn", "api_token"}
 
 
 @dataclass(frozen=True)
@@ -47,6 +54,11 @@ class Config:
     invite_code: str
     admin_password: str
     api_key: str
+    mysql_dsn: str
+    openapi_urls: str
+    api_token: str
+    refresh_hours: float
+    sql_mask: str
     sources: dict = field(default_factory=dict, compare=False)   # 键 → 来源层
 
     def dump(self) -> dict:
@@ -81,6 +93,7 @@ def load(profile: str = "web", workspace: Path | None = None) -> Config:
             vals[k] = os.environ[env]; src[k] = f"env:{env}"
     vals["redaction_enforce"] = _bool(vals["redaction_enforce"])
     vals["context_budget"] = int(vals["context_budget"])
+    vals["refresh_hours"] = float(vals["refresh_hours"])
     return Config(workspace=workspace, profile=profile, sources=src, **vals)
 
 

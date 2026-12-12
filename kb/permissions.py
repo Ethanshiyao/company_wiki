@@ -23,8 +23,8 @@ _WRITE = ["/api/save", "/api/doc/new", "/api/doc/rename", "/api/doc/move", "/api
           "/api/restore", "/api/restore_to", "/api/folder/new", "/api/folder/rename", "/api/folder/delete",
           "/api/attachment/upload", "/api/attachment/delete"]
 _WRITE_GET = ["/api/deleted"]
-_ADMIN_GET = ["/api/llm/check", "/api/users", "/api/config"]
-_ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/delete"]
+_ADMIN_GET = ["/api/llm/check", "/api/users", "/api/config", "/api/datasources"]
+_ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/delete", "/api/refresh"]
 
 ROUTE_MIN_ROLE: dict[tuple[str, str], str] = {
     **{("GET", p): "viewer" for p in _READ},

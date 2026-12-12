@@ -40,7 +40,8 @@ RULES: list[tuple[str, re.Pattern]] = [
     ("ip", re.compile(rf"(?<![\d.]){_OCTET}(?:\.{_OCTET}){{3}}(?![\d.])")),
     ("ip", re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:])")),
     ("phone", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
-    ("account", re.compile(r"(?<![\w.\-])\d{12,19}(?![\w.\-])")),
+    # 长数字只在紧跟「卡号/账号」等字样时才算账号:订单号、雪花 ID 这类业务主键要原样留给模型
+    ("account", re.compile(r"((?:卡号|账号|帐号|银行卡|card|account|acct)[^\d\n]{0,6})\d{12,19}(?!\d)", re.I)),
     ("token", re.compile(r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}(?![A-Za-z0-9_\-])")),
 ]
 _KB_LOCAL = re.compile(r"\b([\w.\-]+)@kb\.local\b")   # 署名例外:保留用户名(溯源是产品核心),只剥内部域
@@ -67,7 +68,7 @@ def redact(text: str, hits: dict | None = None, secrets: list[str] | None = None
             text = text.replace(s, "[REDACTED:secret]")
     text = _KB_LOCAL.sub(r"\1", text)
     for kind, pat in RULES:
-        text, n = pat.subn(f"[REDACTED:{kind}]", text)
+        text, n = pat.subn((r"\1" if pat.groups else "") + f"[REDACTED:{kind}]", text)
         if n:
             hits[kind] = hits.get(kind, 0) + n
     return text

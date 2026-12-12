@@ -34,6 +34,18 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def cmd_refresh(args) -> int:
+    from . import refresh
+    if not refresh.configured():
+        print("没有配置数据源:设 KB_MYSQL_DSN 和 / 或 KB_OPENAPI_URLS")
+        return 1
+    r = refresh.run(ws.discover())
+    print(f"更新 {len(r['changed'])} 篇,删除 {len(r['removed'])} 篇" + (f",提交 {r['rev'][:8]}" if r["rev"] else ""))
+    for e in r["errors"]:
+        print("  错误:", e)
+    return 1 if r["errors"] else 0
+
+
 def cmd_users(args) -> int:
     root = ws.discover().root
     if args.action == "add":
@@ -79,6 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role", choices=permissions.ROLES, default="viewer")
     s.add_argument("--password")
     s.set_defaults(func=cmd_users)
+    s = sub.add_parser("refresh", help="按数据库表结构 / OpenAPI 规格刷新「系统/」下的文档(服务里会定时自动跑)")
+    s.set_defaults(func=cmd_refresh)
     s = sub.add_parser("dump-config", help="打印生效配置及每项来源(密钥打码)")
     s.set_defaults(func=cmd_dump_config)
     return p

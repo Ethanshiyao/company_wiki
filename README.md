@@ -54,8 +54,26 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 ## AI 是怎么跑的
 
 所有模型调用(网页和 API 都一样)走同一条管线:**权限检查 → 脱敏(去 IP、邮箱、账号等)→ 模型 → 会话日志**。
-问答和对话修改由一个 agent loop 驱动:模型可以调用 `search_kb` / `read_doc` / `read_attachment` / `delegate`(子 agent,只读),训练者额外有 `edit_doc`。上下文快满时自动压缩。
-每个用户的会话记在 `.kb/sessions/<用户>/` 下,只追加。脱敏默认只记录不生效,设 `KB_REDACTION_ENFORCE=1` 开启。
+问答和对话修改由一个 agent loop 驱动。工具按角色发放:
+
+| 工具 | 谁能用 | 作用 |
+|---|---|---|
+| `search_kb` `read_doc` `read_attachment` | 所有人 | 检索、读文档和附件 |
+| `sql_query` | 所有人(配了数据库时) | 只读查 MySQL |
+| `api_find` `api_get` | 所有人(配了 OpenAPI 时) | 找接口、调只读 GET 接口 |
+| `delegate` | 所有人 | 子 agent:新上下文里只读调研(可查库、调接口),只交回报告 |
+| `edit_doc` `create_doc` | 训练者 | 改文档、新建文档,立即生效并留版本 |
+
+上下文快满时自动压缩。每个用户的会话记在 `.kb/sessions/<用户>/` 下,只追加(含每次查库/调接口的语句和结果)。
+
+## 实时数据源
+
+在 `.env` 里配(示例见 `.env.example`),不配就没有对应工具:
+
+- **MySQL**:`KB_MYSQL_DSN=mysql://只读账号:密码@host:3306/库名`。账号只授 SELECT —— 这是真正的闸门;平台再叠三层:只放行单条 SELECT/SHOW/DESCRIBE/EXPLAIN、会话只读 + 15 秒超时、最多 200 行且敏感列(手机号、邮箱、证件号、密码等,按列名匹配 `KB_SQL_MASK`)打码。需要 `pip install -e '.[db]'`。
+- **系统接口**:`KB_OPENAPI_URLS` 填各项目的 OpenAPI/Swagger 地址(逗号分隔),`KB_API_TOKEN` 填只读 token。白名单就是规格本身:只能调规格里声明的 GET;规格随开发更新,5 分钟内自动生效。
+- **自动生成知识**:服务启动时和之后每 `KB_REFRESH_HOURS` 小时(默认 6),把表结构写成「系统/数据库/<表>.md」、把接口规格写成「系统/接口/<系统>/<分组>.md」,以 `system` 身份提交;没变化不提交,表/接口没了对应文档进回收站。管理员也可以在「LLM」徽章里点「立即刷新」,或运行 `kb refresh`。
+- **脱敏默认开启**:发给模型前去掉 IP、邮箱、手机号、密钥,以及「卡号/账号」字样后的长数字(订单号这类业务 ID 不动)。`KB_REDACTION_ENFORCE=0` 改为只记录。
 
 ## 命令速查
 
@@ -65,6 +83,7 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 | `kb serve [--host H] [--port N] [--reload]` | 启动 Web 系统 |
 | `kb ask "问题"` | 命令行问知识库 |
 | `kb users list` / `add <名> --role R --password P` / `role <名> --role R` / `delete <名>` | 账号管理 |
+| `kb refresh` | 按数据库表结构 / OpenAPI 规格刷新「系统/」下的文档 |
 | `kb dump-config` | 打印生效配置(密钥打码) |
 
 ## 部署给团队用(Linux 服务器,生产模式)
@@ -122,4 +141,5 @@ python -m pytest tests/ -q
 ## 当前状态(v2)
 
 已实现:文件夹 + Markdown 知识模型、三级角色、统一 LLM 管线(权限 + 脱敏 + 会话日志)、agent loop(工具按角色、子 agent、上下文压缩)、知识星空 + 星空问答、附件、修改历史与还原、回收站。
-未做:星空画面逼真化、按用户隔离工作区与沙箱、脱敏默认生效。见 DESIGN-v2.md 路线图。
+实时数据源:只读查 MySQL、按 OpenAPI 调只读接口、表结构与接口清单自动生成为知识文档。
+未做:星空画面逼真化、按用户隔离工作区、通用 shell / 代码执行沙箱。见 DESIGN-v2.md 路线图。

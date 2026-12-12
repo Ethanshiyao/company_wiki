@@ -290,6 +290,9 @@
   .mdbody pre.cb { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow:auto; margin:10px 0;
                    font:12.5px/1.6 "JetBrains Mono",ui-monospace,monospace; }
   .mdbody pre.cb code { background:none; padding:0; }
+  .mdbody table { border-collapse:collapse; margin:10px 0; font-size:13px; display:block; overflow-x:auto; }
+  .mdbody th, .mdbody td { border:1px solid var(--line); padding:5px 10px; text-align:left; vertical-align:top; }
+  .mdbody th { background:color-mix(in srgb, var(--fg) 6%, transparent); font-weight:600; }
   /* AI 助手:语义问答 / 全篇洞察 两栏 */
   .cptabs { display:flex; gap:2px; margin-bottom:10px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:2px; flex:0 0 auto; }
   .cptab { flex:1; text-align:center; padding:5px 3px; border-radius:6px; cursor:pointer; color:var(--mut); font-size:11px;
@@ -335,7 +338,7 @@
     <input class="navsearch" id="navsearch" autocomplete="off" placeholder="检索文档…(Enter 问 AI)" oninput="navSearch()" onkeydown="navKey(event)">
     <div id="navsearchDrop"></div>
   </div>
-  <span class="pill" id="llmPill" style="display:none;cursor:pointer" onclick="openKey()" title="模型接入">LLM</span>
+  <span class="pill" id="llmPill" style="display:none;cursor:pointer" onclick="openKey()" title="模型与数据源">LLM</span>
 </header>
 <div id="toolDock"><div class="dockbar">
   <button class="dockbtn w" id="trashBtn" onclick="openTrash()" title="回收站 · 已删除的文档">🗑</button>
@@ -756,9 +759,23 @@ async function setUserRole(username, role){ try{ await post("/api/users",{userna
 async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
 async function delUser(username){ if(!await uiConfirm(`删除账号「${username}」?`, {okText:"删除", danger:true})) return;
   try{ await post("/api/users/delete",{username}); toast("已删除 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
-function openKey(){ showModal(`<h3>模型接入</h3><p class="hint">当前:${state.llm_available?'<span class="ok">已接入</span>':'<span class="err">未接入</span>'}。粘贴 Anthropic API key 接入或更换(存在服务端 .kb/config.yaml,权限 0600)。</p>
+async function openKey(){
+  const ds = await api("/api/datasources").catch(()=>({}));
+  const st = ok => ok ? '<span class="ok">已配置</span>' : '<span class="muted">未配置</span>';
+  showModal(`<h3>模型与数据源</h3>
+  <p class="hint">模型:${state.llm_available?'<span class="ok">已接入</span>':'<span class="err">未接入</span>'}。粘贴 Anthropic API key 接入或更换(存在服务端 .kb/config.yaml,权限 0600)。</p>
   <input class="txt" id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…">
-  <div class="modalfoot"><button onclick="checkKey()">自检</button><button class="primary" onclick="setKey()">接入</button></div>`); }
+  <div class="row" style="justify-content:flex-end"><button onclick="checkKey()">自检</button><button class="primary" onclick="setKey()">接入</button></div>
+  <h4 style="margin:18px 0 6px">实时数据源(只读)</h4>
+  <div class="hint">数据库 MySQL:${st(ds.mysql)} · OpenAPI 规格:${(ds.openapi||[]).length ? (ds.openapi||[]).length+' 个' : st(false)}
+    · 自动刷新:${ds.refresh_hours>0 ? '每 '+ds.refresh_hours+' 小时' : '关'} · 发给模型前脱敏:${ds.redaction_enforce?'开':'只记录'}</div>
+  <p class="hint">在服务端 .env 里配 <code>KB_MYSQL_DSN</code>、<code>KB_OPENAPI_URLS</code>、<code>KB_API_TOKEN</code>。配好后所有人提问时 AI 都能只读查库、调 GET 接口;
+    表结构和接口清单会自动生成到「系统/」文件夹。</p>
+  <div class="modalfoot"><span class="hint" id="refreshOut" style="flex:1"></span>
+    <button ${ds.mysql||(ds.openapi||[]).length?'':'disabled'} onclick="refreshNow()">🔄 立即刷新「系统/」文档</button></div>`); }
+async function refreshNow(){ $("#refreshOut").textContent="刷新中…";
+  try{ const r=await post("/api/refresh",{}, "刷新数据源文档"); $("#refreshOut").textContent=`更新 ${r.changed.length} 篇,删除 ${r.removed.length} 篇`+(r.errors.length?`;错误:${r.errors.join("; ")}`:"");
+    await loadTree(); refreshHome(); }catch(e){ $("#refreshOut").textContent=e.message; } }
 async function setKey(){ const key=$("#apikey").value.trim(); if(!key) return;
   const j=await post("/api/apikey",{key}, "验证中"); state.llm_available=j.llm_available; closeModal(); boot(); toast(j.llm_available?"已接入 ✓":"key 似乎无效", j.llm_available); }
 async function checkKey(){ try{ const j=await api("/api/llm/check");
@@ -808,11 +825,15 @@ function mdToHtml(md){
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m,t,u)=>{ if(/^https?:/.test(u)) return `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
        if(/\.md$/.test(u) && cur){ const parts=(cur.folder?cur.folder.split("/"):[]); for(const seg of u.split("/")){ if(seg==="..") parts.pop(); else if(seg!==".") parts.push(seg); }
          return `<a href="#" onclick="event.preventDefault();openDoc('${sq(parts.join("/"))}')">${t}</a>`; } return `<a href="${u}" target="_blank" rel="noopener">${t}</a>`; });
-  let out="", inCode=false, code=[], lt=null, lb=[];
-  const flush=()=>{ if(lt){ out+=`<${lt}>`+lb.map(x=>`<li>${inl(x)}</li>`).join("")+`</${lt}>`; lt=null; lb=[]; } };
+  let out="", inCode=false, code=[], lt=null, lb=[], tb=[];
+  const cells = r => r.trim().replace(/^\|/,"").replace(/\|$/,"").split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,"|"));
+  const flushT=()=>{ if(!tb.length) return; const sep=tb.length>1 && /^\s*\|?\s*:?-{2,}/.test(tb[1]), head=sep?cells(tb[0]):null, body=tb.slice(sep?2:0);
+    out+=`<table>${head?`<thead><tr>${head.map(c=>`<th>${inl(c)}</th>`).join("")}</tr></thead>`:""}<tbody>${body.map(r=>`<tr>${cells(r).map(c=>`<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`; tb=[]; };
+  const flush=()=>{ flushT(); if(lt){ out+=`<${lt}>`+lb.map(x=>`<li>${inl(x)}</li>`).join("")+`</${lt}>`; lt=null; lb=[]; } };
   for(const raw of md.split("\n")){
     if(/^```/.test(raw)){ if(inCode){ out+=`<pre class="cb"><code>${esc(code.join("\n"))}</code></pre>`; inCode=false; code=[]; } else { flush(); inCode=true; } continue; }
     if(inCode){ code.push(raw); continue; }
+    if(/^\s*\|/.test(raw)){ if(lt) flush(); tb.push(raw); continue; } else flushT();
     const h=raw.match(/^(#{1,4})\s+(.*)$/); if(h){ flush(); out+=`<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`; continue; }
     const ul=raw.match(/^\s*[-*]\s+(.*)$/), ol=raw.match(/^\s*\d+\.\s+(.*)$/);
     if(ul){ if(lt!=="ul"){flush();lt="ul";} lb.push(ul[1]); continue; }

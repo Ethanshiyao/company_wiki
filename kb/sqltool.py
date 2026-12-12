@@ -1,0 +1,92 @@
+"""只读 SQL 查询(MySQL)。
+
+真正的闸门是数据库只读账号(KB_MYSQL_DSN 里那个账号只该有 SELECT 权限)。这里再叠三层:
+  1. 语句白名单:单条 SELECT / WITH / SHOW / DESCRIBE / EXPLAIN,拒绝写和危险函数;
+  2. 会话只读 + 执行超时;
+  3. 结果最多 MAX_ROWS 行、敏感列(按列名匹配 sql_mask)打码。之后整段结果还会再过一遍管线脱敏。
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import unquote, urlsplit
+
+from . import kernel as K
+
+MAX_ROWS = 200
+TIMEOUT_S = 15
+OUT_LIMIT = 12000
+CELL_LIMIT = 200
+
+_COMMENTS = re.compile(r"/\*.*?\*/|--[^\n]*|#[^\n]*", re.S)
+_ALLOWED = re.compile(r"^(select|with|show|describe|desc|explain)\b", re.I)
+_BANNED = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|rename|grant|revoke|set|call|do|handler|"
+                     r"lock|unlock|load_file|outfile|dumpfile|sleep|benchmark|get_lock|for\s+update)\b", re.I)
+
+
+def check(sql: str) -> str:
+    """通过返回清理后的语句,不通过抛 ValueError(原因会交回给模型,让它改写)。"""
+    # ponytail: 正则级检查,字符串字面量里出现 ; 或关键字会被误拒;只读账号才是兜底的闸门
+    s = _COMMENTS.sub(" ", sql or "").strip().rstrip(";").strip()
+    if not s:
+        raise ValueError("SQL 为空")
+    if ";" in s:
+        raise ValueError("一次只能执行一条语句")
+    if not _ALLOWED.match(s):
+        raise ValueError("只允许只读查询:SELECT / WITH / SHOW / DESCRIBE / EXPLAIN")
+    m = _BANNED.search(s)
+    if m:
+        raise ValueError(f"查询里不能出现 {m.group(0)}(只读)")
+    return s
+
+
+def configured() -> bool:
+    return bool(getattr(K.current().cfg, "mysql_dsn", ""))
+
+
+def connect():
+    import pymysql
+    u = urlsplit(K.current().cfg.mysql_dsn)
+    conn = pymysql.connect(host=u.hostname, port=u.port or 3306, user=unquote(u.username or ""),
+                           password=unquote(u.password or ""), database=u.path.lstrip("/") or None,
+                           charset="utf8mb4", connect_timeout=5, read_timeout=TIMEOUT_S + 5, autocommit=True)
+    with conn.cursor() as cur:
+        cur.execute("SET SESSION TRANSACTION READ ONLY")
+        try:
+            cur.execute(f"SET SESSION MAX_EXECUTION_TIME={TIMEOUT_S * 1000}")   # 只管 SELECT;MySQL 5.7.8+
+        except pymysql.err.MySQLError:
+            cur.execute(f"SET SESSION max_statement_time={TIMEOUT_S}")         # MariaDB 的写法
+    return conn
+
+
+def _cell(v) -> str:
+    s = "NULL" if v is None else v.hex() if isinstance(v, (bytes, bytearray)) else str(v)
+    s = s.replace("\t", " ").replace("\n", " ")
+    return s if len(s) <= CELL_LIMIT else s[:CELL_LIMIT] + "…"
+
+
+def query(sql: str, conn_factory=connect) -> str:
+    s = check(sql)
+    conn = conn_factory()
+    try:
+        cur = conn.cursor()
+        cur.execute(s)
+        cols = [d[0] for d in (cur.description or [])]
+        rows = cur.fetchmany(MAX_ROWS + 1)
+    finally:
+        conn.close()
+    if not cols:
+        return "(语句执行完毕,没有返回结果集)"
+    mask = re.compile(getattr(K.current().cfg, "sql_mask", "") or r"(?!)", re.I)
+    masked = [bool(mask.search(c)) for c in cols]
+    more = len(rows) > MAX_ROWS
+    lines = ["\t".join(cols)]
+    for r in rows[:MAX_ROWS]:
+        lines.append("\t".join("***" if m else _cell(v) for v, m in zip(r, masked)))
+    out = "\n".join(lines)
+    if len(out) > OUT_LIMIT:
+        out = out[:OUT_LIMIT] + "\n…(结果过长已截断,请缩小查询范围或用聚合)"
+    notes = [f"{len(rows[:MAX_ROWS])} 行" + (f"(只显示前 {MAX_ROWS} 行,还有更多)" if more else "")]
+    if any(masked):
+        notes.append("已打码列:" + ", ".join(c for c, m in zip(cols, masked) if m))
+    return out + "\n\n(" + ";".join(notes) + ")"
