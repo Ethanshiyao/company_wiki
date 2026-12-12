@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 
+class ContextOverflow(RuntimeError):
+    """模型因上下文超限拒收请求。由模型适配器归一化抛出;agent loop 据此做一次强制压缩后重试。"""
+
+
 class Denied(Exception):
     """事件 handler 拒绝(权限/配额)。web 映射为 403,CLI 报错退出。"""
 
@@ -30,6 +34,7 @@ class CallCtx:
     origin: str                       # 'web' | 'cli'
     session: str | None = None
     doc: str | None = None
+    depth: int = 0                    # agent 嵌套深度:0=主 agent,子 agent 递增
 
 
 # 设置点只有两处:web 的 current_user 依赖、cli 的 main()。

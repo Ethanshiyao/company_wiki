@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import blobstore, lint, llm, memory, oq, prompts, sessionlog, templates, vcs
+from . import kernel as K
 from . import workspace as ws
 from .frontmatter import Document, load, parse
 
@@ -270,12 +271,6 @@ def _chat_context(body: str, query: str, budget: int = CHAT_CONTEXT_BUDGET) -> t
 
 # --- chat history = 会话日志的投影(per user, per doc;append-only JSONL in .kb/sessions/) ---
 
-CHAT_COMPACT_AT = 40        # 历史超过这么多条 → 把较早的压成一段摘要(压缩本身也是一行日志事件)
-
-COMPACT_SYSTEM = "你在为一段较长的『用户与知识库助手的对话』写记忆摘要。只保留:用户关心的问题、已得到的结论、" \
-                 "用户的偏好与未解决的事项。不超过 300 字,用条目。不要编造对话里没有的内容。"
-
-
 def _session_id(path: str) -> str:
     return "doc-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
 
@@ -320,12 +315,14 @@ def _chat_history(workspace: ws.Workspace, user: str, path: str, text: str) -> t
     _import_legacy_chat(workspace, user, path)
     log, sid = _slog(workspace), _session_id(path)
     hist = log.derive_messages(user, sid)
-    if len(hist) >= CHAT_COMPACT_AT:
-        old = "\n".join(f"{m['role']}: {m['content']}" for m in hist[:-sessionlog.KEEP_TAIL])
-        summary = llm.complete(COMPACT_SYSTEM, old[-20000:], effort="low", max_tokens=800,
-                               purpose="compaction", session=sid, doc=path)
-        log.append(user, "session.compaction", {"summary": summary, "keep": sessionlog.KEEP_TAIL, "doc": path}, session=sid)
-        hist = log.derive_messages(user, sid)
+    k = K.current()
+    if k.has("compaction") and llm.available():
+        from .compaction import estimate
+        budget = int(getattr(k.cfg, "context_budget", 150000)) // 3   # 对话历史只占预算的一部分,其余留给文档上下文
+        r = k.get("compaction").if_needed(hist, used=estimate(hist), budget=budget, session=sid, doc=path)
+        if r and r["summary"]:
+            log.append(user, "session.compaction", {"summary": r["summary"], "keep": r["keep"], "doc": path}, session=sid)
+            hist = log.derive_messages(user, sid)
     log.append(user, "session.user_message", {"content": text, "doc": path}, session=sid)
     return hist + [{"role": "user", "content": text}], sid
 

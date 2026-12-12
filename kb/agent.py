@@ -113,20 +113,54 @@ def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
 
 def tool_permission_hook(ctx: K.Ctx) -> None:
     t, role = ctx.data["tool"], ctx.data["call"].role
-    if not permissions.at_least(role, t.min_role):
+    if not permissions.at_least(role, t.min_role):     # 子 agent 继承父角色,这里同样拦
         raise K.Denied(f"当前角色({role})无权使用工具 {t.name}")
 
 
+def _step(system, msgs, specs, *, purpose, session, doc, budget, used, log, call) -> tuple[dict, list, int]:
+    """一步 = 压力检查 → 模型调用;模型报上下文溢出 → 强制压缩一次后重试(没压出变化就原样抛出)。"""
+    comp = K.current().get("compaction")
+
+    def compact(trigger):
+        nonlocal msgs
+        r = comp.if_needed(msgs, used=used, budget=budget, trigger=trigger, session=session, doc=doc)
+        if r:
+            msgs = r["messages"]
+            log.append(call.user, "session.compaction",
+                       {k: r[k] for k in ("summary", "keep", "pruned", "trigger", "before", "after")} | {"scope": "agent", "doc": doc},
+                       session=session, origin=call.origin)
+        return r
+
+    compact("pressure")
+    try:
+        r = llm.tool_turn(system, msgs, specs, purpose=purpose, session=session, doc=doc)
+    except K.ContextOverflow:
+        if not compact("context-overflow"):
+            raise
+        r = llm.tool_turn(system, msgs, specs, purpose=purpose, session=session, doc=doc)
+    return r, msgs, r.get("usage_tokens") or comp_estimate(msgs, system)
+
+
+def comp_estimate(msgs, system):
+    from .compaction import estimate
+    return estimate(msgs, system)
+
+
 def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: str, session: str,
-        doc: str | None = None, env: Env | None = None) -> dict:
+        doc: str | None = None, env: Env | None = None, max_steps: int = MAX_STEPS,
+        only: set[str] | None = None) -> dict:
+    """turn → step 循环。only:把可用工具再收窄到这个集合(子 agent 用),永远不会超出角色允许的范围。"""
     call = K.CALL_CTX.get()                  # 未设置 → LookupError:不存在匿名的 agent 运行
     k, log = K.current(), sessionlog.JsonlSessionLog(workspace.root)
     env = env or Env(workspace, call.user)
-    allowed = {n: t for n, t in TOOLS.items() if permissions.at_least(call.role, t.min_role)}
+    allowed = {n: t for n, t in TOOLS.items() if permissions.at_least(call.role, t.min_role)
+               and (only is None or n in only) and not (n == "delegate" and call.depth >= MAX_DEPTH)}
     specs = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in allowed.values()]
-    msgs, text = list(messages), ""
-    for step in range(1, MAX_STEPS + 1):
-        r = llm.tool_turn(system, msgs, specs, purpose=purpose, session=session, doc=doc)
+    budget = int(getattr(k.cfg, "context_budget", 150000))
+    msgs, text, used = list(messages), "", 0
+    for step in range(1, max_steps + 1):
+        r, msgs, used = _step(system, msgs, specs, purpose=purpose, session=session, doc=doc,
+                              budget=budget, used=used, log=log, call=call)
         text = r.get("text", "")
         if not r.get("tool_calls"):
             return {"text": text, "sources": env.sources, "edits": env.edits, "steps": step}
@@ -139,6 +173,9 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
                 t = allowed.get(c["name"]) or TOOLS.get(c["name"])
                 if t is None:
                     raise K.Denied(f"没有这个工具: {c['name']}")
+                if c["name"] not in allowed:  # 角色够但被 only/深度收窄 → 也拒
+                    k.emit("tool.pre", K.Ctx("tool.pre", {"tool": t, "input": c["input"], "call": call}))
+                    raise K.Denied(f"本次运行不提供工具 {c['name']}")
                 k.emit("tool.pre", K.Ctx("tool.pre", {"tool": t, "input": c["input"], "call": call}))
                 out, err = t.fn(env, **c["input"]), False
                 k.emit("tool.post", K.Ctx("tool.post", {"tool": t, "input": c["input"], "call": call, "output": out}))
@@ -148,8 +185,40 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
                        session=session, origin=call.origin)
             results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out, "is_error": err})
         msgs.append({"role": "user", "content": results})
-    return {"text": (text + "\n\n" if text else "") + f"(已达到 {MAX_STEPS} 步上限,先停在这里。)",
-            "sources": env.sources, "edits": env.edits, "steps": MAX_STEPS}
+    return {"text": (text + "\n\n" if text else "") + f"(已达到 {max_steps} 步上限,先停在这里。)",
+            "sources": env.sources, "edits": env.edits, "steps": max_steps}
+
+
+# --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
+MAX_DEPTH = 1            # 子 agent 不能再派子 agent
+SUB_STEPS = 6
+SUB_TOOLS = {"search_kb", "read_doc"}   # ponytail: 子 agent 只做只读调研;需要并行改文档时再开放 edit_doc
+
+SUB_SYSTEM = """\
+你是被派出去做一项调研子任务的助手,只能检索和阅读知识库,不能修改。
+完成后只交回一份简洁的报告:结论、依据(用 [来源 N] 标注)、没找到的部分。父任务只看得到这份报告。
+"""
+
+
+@tool("delegate", "把一个独立的调研子任务交给子 agent:它在全新的上下文里自己检索、读文档,只把结论报告交回。"
+                  "适合需要翻很多文档、又不想让中间过程挤占当前上下文的问题;一次只交一个明确的子任务。",
+      {"task": {"type": "string", "description": "子任务说明:要查清什么、交回什么"}})
+def _delegate(env: Env, task: str) -> str:
+    """全新会话(不继承父对话)、同一份出处表(编号全局一致)、身份与角色原样继承且不可放大、只读工具、步数更少。
+    父日志里只有这次 tool_call / tool_result;子过程在自己的会话文件里,带 parent 关联。"""
+    parent = K.CALL_CTX.get()
+    sub = f"{parent.session or 'ops'}.sub-{len(env.sources)}-{abs(hash(task)) % 10 ** 6}"
+    log = sessionlog.JsonlSessionLog(env.workspace.root)
+    log.append(parent.user, "session.subagent_start", {"task": task, "parent": parent.session}, session=sub, origin=parent.origin)
+    tok = K.CALL_CTX.set(K.CallCtx(user=parent.user, role=parent.role, origin=parent.origin,
+                                   session=sub, doc=parent.doc, depth=parent.depth + 1))
+    try:
+        r = run(env.workspace, SUB_SYSTEM, [{"role": "user", "content": task}], purpose="ask", session=sub,
+                env=env, max_steps=SUB_STEPS, only=SUB_TOOLS)
+    finally:
+        K.CALL_CTX.reset(tok)
+    log.append(parent.user, "session.subagent_end", {"steps": r["steps"]}, session=sub, origin=parent.origin)
+    return r["text"] or "(子 agent 没有给出结论)"
 
 
 def register(kernel: K.Kernel) -> None:

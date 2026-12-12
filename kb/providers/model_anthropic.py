@@ -10,6 +10,8 @@ import json
 import os
 from typing import Any
 
+from .. import kernel as K
+
 
 class LLMUnavailable(RuntimeError):
     """Raised when the Anthropic SDK or API key is not available."""
@@ -17,6 +19,8 @@ class LLMUnavailable(RuntimeError):
 
 def _llm_error(model: str, e: Exception) -> RuntimeError:
     m = str(e).lower()
+    if "prompt is too long" in m or "context window" in m or "context length" in m:   # 归一化在适配器做,上层不解析厂商措辞
+        return K.ContextOverflow(f"上下文超出模型窗口(model={model}): {e}")
     if "authentication" in m or "401" in m or "x-api-key" in m:
         hint = "→ API key 无效:确认 ANTHROPIC_API_KEY 正确、未过期/吊销,且没被 shell 里旧的环境变量覆盖(可用 GET /v1/models 验证)。"
     else:
@@ -183,6 +187,9 @@ class AnthropicAdapter:
             "tool_calls": [{"id": b.id, "name": b.name, "input": dict(b.input or {})}
                            for b in msg.content if getattr(b, "type", None) == "tool_use"],
             "content": list(msg.content), "stop_reason": msg.stop_reason,
+            # 这次请求的真实占用(输入含缓存 + 输出)= 下一步上下文的大小,压缩压力据此判断
+            "usage_tokens": sum(getattr(msg.usage, f, 0) or 0 for f in
+                                ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")),
         }
 
     def complete_json(self,

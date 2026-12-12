@@ -16,19 +16,21 @@ PLUGINS = [            # 装载顺序即依赖
     "kb.sessionlog",                  # 'sessionlog'
     "kb.permissions",                 # 'permissions'
     "kb.pipeline",                    # 'llm' + llm.pre 钩子(权限、脱敏)
+    "kb.compaction",                  # 'compaction'(压力裁剪/摘要、溢出恢复)
     "kb.agent",                       # 'tools' + tool.pre 权限钩子(agent loop)
 ]
 
 DEFAULTS = {
     "model": "claude-opus-4-7",
     "plugins": PLUGINS,
+    "context_budget": 150000,         # 一次 agent 运行的上下文预算(token);占用到 80% 开始压缩
     "redaction_enforce": False,       # False = dry-run:只在日志记命中,不改发送内容(§4.3)
     "invite_code": "200032",
     "admin_password": "0086",
     "api_key": "",                    # 仅 patch 层/环境变量;空 = 调用时读 ANTHROPIC_API_KEY
 }
 ENV = {   # 环境变量 → 配置键
-    "KB_MODEL": "model", "KB_REDACTION_ENFORCE": "redaction_enforce",
+    "KB_MODEL": "model", "KB_CONTEXT_BUDGET": "context_budget", "KB_REDACTION_ENFORCE": "redaction_enforce",
     "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
 }
 SECRET_KEYS = {"api_key", "admin_password", "invite_code"}
@@ -40,6 +42,7 @@ class Config:
     profile: str                      # 'web' | 'cli' | 'headless'
     model: str
     plugins: list
+    context_budget: int
     redaction_enforce: bool
     invite_code: str
     admin_password: str
@@ -77,6 +80,7 @@ def load(profile: str = "web", workspace: Path | None = None) -> Config:
         if os.environ.get(env):
             vals[k] = os.environ[env]; src[k] = f"env:{env}"
     vals["redaction_enforce"] = _bool(vals["redaction_enforce"])
+    vals["context_budget"] = int(vals["context_budget"])
     return Config(workspace=workspace, profile=profile, sources=src, **vals)
 
 

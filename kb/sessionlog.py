@@ -72,7 +72,7 @@ class JsonlSessionLog:
                 out = []
             elif t == "session.imported":
                 out.extend(m for m in d.get("messages", []) if m.get("content"))
-            elif t == "session.compaction":
+            elif t == "session.compaction" and d.get("scope") != "agent":   # agent 运行内的压缩只影响那次运行
                 out = [{"role": "user", "content": "(此前对话的摘要)\n" + d.get("summary", ""), "summary": True}] \
                     + out[-int(d.get("keep", KEEP_TAIL)):]
             elif t == "session.user_message":
@@ -96,7 +96,7 @@ class JsonlSessionLog:
         for f in d.glob("*.jsonl"):
             last = None
             for e in self.iter(user, f.stem):
-                if e.get("type") == "session.compaction":
+                if e.get("type") == "session.compaction" and e["data"].get("summary"):
                     last = e
                 elif e.get("type") == "session.cleared":
                     last = None
