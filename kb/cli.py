@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     K.CALL_CTX.set(K.CallCtx(user=who, role=role, origin="cli"))
     try:
         return args.func(args)
-    except (K.Denied, FileNotFoundError, ValueError) as e:
+    except (K.Denied, FileNotFoundError, ValueError, PermissionError) as e:
         print(f"错误: {e}", file=sys.stderr)
         return 1
 
