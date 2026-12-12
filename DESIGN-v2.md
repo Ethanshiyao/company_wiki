@@ -27,7 +27,7 @@ v2 把现有单包 FastAPI 应用重构为**插件内核 + 同步事件总线**�
 ### 1.1 目标(用户已确认的六项需求)
 
 1. **完整插件化重构**(非借鉴模式):内核装载功能插件,路由由插件声明式贡献,web 插件只做装配;模型适配器、存储(git)、沙箱、权限、会话日志全部是可替换 provider。
-2. **去人工审查**:拆掉 propose/approve 评审队列;保留 freeze + git tag 作为训练者「定稿」动作,lint 门禁照跑,git 历史兜底回滚。
+2. **去人工审查**:拆掉 propose/approve 评审队列;「定稿」只保留为状态标记(无 tag、无版本快照,见 §8.2),lint 门禁照跑,git 历史兜底回滚。
 3. **三级角色**:viewer(只读+语义问答)/ trainer(对话修改知识+定稿)/ admin(账号权限管理);在现有 pbkdf2+签名 cookie 之上加角色授权,检查点在管线不在业务代码。
 4. **统一 LLM 管线**:前端对话框与直接 API 调用(含 CLI)走同一入口;pre 脱敏 → execute(模型适配器)→ post(按用户 append-only JSONL 会话日志);「模型可见即已记录」,每次模型请求可从日志逐字节重建。
 5. **每用户隔离**:账号、本地文件(会话/草稿)、记忆上下文、沙箱权限按用户隔离;知识库文档仍全库共享(真相源不分叉)。
@@ -388,6 +388,48 @@ GET /api/me → {"username": "...", "role": "trainer",
 
 ---
 
+## 6A. Agent loop(对齐 deepseek-harness agent-loop / compaction / subagent 与 Claude Code)
+
+原方案只有单发管线(pre → execute → post)。实现时补上了 agent loop:**turn → step**,一个 step = 一次模型调用 +
+它发起的全部工具调用;没有工具调用即结束本 turn。代码在 `kb/agent.py`(循环、工具、子 agent)与 `kb/compaction.py`。
+
+### 6A.1 循环与工具
+
+| 项 | 规则 |
+|---|---|
+| 模型调用 | 每一步都走 §4 统一管线(`purpose` 透传),循环里没有管线外的调用;助手内容块(含思考块)原样回传下一轮 |
+| 工具注册表 | 内核服务 `tools`;每个工具带最低角色。`search_kb` / `read_doc` / `delegate` = viewer,`edit_doc` = trainer |
+| 两道权限 | ① 发给模型的工具表先按角色过滤(使用者根本看不到 `edit_doc`);② 执行前 `tool.pre` 钩子再校验,硬调也拒 |
+| 失败语义 | 工具报错/被拒 → 作为 `is_error` 的 tool_result 还给模型,循环继续,不中断整轮 |
+| 沙箱 | 工具只能碰工作区内 `.md`;挡目录穿越与 `.kb/`、`.git/` |
+| 写入 | `edit_doc`:精确替换(old 必须恰好出现 1 次)→ 写盘 → 提交(署名=调用者)。锁内不调模型 |
+| 日志 | 每次工具调用/结果各一行:`session.tool_call` / `session.tool_result` |
+| 上限 | 主 agent 8 步,子 agent 6 步;到上限给出已有结论并说明停在哪 |
+| 入口 | `/api/ask`(星图问答)与 `/api/chat/edit`(训练者对话修改)都跑这个循环 |
+
+### 6A.2 上下文压缩(对齐 dsh compaction seam / Claude Code auto-compact + microcompact)
+
+- **时机**:每一步成功之后、下一次请求之前检查压力(不是每 turn 一次——工具密集的一轮自己就会撑大上下文)。
+  占用取上一次调用的真实 usage(无则按字数估),预算 `context_budget`(默认 150k,可配)。
+- **先裁剪后摘要**:占用 ≥ 80% → 先把保留段之外的大块工具结果原地裁短(不调模型);裁完已低于阈值就不再摘要。
+- **保留走查**:从尾往头原样保留约 16% 预算的尾部;切点必须工具配对平衡(不拆开 tool_use 和它的 tool_result),最新的不可分单元永远保留。
+- **头部单检查点**:被压掉的部分(含旧检查点)合并成一段摘要,以 user 消息放在最前;摘要必须比被替换内容小,否则放弃。
+- **溢出恢复**:模型适配器把「上下文超限」归一化为 `ContextOverflow`;循环收到后强制做一次最大裁减(只留最新单元)并重试一次;
+  没有压出任何变化就原样抛出原错误。
+- **记录**:每次压缩写 `session.compaction`(trigger、裁剪数、前后大小、摘要)。agent 运行内的压缩带 `scope=agent`,不影响文档对话的 UI 历史投影。
+- 文档对话的多轮历史改用同一个 `compaction` 服务(按预算的 1/3 判断压力),替代原来的「满 40 条压一次」。
+
+### 6A.3 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)
+
+- 工具 `delegate(task)`:把一个独立调研子任务交给子 agent,父上下文里只出现这次调用和子 agent 的最终报告。
+- **全新上下文**(spawn,不 fork 父对话);**身份与角色原样继承、只能收窄不能放大**(同 dsh policy inheritance);
+  子 agent 只拿只读工具(`search_kb`/`read_doc`),深度上限 1(不能再派子 agent)。
+- 出处表与父共享,`[来源 N]` 编号全局一致。
+- 子过程写独立会话文件 `<父会话>.sub-*.jsonl`,带 `session.subagent_start/end`;父日志只有 tool_call/tool_result。
+- 暂不做:后台/可续跑子 agent、并行写入型子 agent、跨进程子 agent——等真有长任务需求再加。
+
+---
+
 ## 7. 星空图谱 folder 层级数据契约
 
 ### 7.1 API 契约
@@ -421,7 +463,7 @@ edges: [{s, d, rel}]            # 新增 rel='contains'(folder → 成员文档)
 
 ---
 
-## 8. 拆审查清单与 freeze 保留
+## 8. 拆审查清单与定稿
 
 ### 8.1 删除清单
 
@@ -432,13 +474,15 @@ edges: [{s, d, rel}]            # 新增 rel='contains'(folder → 成员文档)
 5. vcs.py 的 merged_baseline/set_merged 与 `kb-merged/<slug>` 可移动 tag **停止推进**(函数先留着给历史 tag 读,下个大版本删);推进点只剩 freeze 与 fork。
 6. 存量数据:`kb-workspace/.kb/proposals/P1-P14.json` 一次性归档到 `.kb/archive/proposals/`(用户数据,只移不删)。
 
-### 8.2 保留清单(freeze 全链路原样)
+### 8.2 定稿只是状态标记(2026-12 用户修订)
 
-`commands.freeze`(L152-182):lint error 清零 + oq.gate 通过 → status=Frozen → commit 文档目录 → tag `kb-freeze/<safe_slug>/vN`。tag 命名、safe_slug 转换、forkbase 小版本分叉(v4→v4.1)、`git show tag:path` 只读快照全部不动(对外契约)。
+原方案保留的 freeze tag 全链路**一并删除**:不再有版本下拉、历史快照(`git show tag:path`)、编译读冻结版、forkbase 小版本分叉,
+也不再打 `kb-freeze/*` / `kb-merged/*` tag。「定稿」= 门禁(lint error 清零 + oq.gate)通过 → `status=Frozen` → 提交;
+之后正文再被改动(编辑或对话修改),状态自动回到 Draft。编译读当前内容。回滚兜底 = git 历史 + restore_to(已存在)。
 
 ### 8.3 能力平移
 
-review 里唯一有用的能力 **semantic_diff**(LLM 变更摘要,本就在 commands.py L397)平移为 trainer 按 freeze 时自动生成的变更摘要,写入 freeze tag 的 annotation message(锁外生成,沿既有两段式,经统一管线故有日志)。lazy-approval 语义消失;回滚兜底 = git 历史 + restore_to,已存在,零新代码。
+review 里唯一有用的能力 **semantic_diff** 仍作为独立能力保留(经统一管线)。lazy-approval 语义消失。
 
 ---
 
