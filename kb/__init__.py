@@ -1,11 +1,3 @@
-"""企业 AI-Native 知识库平台 (Knowledge-as-Code).
+"""企业 AI-Native 知识库平台:文件夹 + Markdown 文档放在 git 里,AI 通过统一管线和 agent loop 读写。"""
 
-A git repo of markdown is the source of truth. This package is the `kb` CLI that
-maintains it: drafting and sedimenting experience, compiling experience into
-engineering specs, linting for quality, tracking open questions, and projecting
-the markdown graph into actionable reports.
-
-See DESIGN.md for the full design.
-"""
-
-__version__ = "0.1.0"
+__version__ = "0.2.0"

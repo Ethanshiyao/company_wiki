@@ -10,13 +10,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Callable
 
+from . import docs, llm, permissions, search, sessionlog
 from . import kernel as K
-from . import llm, memory, permissions, sessionlog, vcs
 from . import workspace as ws
-from .frontmatter import Document, load
 
 MAX_STEPS = 8            # ponytail: 固定步数上限,出现真需要长链路的任务再做预算/续跑
 READ_LIMIT = 12000       # 单次读文档回给模型的字符上限
@@ -51,17 +49,6 @@ def tool(name: str, description: str, props: dict, min_role: str = "viewer"):
     return deco
 
 
-def _doc_path(env: Env, path: str) -> Path:
-    """工具只能碰工作区里的知识文档:挡目录穿越,也挡 .kb/(账号、密钥、会话)和 .git/。"""
-    root = env.workspace.root
-    p = (root / path).resolve()
-    if root not in p.parents or p.suffix != ".md" or {".kb", ".git"} & set(p.relative_to(root).parts):
-        raise PermissionError(f"不允许访问: {path}")
-    if not p.exists():
-        raise FileNotFoundError(f"文档不存在: {path}")
-    return p
-
-
 def add_sources(env: Env, hits: list[dict]) -> str:
     """把检索命中并入本次运行的出处表(去重),返回给模型看的带编号文本。"""
     lines = []
@@ -77,15 +64,23 @@ def add_sources(env: Env, hits: list[dict]) -> str:
 @tool("search_kb", "在知识库全库检索与查询最相关的段落。返回带编号的片段,回答时用 [来源 N] 引用。",
       {"query": {"type": "string", "description": "检索关键词或问题"}})
 def _search_kb(env: Env, query: str) -> str:
-    from . import commands
-    return add_sources(env, commands.search_corpus(env.workspace, query, k=5)
-                       or commands.search_docs(env.workspace, query, k=5))
+    return add_sources(env, search.search(env.workspace, query, k=5) or search.search(env.workspace, query, k=5, per_doc=True))
 
 
-@tool("read_doc", "读取一篇知识文档的完整正文(片段不够时用)。path 用检索结果里括号内的路径。",
+@tool("read_doc", "读取一篇知识文档的完整正文(片段不够时用)。path 用检索结果里括号内的路径。结尾会列出这篇文档的附件。",
       {"path": {"type": "string"}})
 def _read_doc(env: Env, path: str) -> str:
-    text = load(_doc_path(env, path)).body
+    d = docs.get(env.workspace, path)
+    text = d["body"][:READ_LIMIT] + ("\n…(已截断)" if len(d["body"]) > READ_LIMIT else "")
+    if d["attachments"]:
+        text += "\n\n<附件(可用 read_attachment 读取)>\n" + "\n".join(f"- {a['name']}" for a in d["attachments"])
+    return f"# {d['title']}({path})\n\n{text}"
+
+
+@tool("read_attachment", "读取文档附件(原始依据:PDF / Word / 网页 / 表格 / 文本)抽出的文字。",
+      {"path": {"type": "string", "description": "附件所属文档的路径"}, "name": {"type": "string", "description": "附件文件名"}})
+def _read_attachment(env: Env, path: str, name: str) -> str:
+    text = docs.attachment_text(env.workspace, path, name)
     return text[:READ_LIMIT] + ("\n…(已截断)" if len(text) > READ_LIMIT else "")
 
 
@@ -93,22 +88,9 @@ def _read_doc(env: Env, path: str) -> str:
                   "删除=new 为空串)。立即写入并提交。", {"path": {"type": "string"}, "old": {"type": "string"},
                                             "new": {"type": "string"}}, min_role="trainer")
 def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
-    from . import commands
-    p = _doc_path(env, path)
-    with vcs.GIT_LOCK:                       # 工具执行不含模型调用,只锁读-改-写-提交
-        doc = load(p)
-        n = doc.body.count(old) if old else 0
-        if n != 1:
-            raise ValueError(f"old 在正文里出现了 {n} 次(必须恰好 1 次),请带上更多上下文使其唯一")
-        commands.unfreeze_on_edit(doc.frontmatter)          # 定稿后被改 → 回到 Draft
-        Document(path=p, frontmatter=doc.frontmatter, body=doc.body.replace(old, new)).save()
-        w = env.workspace
-        rel = w.rel(p)
-        commands._commit(w, [w.rel(p.parent if ws.is_unit_doc(p) else p), *memory.refresh(w)],
-                         f"chat-edit {rel} (by {env.user})", env.user)
-        rev = vcs.current_rev(w.root)[:8] if vcs.is_repo(w.root) else ""
-    env.edits.append({"path": rel, "rev": rev})
-    return f"已修改并提交 {rel}" + (f"(commit {rev})" if rev else "")
+    rev = docs.replace_once(env.workspace, path, old, new, env.user)[:8]
+    env.edits.append({"path": path, "rev": rev})
+    return f"已修改并提交 {path}" + (f"(commit {rev})" if rev else "")
 
 
 def tool_permission_hook(ctx: K.Ctx) -> None:
@@ -192,7 +174,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
 # --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
 MAX_DEPTH = 1            # 子 agent 不能再派子 agent
 SUB_STEPS = 6
-SUB_TOOLS = {"search_kb", "read_doc"}   # ponytail: 子 agent 只做只读调研;需要并行改文档时再开放 edit_doc
+SUB_TOOLS = {"search_kb", "read_doc", "read_attachment"}   # ponytail: 子 agent 只做只读调研;需要并行改文档时再开放 edit_doc
 
 SUB_SYSTEM = """\
 你是被派出去做一项调研子任务的助手,只能检索和阅读知识库,不能修改。

@@ -1,0 +1,121 @@
+"""AI 助手:星图问答(全库)与文档对话(问答 / 修改两种模式)。都跑 agent loop,都走统一管线。"""
+
+from __future__ import annotations
+
+import hashlib
+
+from . import agent, docs, llm, search, sessionlog
+from . import kernel as K
+from . import workspace as ws
+
+ASK_SYSTEM = """\
+你是企业知识库的问答助手。只依据知识库内容回答:
+- 先看给你的<检索到的库内片段>;不够就用 search_kb 换关键词再检索,或用 read_doc / read_attachment 读全文。
+  需要翻很多文档的独立子问题,可以用 delegate 交给子 agent。
+- 不要编造、不要用通用知识补足;库里没有就直说「知识库里没有查到」。
+- 引用了哪个片段,就在该句末尾标 [来源 N](编号沿用片段自带的)。
+- 简洁、直接、可核实。最后一行可给一句「想更准可以打开:<最相关的来源标题>」。
+"""
+
+ASK_USER = "<检索到的库内片段>\n{context}\n</检索到的库内片段>\n\n用户问题:{question}"
+
+DOC_SYSTEM = """\
+你在帮助团队就一篇知识文档答疑、讨论。当前文档:{path}(标题:{title})
+- 基于文档内容回答;文档里没有的可以用 search_kb / read_doc 查知识库其他文档,引用时标 [来源 N]。
+- 不确定就直说,别编。中文,简洁。
+{mode}
+<当前文档>
+{doc}
+</当前文档>
+"""
+
+ASK_MODE = "- 现在是「问答」模式:你不能修改任何文档;用户要求改动时,给出具体建议,并提醒他切到「修改」模式。"
+EDIT_MODE = """\
+- 现在是「修改」模式:用户会让你修改这篇文档。用 edit_doc 做精确替换(old 必须是正文里原样、只出现一次的片段),
+  只做用户要求的修改,不顺手改别处,不编造没有依据的事实(缺信息就问用户)。
+- 用户只是提问时不要调用 edit_doc。改完用一两句话说明改了什么。"""
+
+DOC_INLINE_LIMIT = 12000     # 正文不超过这么长就整篇放进上下文;更长只放相关段落,全文靠 read_doc
+HIST_TURNS = 16
+
+
+def _log(w: ws.Workspace) -> sessionlog.JsonlSessionLog:
+    return sessionlog.JsonlSessionLog(w.root)
+
+
+def session_id(path: str) -> str:
+    return "doc-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
+
+
+def ask(w: ws.Workspace, question: str, user: str) -> dict:
+    q = (question or "").strip()
+    if not q:
+        return {"available": True, "answer": "(请输入问题)", "sources": []}
+    hits = search.search(w, q, k=6) or search.search(w, q, k=6, per_doc=True)
+    if not llm.available():
+        return {"available": False, "answer": "", "sources": hits}      # 没接模型:退化成检索结果
+    env = agent.Env(w, user)
+    try:
+        r = agent.run(w, ASK_SYSTEM, [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
+                      purpose="ask", session="ask", env=env)
+    except (llm.LLMUnavailable, RuntimeError):
+        return {"available": False, "answer": "", "sources": hits}      # 模型调用失败(key 无效/网络):同样退化,错误已记进会话日志
+    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"]}
+
+
+def history(w: ws.Workspace, user: str, path: str) -> list[dict]:
+    return _log(w).messages(user, session_id(path))
+
+
+def clear(w: ws.Workspace, user: str, path: str) -> None:
+    log, sid = _log(w), session_id(path)
+    if log.exists(user, sid):
+        log.append(user, "session.cleared", {"doc": path}, session=sid)   # 只追加,已写的行不动
+
+
+def _doc_context(body: str, question: str) -> str:
+    if len(body) <= DOC_INLINE_LIMIT:
+        return body
+    secs = search.sections(body)
+    scores = search.bm25([search.tokens(t) for _, t in secs], search.tokens(question))
+    picked, used = [], 0
+    for i in sorted(range(len(secs)), key=lambda i: -scores[i]):
+        if used + len(secs[i][1]) > DOC_INLINE_LIMIT and picked:
+            break
+        picked.append(i); used += len(secs[i][1])
+    return "(文档较长,以下只是与问题相关的段落;完整正文用 read_doc 读取。)\n\n" + "".join(secs[i][1] for i in sorted(picked))
+
+
+def _user_memory(w: ws.Workspace, user: str) -> str:
+    ss = _log(w).summaries(user)
+    return ("\n<该用户此前对话的记忆摘要(仅供参考,以文档为准)>\n" + "\n---\n".join(ss) + "\n</记忆摘要>") if ss else ""
+
+
+def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask") -> dict:
+    """文档对话。mode='edit' 时 agent 拿得到 edit_doc(前提是角色允许);'ask' 时一律只读。"""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("说点什么")
+    d = docs.get(w, path)
+    log, sid = _log(w), session_id(path)
+    hist = log.derive_messages(user, sid)
+    k = K.current()
+    if k.has("compaction") and llm.available():          # 多轮历史太长 → 同一个压缩服务
+        from .compaction import estimate
+        budget = int(getattr(k.cfg, "context_budget", 150000)) // 3
+        r = k.get("compaction").if_needed(hist, used=estimate(hist), budget=budget, session=sid, doc=path)
+        if r and r["summary"]:
+            log.append(user, "session.compaction", {"summary": r["summary"], "keep": r["keep"], "doc": path}, session=sid)
+            hist = log.derive_messages(user, sid)
+    log.append(user, "session.user_message", {"content": text, "doc": path, "mode": mode}, session=sid)
+    edit = mode == "edit"
+    system = DOC_SYSTEM.format(path=path, title=d["title"], mode=EDIT_MODE if edit else ASK_MODE,
+                               doc=_doc_context(d["body"], text)) + _user_memory(w, user)
+    env = agent.Env(w, user)
+    r = agent.run(w, system, (hist + [{"role": "user", "content": text}])[-HIST_TURNS:],
+                  purpose="chat_edit" if edit else "doc_chat", session=sid, doc=path, env=env,
+                  only=None if edit else {"search_kb", "read_doc", "read_attachment", "delegate"})
+    log.append(user, "session.assistant_message",
+               {"content": r["text"], "sources": env.sources, "edited": len(env.edits), "edits": env.edits, "doc": path},
+               session=sid)
+    return {"reply": r["text"], "sources": env.sources, "edited": len(env.edits), "edits": env.edits, "steps": r["steps"]}

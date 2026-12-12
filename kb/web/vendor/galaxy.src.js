@@ -1,16 +1,15 @@
 // WebGL 知识星系 v3 —— 忠实移植参考「3D ORBITAL KNOWLEDGE CORE」:
 // 三层 = OGL 全屏星云/星场着色器(底) + three.js 轨道场景(核/环/衍射星/连线/行进脉冲,透明+Bloom) + 2D 覆盖标签层。
-// window.__galaxy = { mount(container, data, cb), unmount() };  cb = { onSelect(id), onHover(node|null,x,y) }
+// window.__galaxy = { mount(container, data, cb), unmount(), focus(ids), peek(id) };  cb = { onSelect(id, kind), onHover(node|null,x,y) }
+// 数据:nodes = [{id, kind:'Folder'|'Doc', title, summary, parent?, size?}],edges = [{s, d}]
+// 顶层文件夹 = 大星,走主轨道;其下文档 = 小星,绕所属大星公转;根目录文档直接走主轨道。
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Renderer, Program, Mesh, Color, Triangle } from 'ogl';
 
-const isDoc = (id) => /^(经验|工程转化|调研)\//.test(id);
-const glowColors = ['#38bdf8', '#a78bfa', '#34d399', '#f472b6', '#fbbf24'];
-// 按类型着色(与首页图例一致);未知类型回退到参考调色板
-const KIND = { Experience: '#e6ecff', Engineering: '#7fb0ff', Research: '#ff9e7a', Decision: '#ffd27a', Contract: '#7ff0d0', Person: '#c6a6ff', '?': '#8792ab' };
+const glowColors = ['#ffd27a', '#7fb0ff', '#ff9e7a', '#7ff0d0', '#c6a6ff', '#f9a8d4', '#a3e635', '#38bdf8'];   // 每个文件夹一种色,文档随所属文件夹
 let R;
 
 // ---------- 纹理(逐行照搬参考) ----------
@@ -155,19 +154,31 @@ function mount(container, data, cb) {
 
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
 
-  // 节点 → 参考的轨道模型
+  // 节点 → 轨道模型:主星(文件夹 / 根目录文档)走 3 条主轨道;卫星(文件夹里的文档)绕主星转
+  const ids0 = new Set(rawNodes.map(d => d.id));
+  const primaries = rawNodes.filter(d => !(d.parent && ids0.has(d.parent)));
+  const color = {}; primaries.filter(d => d.kind === 'Folder').forEach((d, i) => { color[d.id] = glowColors[i % glowColors.length]; });
+  const satIdx = {};
   const nodes = rawNodes.map((d, idx) => {
-    const orbitIndex = (idx % 3) + 1, orbitRadius = 110 + orbitIndex * 65;
-    const angle = (idx * 2 * Math.PI) / N + (Math.random() - 0.5) * 0.4;
-    return {
-      id: d.id, title: d.title || d.id, summary: d.summary || '', kind: d.kind,
-      x: Math.cos(angle) * orbitRadius, y: Math.sin(angle * 2.2 + idx) * 12, z: Math.sin(angle) * orbitRadius,
-      vx: 0, vy: 0, vz: 0, angle, orbitRadius,
-      orbitSpeed: 0.0004 + 0.0006 / orbitRadius,
-      radius: 12 + Math.min(String(d.summary || '').length / 28, 8),
-      glowColor: KIND[d.kind] || glowColors[idx % glowColors.length],
-      doc: isDoc(d.id),
-    };
+    const base = { id: d.id, title: d.title || d.id, summary: d.summary || '', kind: d.kind, doc: d.kind === 'Doc', vx: 0, vy: 0, vz: 0 };
+    const pi = primaries.indexOf(d);
+    if (pi >= 0) {
+      const orbitIndex = (pi % 3) + 1, orbitRadius = 110 + orbitIndex * 65;
+      const angle = (pi * 2 * Math.PI) / primaries.length + (Math.random() - 0.5) * 0.4;
+      const big = d.kind === 'Folder';
+      return Object.assign(base, {
+        angle, orbitRadius, orbitSpeed: 0.0004 + 0.0006 / orbitRadius,
+        x: Math.cos(angle) * orbitRadius, y: 0, z: Math.sin(angle) * orbitRadius,
+        radius: big ? 17 + Math.min((d.size || 0) * 1.4, 13) : 8,
+        glowColor: big ? color[d.id] : '#cfe0ff',
+      });
+    }
+    const k = satIdx[d.parent] = (satIdx[d.parent] || 0) + 1;   // 第 k 颗卫星:半径分层错开,免得挤在一圈
+    return Object.assign(base, {
+      parent: d.parent, angle: k * 2.39996, orbitRadius: 0, localR: 30 + (k % 4) * 9 + Math.floor(k / 4) * 3,
+      orbitSpeed: 0.004 + 0.003 / (1 + (k % 4)), tilt: 0.25 + (k % 3) * 0.12,
+      x: 0, y: 0, z: 0, radius: 5.5, glowColor: color[d.parent] || '#cfe0ff',
+    });
   });
   const byId = {}; nodes.forEach(n => byId[n.id] = n);
   const conns = {}; nodes.forEach(n => conns[n.id] = []);
@@ -320,7 +331,7 @@ function mount(container, data, cb) {
 
   // 交互
   const mouse = { x: 0, y: 0 }, prev = { x: 0, y: 0 };
-  let orbiting = false, dragId = null;
+  let orbiting = false, dragId = null, downId = null;
   const target = { x: 0.45, y: -0.15 }, cur = { x: 0.45, y: -0.15 };
   const raycaster = new THREE.Raycaster(), nm = new THREE.Vector2(), tmp = new THREE.Vector3();
   function hitTest(px, py) {
@@ -336,15 +347,15 @@ function mount(container, data, cb) {
     if (dragId) return;
     if (orbiting) { target.y += (x - prev.x) * 0.005; target.x = Math.max(-0.15, Math.min(1.2, target.x + (y - prev.y) * 0.005)); prev.x = x; prev.y = y; c3d.style.cursor = 'grabbing'; return; }
     const hit = hitTest(x, y); R.hoverId = hit ? hit.id : null;
-    c3d.style.cursor = hit && hit.doc ? 'pointer' : 'grab';
+    c3d.style.cursor = hit ? 'pointer' : 'grab';
     cb.onHover && cb.onHover(hit || null, e.clientX, e.clientY);
   };
   const onDown = (e) => {
     const rect = c3d.getBoundingClientRect(); const x = e.clientX - rect.left, y = e.clientY - rect.top; mouse.x = x; mouse.y = y; prev.x = x; prev.y = y;
-    const hit = hitTest(x, y); if (hit) { dragId = hit.id; R.hoverId = null; cb.onHover && cb.onHover(null, 0, 0); } else { orbiting = true; }
+    const hit = hitTest(x, y); if (hit) { downId = hit.id; if (!hit.parent) dragId = hit.id; R.hoverId = null; cb.onHover && cb.onHover(null, 0, 0); } else { orbiting = true; }
   };
-  const onUp = () => { if (dragId) { const n = byId[dragId]; if (n && n.doc) cb.onSelect && cb.onSelect(dragId); dragId = null; } orbiting = false; c3d.style.cursor = 'grab'; };
-  const onLeave = () => { dragId = null; orbiting = false; R.hoverId = null; bg.clearMouse(); cb.onHover && cb.onHover(null, 0, 0); };
+  const onUp = () => { if (downId) { const n = byId[downId]; if (n) cb.onSelect && cb.onSelect(downId, n.kind); downId = dragId = null; } orbiting = false; c3d.style.cursor = 'grab'; };
+  const onLeave = () => { dragId = downId = null; orbiting = false; R.hoverId = null; bg.clearMouse(); cb.onHover && cb.onHover(null, 0, 0); };
   const camTarget = new THREE.Vector3(0, -20, 0), camDir = camera.position.clone().sub(camTarget).normalize();
   let camDist = camera.position.distanceTo(camTarget);
   const onWheel = (e) => {
@@ -366,6 +377,10 @@ function mount(container, data, cb) {
     const hoverId = R.hoverId, F = R.focus;   // F: 答案板聚焦集 Map(id→编号) | null
     nodes.forEach((n, idx) => {
       if (n.id !== hoverId && n.id !== dragId) n.angle += n.orbitSpeed;
+      if (n.parent) {   // 卫星:位置 = 所属大星 + 本地小轨道(带倾角)
+        const p = byId[n.parent], c = Math.cos(n.angle) * n.localR, sn = Math.sin(n.angle) * n.localR;
+        n.x = p.x + c; n.y = p.y + sn * n.tilt; n.z = p.z + sn;
+      } else {
       const tx = Math.cos(n.angle) * n.orbitRadius, tz = Math.sin(n.angle) * n.orbitRadius, ty = Math.sin(n.angle * 2.2 + idx) * 14;
       if (n.id === dragId) {
         raycaster.setFromCamera(new THREE.Vector2((mouse.x / width) * 2 - 1, -(mouse.y / height) * 2 + 1), camera);
@@ -375,6 +390,7 @@ function mount(container, data, cb) {
         const k = 0.045, d = 0.82;
         n.vx = (n.vx + (tx - n.x) * k) * d; n.vy = (n.vy + (ty - n.y) * k) * d; n.vz = (n.vz + (tz - n.z) * k) * d;
         n.x += n.vx; n.y += n.vy; n.z += n.vz;
+      }
       }
       const s = spritesMap[n.id]; s.position.set(n.x, n.y, n.z);
       const tf = time * 0.0035 + n.orbitRadius * 12.5, tw = 1 + Math.sin(tf) * 0.14 + Math.cos(tf * 2.2) * 0.04;
@@ -409,10 +425,12 @@ function mount(container, data, cb) {
       const s = spritesMap[n.id]; tmp.setFromMatrixPosition(s.matrixWorld).project(camera); if (tmp.z > 1) return;
       const x = (tmp.x * 0.5 + 0.5) * width, y = (-(tmp.y * 0.5) + 0.5) * height, isH = hoverId === n.id, num = F && F.get(n.id);
       if (F && !num && !isH) return;   // 聚焦时只留涉及的标签
+      if (!F && n.parent && !isH && camDist > 520) return;   // 文档小星的名字:拉近或悬停才显示,远看只留文件夹名
       if (num) { octx.save(); octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x, y - n.radius - 30, 9, 0, Math.PI * 2); octx.fill();
         octx.fillStyle = '#0b0e18'; octx.font = '700 11px Inter,sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillText(String(num), x, y - n.radius - 29.5); octx.restore(); }
       if (isH) { octx.strokeStyle = 'rgba(255,255,255,0.35)'; octx.lineWidth = 0.95; octx.setLineDash([4, 4]); octx.beginPath(); octx.arc(x, y, n.radius * 2.2, time * 0.002, time * 0.002 + Math.PI * 2); octx.stroke(); octx.setLineDash([]); }
-      octx.save(); octx.fillStyle = isH ? '#ffffff' : 'rgba(226,232,240,0.85)'; octx.font = isH ? "600 12px Inter,sans-serif" : "500 11px Inter,sans-serif"; octx.textAlign = 'center';
+      const big = n.kind === 'Folder';
+      octx.save(); octx.fillStyle = isH ? '#ffffff' : (big ? 'rgba(255,244,214,0.95)' : 'rgba(226,232,240,0.85)'); octx.font = isH || big ? "600 12px Inter,sans-serif" : "500 11px Inter,sans-serif"; octx.textAlign = 'center';
       octx.shadowColor = 'rgba(0,0,0,0.95)'; octx.shadowBlur = 5; octx.fillText(n.title, x, y - n.radius - 12); octx.restore();
     });
   }

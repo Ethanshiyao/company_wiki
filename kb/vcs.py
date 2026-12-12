@@ -1,14 +1,7 @@
-"""Git as an embedded versioning engine — NOT GitHub (DESIGN.md §2, option A).
-
-We shell out to the local `git` binary for version storage, diff, history, and
-freeze (tags). The platform owns the experience (review/freeze/semantic-diff/
-badges live in our own code); git is the invisible, durable, diffable store.
-No GitHub, no remote, no CI platform required.
-"""
+"""git 作为内嵌的版本引擎(纯本地,不需要 GitHub):每次改动一个署名提交,历史、diff、还原、回收站都靠它。"""
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import threading
@@ -24,16 +17,8 @@ class GitError(RuntimeError):
     pass
 
 
-# git 的"空树"对象(所有仓库都一样)。用它当 diff 基线 = 把整篇文档当成全新增,
-# 给"从未冻结过"的文档算 propose 评审 diff 时用得到。
+# git 的"空树"对象:根提交没有父提交时,用它当 diff 基线(= 全文新增)。
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-
-
-def safe_slug(slug: str) -> str:
-    """把 slug 变成合法的 git ref 片段:空格/括号/~^:?*[\\ 等非法字符 → `_`;CJK/字母数字/-/_ 保留。
-    (\\w 在 Python 正则下含 CJK。)纯 CJK/ascii 的 slug 不变 → 老标签仍可命中。"""
-    s = re.sub(r"[^\w-]", "_", slug, flags=re.UNICODE)
-    return re.sub(r"_+", "_", s).strip("_") or "doc"
 
 
 def available() -> bool:
@@ -107,7 +92,9 @@ def snapshot(root: Path, paths: list[str], message: str, author: str = "kb") -> 
     """Stage `paths` and commit. Returns the new commit sha (or '' if nothing to commit)."""
     _exclude_operational(root)
     if paths:
-        _git(root, "add", "--", *paths)
+        live = [p for p in paths if (root / p).exists()]   # 已被 git mv / git rm 的旧路径本身就已暂存
+        if live:
+            _git(root, "add", "-A", "--", *live)
     else:
         _git(root, "add", "-A")
     # nothing staged?
@@ -140,14 +127,6 @@ def diff(root: Path, path: str, rev_a: str | None = None, rev_b: str | None = No
     if rev_a:
         return _git(root, "diff", rev_a, "--", path, check=False)
     return _git(root, "diff", "HEAD", "--", path, check=False)
-
-
-def authors_since(root: Path, path: str, base: str | None) -> list[str]:
-    """base..HEAD 之间 touch 了 path 的提交作者(base 为空则取全部历史)。
-    用于判断"这些待评审改动里有没有当前用户自己的提交"。"""
-    rng = f"{base}..HEAD" if base else "HEAD"
-    out = _git(root, "log", rng, "--format=%an", "--", path, check=False)
-    return [a for a in out.splitlines() if a.strip()]
 
 
 def diff_commit(root: Path, path: str, rev: str) -> str:
@@ -186,25 +165,6 @@ def show(root: Path, rev: str, path: str) -> str:
     return _git(root, "show", f"{rev}:{path}")
 
 
-def ls_tree(root: Path, rev: str, dir_rel: str) -> list[str]:
-    """rev 下某目录里的文件相对路径(给读历史版本的 questions 用)。"""
-    out = _git(root, "ls-tree", "--name-only", "-r", rev, f"{dir_rel}/", check=False)
-    return [line for line in out.splitlines() if line.strip()]
-
-
-
-
-def tag(root: Path, name: str, message: str, author: str = "kb") -> None:
-    _git(root, *_ident(author), "tag", "-a", name, "-m", message)
-
-
-def tags_with_prefix(root: Path, prefix: str) -> list[str]:
-    if not has_commits(root):
-        return []
-    out = _git(root, "tag", "--list", f"{prefix}*", check=False)
-    return [t for t in out.splitlines() if t.strip()]
-
-
 def deleted_paths(root: Path, limit: int = 50) -> list[tuple[str, str, str]]:
     """Recently deleted paths: (path, delete_commit, date). For a recovery list."""
     if not has_commits(root):
@@ -219,6 +179,29 @@ def deleted_paths(root: Path, limit: int = 50) -> list[tuple[str, str, str]]:
         elif line.strip():
             result.append((line.strip(), commit, date))
     return result
+
+
+def touched(root: Path) -> dict[str, tuple[str, str]]:
+    """一次 git log 拿到每个路径最近一次被改的 (日期时间, 作者)。列表页用,避免每篇文档各跑一次 git。"""
+    if not has_commits(root):
+        return {}
+    out = _git(root, "log", "--name-only", "--format=%x01%ad%x01%an", "--date=format:%Y-%m-%d %H:%M", check=False)
+    seen: dict[str, tuple[str, str]] = {}
+    when = who = ""
+    for line in out.splitlines():
+        if line.startswith("\x01"):
+            _, when, who = line.split("\x01")
+        elif line.strip() and line not in seen:
+            seen[line] = (when, who)
+    return seen
+
+
+def move(root: Path, src: str, dst: str) -> None:
+    _git(root, "mv", "--", src, dst)
+
+
+def remove(root: Path, path: str) -> None:
+    _git(root, "rm", "-r", "-q", "--", path)
 
 
 def restore(root: Path, path: str, author: str = "kb") -> str:

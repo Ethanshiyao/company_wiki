@@ -92,7 +92,7 @@ class AnthropicAdapter:
         if not self._api_key():
             raise LLMUnavailable(
                 "ANTHROPIC_API_KEY is not set — LLM commands are disabled. "
-                "Deterministic commands (lint/oq/graph/export) still work."
+                "阅读、编辑、检索不受影响。"
             )
         try:
             import anthropic

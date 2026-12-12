@@ -138,9 +138,6 @@
              border-radius:12px; padding:14px; font:13px/1.65 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace; resize:vertical; }
   textarea:focus, input.txt:focus, select:focus, .sx:focus, header input:focus { outline:none; border-color:var(--acc); box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent); }
   .badge { font-size:12px; }
-  .findings .e { color:var(--red); } .findings .w { color:var(--yellow); }
-  .q { border:1px solid var(--line); border-radius:12px; padding:11px 13px; margin:8px 0; background:var(--panel2); }
-  .q .meta { color:var(--mut); font-size:12px; }
   .muted { color:var(--mut); }
   .ok { color:var(--green); } .err { color:var(--red); }
   .card { border:1px solid var(--line); border-radius:14px; padding:13px 15px; margin:10px 0;
@@ -180,29 +177,9 @@
   .rawmeta { flex:1; min-width:0; }
   .rawmeta a { color:var(--fg); text-decoration:none; } .rawmeta a:hover { color:var(--acc); }
   .rawmeta .hint { display:block; margin-top:1px; }
-  .srcchip { display:inline-block; text-decoration:none; font-size:11px; padding:0 3px; margin:0 1px; border-radius:5px;
-    background:color-mix(in srgb, var(--acc) 14%, transparent); vertical-align:baseline; }
-  .srcchip:hover { background:color-mix(in srgb, var(--acc) 30%, transparent); }
-  /* 🌌 星空知识图谱 */
-  .gsky { display:block; width:100%; height:auto; border-radius:12px;
-    background:radial-gradient(circle at 32% 26%, #10131f 0%, #070912 58%, #04050b 100%); }
-  .gedge { stroke:rgba(150,180,255,0.13); stroke-width:0.6; }
-  .gnode .glow { pointer-events:none; }
-  .gnode .core { transition:filter .12s; }
-  .glabel { fill:rgba(226,234,255,0); font-size:9px; paint-order:stroke; stroke:transparent; stroke-width:2.4px; transition:fill .12s; pointer-events:none; }
-  .gnode:hover .glabel, .glabel.hub { fill:rgba(228,236,255,0.92); stroke:#05060d; }   /* 非枢纽标签:描边也隐藏,否则只剩黑色描边 */
-  .gnode:hover .core { filter:brightness(1.6) drop-shadow(0 0 3px currentColor); }
-  .gnode:hover .glow { opacity:.3 !important; }
+  body.no-write .w { display:none !important; }
   .glegend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:12px; color:var(--mut); }
   .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; border:1px solid color-mix(in srgb, var(--fg) 45%, transparent); }
-  .gnode.isdoc { cursor:pointer; }
-  /* 使用者(viewer):隐藏一切写入口 */
-  body.no-write .vmtabs, body.no-write .docacts, body.no-write .grp .mini, body.no-write .fbtn,
-  body.no-write [onclick^="compile("], body.no-write [onclick^="critic("], body.no-write [onclick^="freeze("],
-  body.no-write [onclick^="uploadRaw("], body.no-write [onclick^="extractRaw("], body.no-write [onclick^="delRaw("],
-  body.no-write [onclick^="saveNote("], body.no-write [onclick^="openNewQ("], body.no-write [onclick^="answerQ("],
-  body.no-write [onclick^="delQ("], body.no-write [onclick^="deposit("], body.no-write [onclick^="adoptDoc("],
-  body.no-write [onclick^="adoptAnchor("], body.no-write [onclick^="openTrash("], body.no-write [onclick^="restoreDoc("] { display:none !important; }
   .seg { display:inline-flex; border:1px solid var(--line2); border-radius:9px; overflow:hidden; flex:0 0 auto; }
   .seg span { padding:5px 10px; font-size:12.5px; cursor:pointer; color:var(--mut); white-space:nowrap; }
   .seg span.sel { background:color-mix(in srgb, var(--acc) 22%, transparent); color:var(--fg); }
@@ -241,7 +218,6 @@
     max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; background:color-mix(in srgb, var(--fg) 9%, transparent); border:1px solid var(--line); }
   .cite:hover { border-color:var(--acc); }
   @media (max-width:900px){ .askside { display:none; } #askLayer.has-side { --aw:min(660px, calc(100% - 190px)); --ax:50%; } }
-  .homesky .gsky { height:100%; width:100%; border-radius:14px; }
   .homeempty { margin:auto; text-align:center; max-width:440px; }
   .homeempty h2 { font-size:20px; margin-bottom:8px; }
   /* 星图 hover 悬浮卡 */
@@ -314,15 +290,13 @@
   .mdbody pre.cb { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow:auto; margin:10px 0;
                    font:12.5px/1.6 "JetBrains Mono",ui-monospace,monospace; }
   .mdbody pre.cb code { background:none; padding:0; }
-  .oqmark { display:inline-block; background:color-mix(in srgb,var(--yellow) 18%,transparent); color:var(--yellow); border:1px solid color-mix(in srgb,var(--yellow) 40%,transparent);
-            border-radius:6px; padding:0 6px; font-size:11px; margin:0 2px; }
   /* AI 助手:语义问答 / 全篇洞察 两栏 */
   .cptabs { display:flex; gap:2px; margin-bottom:10px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:2px; flex:0 0 auto; }
   .cptab { flex:1; text-align:center; padding:5px 3px; border-radius:6px; cursor:pointer; color:var(--mut); font-size:11px;
            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; transition:.12s; }
   .cptab.sel { background:linear-gradient(135deg,var(--acc),var(--acc2)); color:#fff; font-weight:500; }
-  /* 侧栏文件夹(类型下的归档分组) */
-  .folder { padding:5px 15px; color:var(--mut); font-size:12px; cursor:pointer; user-select:none; display:flex; align-items:center; justify-content:space-between; gap:5px; }
+  /* 侧栏文件夹树 */
+  .folder { padding:6px 15px; color:var(--fg); font-size:12.5px; font-weight:500; cursor:pointer; user-select:none; display:flex; align-items:center; justify-content:space-between; gap:5px; }
   .folder:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 4%, transparent); }
   .folder .fbtn { background:transparent; border:none; color:var(--mut); cursor:pointer; font-size:11px; padding:1px 5px; border-radius:4px; line-height:1; opacity:.55; }
   .folder:hover .fbtn { opacity:1; }
@@ -341,21 +315,31 @@
                border-radius:18px; padding:34px 32px; box-shadow:0 30px 80px rgba(0,0,0,.5); backdrop-filter:blur(14px); }
   .loginlogo { display:flex; align-items:center; gap:10px; font-family:"Space Grotesk",sans-serif; font-weight:700; font-size:20px; margin-bottom:4px; }
   .loginlogo .mark { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg,var(--acc),var(--acc2)); display:flex; align-items:center; justify-content:center; font-size:18px; }
-</style></style>
+  .tree-root { padding:10px 15px 6px; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--mut); letter-spacing:.04em; }
+  .tree-root span { flex:1; }
+  .doc .s { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .folder .chev { width:12px; display:inline-block; color:var(--mut); font-size:10px; }
+  .folder .fname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .folder .fcount { color:var(--mut); font-weight:400; font-size:11px; }
+  .folder.hl { background:color-mix(in srgb, var(--acc) 16%, transparent); }
+  .dochead { display:flex; align-items:center; gap:10px; padding-right:40px; flex-wrap:wrap; }
+  .dochead .crumb { color:var(--mut); font-size:12px; }
+  .msrc { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+</style>
 </head>
 <body>
 <header>
-  <h1 onclick="if(state&&state.authenticated){cur=null;renderSidebar();showHome();}" style="cursor:pointer" title="回到首页星图">企业知识库平台</h1>
+  <h1 onclick="goHome()" style="cursor:pointer" title="回到知识星空">企业知识库平台</h1>
   <span class="spacer"></span>
-  <span class="pill" id="gitPill">git</span>
-  <span class="pill" id="llmPill">LLM</span>
+  <div class="navsearch-wrap" id="navSearchWrap" style="display:none">
+    <input class="navsearch" id="navsearch" autocomplete="off" placeholder="检索文档…(Enter 问 AI)" oninput="navSearch()" onkeydown="navKey(event)">
+    <div id="navsearchDrop"></div>
+  </div>
+  <span class="pill" id="llmPill" style="display:none;cursor:pointer" onclick="openKey()" title="模型接入">LLM</span>
 </header>
-<!-- 底部悬浮工具坞:检索 / 体检 / 垃圾桶(图标),居中于内容区 -->
 <div id="toolDock"><div class="dockbar">
-  <button class="dockbtn" onclick="openSearch()" title="全库检索 / 问知识库">🔍</button>
-  <button class="dockbtn navbtn" id="graphBtn" onclick="openGraph()" title="体检 · 知识库星图报告" style="display:none">🩺</button>
-  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="账号与角色管理" style="display:none">👥</button>
-  <button class="dockbtn navbtn" onclick="openTrash()" title="垃圾桶 · 已删除文档" style="display:none">🗑</button>
+  <button class="dockbtn w" id="trashBtn" onclick="openTrash()" title="回收站 · 已删除的文档">🗑</button>
+  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="账号与角色" style="display:none">👥</button>
 </div></div>
 <main>
   <aside id="side"><div id="sideBody"></div>
@@ -365,7 +349,7 @@
       <span style="flex:1"></span>
       <button id="logoutBtn" onclick="logout()" style="display:none">登出</button>
     </div></aside>
-  <section class="content" id="content"><p class="muted" style="padding:40px;text-align:center">← 从左侧选择一篇文档</p></section>
+  <section class="content" id="content"></section>
   <aside id="rail" class="qside"></aside>
   <div class="resizer side-resizer" data-resize="side" title="拖动调整目录宽度"><button class="rzbtn" onmousedown="event.stopPropagation()" onclick="toggleSide()" title="折叠目录">◀</button></div>
   <div class="resizer rail-resizer" data-resize="rail" title="拖动调整面板宽度"><button class="rzbtn" onmousedown="event.stopPropagation()" onclick="toggleRail()" title="折叠面板">▶</button></div>
@@ -380,1288 +364,471 @@
 <div id="aibusy"><span class="aispin"></span><span id="aibusyText"></span></div>
 <div id="freshHint" onclick="reloadCurrent()" title="点击加载最新版本">🔄 这篇文档刚被更新,点击刷新</div>
 
-<!-- 本地自带的 WebGL 知识星系(three.js+bloom 打包,离线可用);加载失败则首页自动回退到 SVG 星图 -->
 <script src="/vendor/galaxy.bundle.js" onerror="window.__galaxy=null"></script>
 <script>
 const $ = s => document.querySelector(s);
-let state = {}, docs = [], cur = null, tab = "内容", editing = false, editBuf = "", chatMsgs = [], contentMode = "clean";
-let viewMode = "read";   // 内容视图:read(渲染阅读,默认) | split(分栏) | edit(编辑)
-let railTab = "qa";      // 右侧栏统一 tab:qa(语义问答) | insight(全篇洞察) | links(建议关联) | questions(留言&提问)
-let chatWeb = false;     // 语义问答是否开启联网(Claude web_search;模型自行决定是否搜,回复带来源)
-let insightCache = {};   // path -> {summary, suggestions}
-let suggestCache = {};   // path -> {anchors,docs} | null(失败);建议关联(懒加载)
-const _suggestLoading = new Set();
-let docFilter = {q:"", owner:"", status:""}, collapsed = {};   // 侧栏:搜索/筛选 + 分组折叠
-let folders = {};   // {类型: [文件夹名...]} 归档登记表
-let curVersion = "current";   // 当前查看的版本:current 或 vN(历史冻结版=只读)
+let state = {}, tree = {folders:[], docs:[]}, cur = null, tab = "内容", viewMode = "read", editBuf = "";
+let chatMsgs = [], chatMode = "ask", filter = "", collapsed = JSON.parse(localStorage.getItem("kb_collapsed")||"{}");
+const can = c => ((state && state.caps) || []).includes(c);
+const ROLE_LABEL = {viewer:"使用者", trainer:"训练者", admin:"管理员"};
 
+// ---------- 基础 ----------
+function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function escA(s){ return esc(s).replace(/"/g,"&quot;"); }
+function sq(s){ return String(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'"); }
 function toast(msg, ok=true){ const t=$("#toast"); t.textContent=msg; t.style.display="block";
   t.style.borderColor = ok ? "var(--green)" : "var(--red)"; setTimeout(()=>t.style.display="none", 3600); }
-function me(){ return state.user || "someone"; }
 async function api(path, opts){ const r = await fetch(path, opts); let j={};
   try{ j = await r.json(); }catch(e){}
-  if(!r.ok){ if(r.status===401){ boot(); } throw new Error(j.detail || j.error || ("HTTP "+r.status)); }
-  if(j.error){ throw new Error(j.error); } return j; }
-// AI 类接口:调用期间显示持久"处理中"提示条(带已用秒数),避免长耗时被误判为卡死。
-const AI_LABELS = { "/api/draft":"AI 起草中", "/api/compile":"AI 编译中", "/api/critic":"AI 完整性检测中",
-  "/api/insight":"AI 通读全文中", "/api/deposit":"AI 沉淀中",
-  "/api/chat/edit":"AI 修改文档中", "/api/chat":"AI 思考中", "/api/ask":"AI 查知识库中", "/api/raw/extract":"AI 从原始依据提取中" };
+  if(!r.ok){ if(r.status===401 && path!=="/api/login"){ boot(); } const err=new Error(j.detail || ("HTTP "+r.status)); err.status=r.status; err.body=j; throw err; }
+  return j; }
+const AI_LABELS = {"/api/ask":"AI 查知识库中", "/api/chat":"AI 思考中"};
 let _aiTimer=null;
-function aiBusy(label){
-  const b=$("#aibusy"), t=$("#aibusyText"); if(!b) return;
-  const start=Date.now();
+function aiBusy(label){ const b=$("#aibusy"), t=$("#aibusyText"), start=Date.now();
   const paint=()=>{ const s=Math.round((Date.now()-start)/1000); t.textContent = label + "…" + (s>=2?` 已用 ${s}s`:""); };
-  paint(); b.style.display="flex"; clearInterval(_aiTimer); _aiTimer=setInterval(paint,1000);
-}
-function aiDone(){ clearInterval(_aiTimer); _aiTimer=null; const b=$("#aibusy"); if(b) b.style.display="none"; }
-async function post(path, body){
-  const label = AI_LABELS[path.split("?")[0]];
-  if(label) aiBusy(label);
+  paint(); b.style.display="flex"; clearInterval(_aiTimer); _aiTimer=setInterval(paint,1000); }
+function aiDone(){ clearInterval(_aiTimer); _aiTimer=null; $("#aibusy").style.display="none"; }
+async function post(path, body, label){
+  label = label || AI_LABELS[path]; if(label) aiBusy(label);
   try{ return await api(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}); }
-  finally{ if(label) aiDone(); }
-}
+  finally{ if(label) aiDone(); } }
+function shortTime(s){ if(!s) return ""; const [d,t]=s.split(" "), today=new Date().toISOString().slice(0,10);
+  return d===today ? t : d.slice(5).replace("-","/"); }
 
+// ---------- 启动 / 登录 ----------
 async function boot(){
   state = await api("/api/state");
-  $("#gitPill").className = "pill " + (state.git?"on":"off");
-  $("#gitPill").textContent = state.git ? "git ✓" : "git 未init";
-  setLLMPill();
-  if(!state.authenticated){ return renderLogin(); }
-  // authenticated
-  const _m=document.querySelector('main'); if(_m) _m.style.gridTemplateColumns="";   // 恢复侧栏(登录页曾占满)
+  if(!state.authenticated) return renderLogin();
+  const m=document.querySelector('main'); m.style.gridTemplateColumns="";
   $("#whoami").textContent = "👤 "+state.user+" ("+(ROLE_LABEL[state.role]||state.role)+")";
-  document.body.classList.toggle("no-write", !can("write"));   // 使用者:只读 + 问答
-  $("#logoutBtn").style.display="";
-  document.querySelectorAll(".navbtn").forEach(b=>b.style.display="");   // 工具坞:垃圾桶(所有登录用户)、体检(下方 setAdminUI 再按角色收)
-  setAdminUI(state.role==="admin");   // 系统状态徽章 + 体检 仅管理员可见
-  document.body.classList.add("authed"); restorePanels();   // 侧栏宽度/折叠状态
-  await loadDocs();
-  if(cur){ render(); }
-  else { await showHome(); }
+  document.body.classList.toggle("no-write", !can("write"));
+  document.body.classList.add("authed"); restorePanels();
+  $("#logoutBtn").style.display=""; $("#navSearchWrap").style.display="";
+  const admin = can("admin");
+  $("#usersBtn").style.display = admin ? "" : "none";
+  const pill=$("#llmPill"); pill.style.display = admin ? "" : "none";
+  pill.className="pill "+(state.llm_available?"on":"off"); pill.textContent = state.llm_available ? "LLM ✓" : "LLM 未接入";
+  await loadTree();
+  _lastVersion = await _fetchVersion();
+  if(cur) await openDoc(cur.path); else await showHome();
 }
+let authMode = "login";
+function renderLogin(){
+  const reg = authMode==="register";
+  document.querySelector('main').style.gridTemplateColumns="1fr";
+  $("#sideBody").innerHTML = ""; $("#rail").innerHTML="";
+  $("#content").innerHTML = `<div class="loginwrap"><div class="logincard">
+    <div class="loginlogo"><span class="mark">📚</span> 企业知识库平台</div>
+    <p class="hint" style="margin:0 0 20px">文件夹 + Markdown · git 版本 · AI 问答与训练</p>
+    <div class="cptabs" style="margin-bottom:16px">
+      <div class="cptab ${reg?'':'sel'}" onclick="authMode='login';renderLogin()">登录</div>
+      <div class="cptab ${reg?'sel':''}" onclick="authMode='register';renderLogin()">注册</div></div>
+    <label class="hint">用户名</label><input class="txt" id="lu" placeholder="用户名" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
+    <label class="hint">密码</label><input class="txt" id="lp" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
+    ${reg?`<label class="hint">邀请码</label><input class="txt" id="lc" placeholder="邀请码" onkeydown="if(event.key==='Enter')doRegister()">`:''}
+    <button class="primary" style="width:100%;margin-top:10px;padding:11px" onclick="${reg?'doRegister':'doLogin'}()">${reg?'注册并进入':'登 录'}</button>
+    <p class="hint" style="margin-top:16px;text-align:center">${reg?'注册后是「使用者」:可查阅和提问;要修改知识,请管理员升为「训练者」。':'没有账号?切到「注册」,用邀请码自助开通。'}</p>
+  </div></div>`;
+  $("#whoami").textContent=""; $("#logoutBtn").style.display="none"; $("#navSearchWrap").style.display="none";
+  $("#usersBtn").style.display="none"; $("#llmPill").style.display="none";
+  document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
+}
+async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,password:$("#lp").value}); boot(); }catch(e){ toast(e.message,false); } }
+async function doRegister(){ try{ await post("/api/register",{username:$("#lu").value,password:$("#lp").value,invite_code:$("#lc").value});
+  toast("注册成功 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
+async function logout(){ await post("/api/logout",{}); cur=null; leaveGalaxy(); boot(); }
 
-// --- 侧栏:拖拽改宽 + 折叠(localStorage 持久化)---
+// ---------- 侧栏:两栏可拖宽 / 折叠 ----------
 function restorePanels(){
   const sw = localStorage.getItem("kb_side_w"), rw = localStorage.getItem("kb_rail_w");
   if(sw) document.documentElement.style.setProperty("--side-w", sw);
   if(rw) document.documentElement.style.setProperty("--rail-w", rw);
   document.body.classList.toggle("side-collapsed", localStorage.getItem("kb_side_col")==="1");
-  document.body.classList.toggle("rail-collapsed", localStorage.getItem("kb_rail_col")==="1");
-}
+  document.body.classList.toggle("rail-collapsed", localStorage.getItem("kb_rail_col")==="1"); }
 function toggleSide(){ localStorage.setItem("kb_side_col", document.body.classList.toggle("side-collapsed")?"1":""); }
 function toggleRail(){ localStorage.setItem("kb_rail_col", document.body.classList.toggle("rail-collapsed")?"1":""); }
-document.addEventListener("mousedown", e=>{   // 拖拽改宽(事件委托,resizer 重渲染无所谓)
-  const rz = e.target.closest(".resizer"); if(!rz) return;
-  e.preventDefault();
-  const side = rz.dataset.resize==="side", varName = side ? "--side-w" : "--rail-w";
-  const startX = e.clientX;
-  const startW = parseInt(getComputedStyle(document.documentElement).getPropertyValue(varName)) || (side?300:360);
+document.addEventListener("mousedown", e=>{
+  const rz = e.target.closest(".resizer"); if(!rz) return; e.preventDefault();
+  const side = rz.dataset.resize==="side", v = side ? "--side-w" : "--rail-w", x0 = e.clientX;
+  const w0 = parseInt(getComputedStyle(document.documentElement).getPropertyValue(v)) || (side?300:360);
   document.body.style.userSelect="none"; document.body.style.cursor="col-resize";
-  const move = ev => {
-    let w = side ? startW + (ev.clientX-startX) : startW - (ev.clientX-startX);
-    w = Math.max(side?180:260, Math.min(side?560:720, w));
-    document.documentElement.style.setProperty(varName, w+"px");
-  };
-  const up = () => {
-    document.removeEventListener("mousemove",move); document.removeEventListener("mouseup",up);
+  const move = ev => { let w = side ? w0 + (ev.clientX-x0) : w0 - (ev.clientX-x0);
+    document.documentElement.style.setProperty(v, Math.max(side?180:260, Math.min(side?560:720, w))+"px"); };
+  const up = () => { document.removeEventListener("mousemove",move); document.removeEventListener("mouseup",up);
     document.body.style.userSelect=""; document.body.style.cursor="";
-    localStorage.setItem(side?"kb_side_w":"kb_rail_w", getComputedStyle(document.documentElement).getPropertyValue(varName).trim());
-  };
-  document.addEventListener("mousemove",move); document.addEventListener("mouseup",up);
-});
+    localStorage.setItem(side?"kb_side_w":"kb_rail_w", getComputedStyle(document.documentElement).getPropertyValue(v).trim()); };
+  document.addEventListener("mousemove",move); document.addEventListener("mouseup",up); });
 
-let authMode = "login";  // login | register
-function renderLogin(){
-  const reg = authMode==="register";
-  const m=document.querySelector('main'); if(m) m.style.gridTemplateColumns="1fr";   // 登录页占满
-  $("#sideBody").innerHTML = ""; { const r=$("#rail"); if(r) r.innerHTML=""; }
-  $("#content").innerHTML = `<div class="loginwrap"><div class="logincard">
-    <div class="loginlogo"><span class="mark">📚</span> 企业知识库平台</div>
-    <p class="hint" style="margin:0 0 20px">Knowledge-as-Code · git 版本引擎 · AI 沉淀</p>
-    <div class="cptabs" style="margin-bottom:16px">
-      <div class="cptab ${reg?'':'sel'}" onclick="authMode='login';renderLogin()">登录</div>
-      <div class="cptab ${reg?'sel':''}" onclick="authMode='register';renderLogin()">注册</div>
-    </div>
-    <label class="hint">用户名</label>
-    <input class="txt" id="lu" placeholder="用户名" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
-    <label class="hint">密码</label>
-    <input class="txt" id="lp" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
-    ${reg?`<label class="hint">邀请码</label><input class="txt" id="lc" placeholder="邀请码" onkeydown="if(event.key==='Enter')doRegister()">`:''}
-    <button class="primary" style="width:100%;margin-top:10px;padding:11px" onclick="${reg?'doRegister':'doLogin'}()">${reg?'注册并进入':'登 录'}</button>
-    <p class="hint" style="margin-top:16px;text-align:center">${reg?'注册为普通成员,需要邀请码。管理员账号由部署方提供。':'没有账号?切到「注册」,用邀请码自助开通。'}</p>
-  </div></div>`;
-  $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
-  document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");   // 登录页不显示侧栏/折叠
-  document.querySelectorAll(".navbtn").forEach(b=>b.style.display="none");
-  setAdminUI(false); }   // 工具坞随 body.authed 自动隐藏
-// 仅管理员可见:系统状态徽章(git/LLM)、体检(API key 走环境变量,不在界面管理)
-const can = c => ((state && state.caps) || []).includes(c);
-const ROLE_LABEL = {viewer:"使用者", trainer:"训练者", admin:"管理员"};
-function setAdminUI(on){ ["gitPill","llmPill","graphBtn","usersBtn"].forEach(id=>{
-  const el=$("#"+id); if(el) el.style.display = on ? "" : "none"; }); }
-async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,password:$("#lp").value});
-  toast("登录成功 ✓"); boot(); }catch(e){ toast(e.message,false); } }
-async function doRegister(){ try{ await post("/api/register",{username:$("#lu").value,password:$("#lp").value,invite_code:$("#lc").value});
-  toast("注册成功,已登录 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
-async function openUsers(){
-  const j = await api("/api/users");
-  showModal(`<h3>👥 账号与角色</h3>
-    <p class="hint">使用者:只能查阅和问答 · 训练者:可通过对话/编辑修改知识 · 管理员:另可管理账号。改角色立即生效。</p>
-    ${j.users.map(u=>`<div class="row" style="margin:6px 0;align-items:center;flex-wrap:nowrap;gap:8px"><b style="flex:1">${esc(u.username)}</b>
-      <select style="width:110px;flex:0 0 110px;margin:0" onchange="setUserRole('${sq(u.username)}',this.value)">${Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}" ${k===u.role?'selected':''}>${l}</option>`).join("")}</select>
-      ${u.username===state.user?'<span style="width:52px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
-    <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新用户名" autocomplete="off" style="flex:1;margin:0">
-      <input class="txt" id="nuPw" type="password" placeholder="初始密码" autocomplete="new-password" style="flex:1;margin:0">
-      <select id="nuRole" style="width:110px;flex:0 0 110px;margin:0">${Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select>
-      <button class="primary" onclick="addUser()">新建</button></div>`);
-}
-async function setUserRole(username, role){ try{ await post("/api/users",{username, role}); toast("已改为"+ROLE_LABEL[role]+" ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
-async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
-async function delUser(username){ if(!await uiConfirm(`删除账号「${username}」?`, {okText:"删除"})) return;
-  try{ await post("/api/users/delete",{username}); toast("已删除 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
-async function logout(){ await post("/api/logout",{}); cur=null; boot(); }
-function setLLMPill(){ $("#llmPill").className="pill "+(state.llm_available?"on":"off");
-  $("#llmPill").textContent = state.llm_available ? "LLM ✓" : "LLM 未接入"; }
-
-async function checkKey(){
-  toast("测试中…");
-  try{ const j = await api("/api/llm/check");
-    let h = `<h3>API key 自检</h3>`;
-    h += `<p>服务端实际使用的 key:<code>${j.set ? esc(j.preview) : "(未设置)"}</code></p>`;
-    if(!j.set){
-      h += `<p class="err">没读到 ANTHROPIC_API_KEY。在上面粘贴接入,或设环境变量后重启。</p>`;
-    } else if(j.ok){
-      h += `<p class="ok">✓ key 有效。</p>`;
-      h += `<p>当前模型 <code>${esc(j.model)}</code> ${j.model_ok ? '<span class="ok">在可用列表里 ✓</span>' : '<span class="err">不在可用列表 → 请用 KB_MODEL 改成下面其中一个</span>'}</p>`;
-      h += `<p>你账号可用的模型(部分):</p><pre class="doc-body">${esc((j.models||[]).join("\n"))}</pre>`;
-    } else {
-      h += `<p class="err">✗ key 无效:${esc(j.error)}</p>`;
-      h += `<p class="hint">如果上面那把打码 key 不是你以为的那把 → 是被 shell 里旧的 ANTHROPIC_API_KEY 覆盖了(在启动服务的终端 <code>unset ANTHROPIC_API_KEY</code> 后重启,或直接在上面粘正确的 key 接入)。</p>`;
-    }
-    showModal(h);
-  }catch(e){ toast(e.message,false); }
-}
-
-async function setKey(){
-  const key = $("#apikey").value.trim(); if(!key){ toast("先粘贴 API key", false); return; }
-  const j = await post("/api/apikey", {key}); state.llm_available = j.llm_available; setLLMPill();
-  $("#apikey").value=""; toast(j.llm_available?"LLM 已接入 ✓":"key 无效?", j.llm_available);
-}
-
-const TYPE_ORDER = ["调研", "经验", "工程转化", "契约", "canonical"];
-async function loadDocs(){ const j = await api("/api/docs"); docs = j.docs; folders = j.folders || {}; renderSidebar(); _lastVersion = await _fetchVersion(); }
-
-// --- 新鲜度轮询:别人改了库 → 8s 内侧栏静默刷新;当前打开的文档只提示(不动你的滚动/编辑)---
-let _lastVersion = null;
-async function _fetchVersion(){ try{ return (await api("/api/version")).v; }catch(e){ return _lastVersion; } }
-async function checkFreshness(){
-  if(!(state && state.authenticated) || document.hidden) return;
-  const v = await _fetchVersion();
-  if(_lastVersion === null){ _lastVersion = v; return; }
-  if(v === _lastVersion) return;                 // 没变化
-  _lastVersion = v;
-  await loadDocs();                              // 侧栏静默刷新(徽章/新文档/待评审标记 都会更新)
-  if(cur){ const h=$("#freshHint"); if(h) h.style.display="block"; }   // 打开着文档 → 提示可刷新
-}
-function reloadCurrent(){ const h=$("#freshHint"); if(h) h.style.display="none";
-  if(cur) openDoc(cur.path); }
-setInterval(checkFreshness, 8000);
-document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkFreshness(); });
-window.addEventListener("focus", checkFreshness);
-
-function renderSidebar(){   // 工具区(搜索/筛选)只渲染一次,列表单独渲染 → 输入框不丢焦点
-  const owners = [...new Set(docs.map(d=>d.owner).filter(Boolean))].sort();
-  const statuses = [...new Set(docs.map(d=>d.status).filter(Boolean))].sort();
-  const opt = (v,sel)=>`<option value="${esc(v)}" ${sel===v?'selected':''}>${esc(v)}</option>`;
-  const qv = esc(docFilter.q).replace(/"/g,'&quot;');
-  $("#sideBody").innerHTML = `
-    <div class="sidetools">
-      <input id="docSearch" class="sx" placeholder="🔎 搜索文档(名称/owner)…" value="${qv}"
-        oninput="docFilter.q=this.value;renderDocList()">
-      <div class="row">
-        <select class="sx" onchange="docFilter.owner=this.value;renderDocList()"><option value="">全部 owner</option>${owners.map(o=>opt(o,docFilter.owner)).join("")}</select>
-        <select class="sx" onchange="docFilter.status=this.value;renderDocList()"><option value="">全部状态</option>${statuses.map(s=>opt(s,docFilter.status)).join("")}</select>
-      </div>
-    </div>
-    <div id="docList"></div>`;
-  renderDocList();
-}
-function renderDocList(){
-  const list = $("#docList"); if(!list) return;
-  const q = docFilter.q.trim().toLowerCase();
-  const hit = d => (!q || (d.title+" "+d.path+" "+(d.owner||"")).toLowerCase().includes(q))
-    && (!docFilter.owner || d.owner===docFilter.owner)
-    && (!docFilter.status || d.status===docFilter.status);
-  const groups = {}; docs.filter(hit).forEach(d => (groups[d.type] ||= []).push(d));
-  const filtering = q || docFilter.owner || docFilter.status;
-  const types = [...new Set([...TYPE_ORDER, ...Object.keys(groups)])];
-  let html = "", any = false;
-  for(const type of types){
-    const items = groups[type] || [];
-    if(!items.length && type!=="经验" && type!=="调研" && type!=="契约") continue;   // 经验/调研/契约组常驻(放各自"新建"入口);其余空组隐藏
-    if(items.length) any = true;
-    const isCol = !!collapsed[type];
-    const docFn = {经验:"openCreate('经验')", 调研:"openCreate('调研')", 契约:"openNewContract()", canonical:"openNewCanonical()"}[type];
-    let add = "";
-    if(docFn) add += `<button class="mini" title="在『${type}』下新建文档" onclick="event.stopPropagation();${docFn}">📄</button>`;
-    add += `<button class="mini" title="在『${type}』下新建文件夹" onclick="event.stopPropagation();openNewFolder('${type}')">🗂</button>`;
-    html += `<div class="grp grpclick" onclick="toggleGroup('${type}')"
-        ondragover="event.preventDefault();this.classList.add('dropok')" ondragleave="this.classList.remove('dropok')"
-        ondrop="this.classList.remove('dropok');dropDoc(event,'${type}','')">
-        <span>${isCol?'▸':'▾'} ${type} <span class="muted">(${items.length})</span></span><span style="display:inline-flex;gap:4px">${add}</span></div>`;
-    if(isCol) continue;
-    if(filtering){ items.forEach(d => { html += docRow(d); }); continue; }   // 搜索时平铺,别被文件夹藏住
-    // 建文件夹树(登记的含空 + 文档实际用到的),渲染嵌套
-    const regPaths = (folders[type]||[]).map(f => typeof f==="string" ? f : f.path);
-    const rootNode = {kids:{}, docs:[]};
-    const ensure = path => { let n=rootNode, acc=[]; for(const seg of String(path).split("/")){ if(!seg) continue; acc.push(seg); const key=acc.join("/"); n.kids[seg]=n.kids[seg]||{name:seg,path:key,kids:{},docs:[]}; n=n.kids[seg]; } return n; };
-    [...new Set([...regPaths, ...items.map(d=>d.folder).filter(Boolean)])].forEach(p=>ensure(p));
-    items.forEach(d=>{ if(d.folder) ensure(d.folder).docs.push(d); });
-    html += renderFolderNodes(type, rootNode, 0);
-    items.filter(d=>!d.folder).forEach(d => { html += docRow(d, 0); });   // 未归档的在根级
-  }
-  if(filtering && !any) html += `<p class="muted" style="padding:10px 14px">没有匹配的文档。</p>`;
-  list.innerHTML = html;
-}
-function renderFolderNodes(type, node, depth){
+// ---------- 文件夹树 ----------
+async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
+function renderSidebar(){
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" placeholder="🔎 筛选文档(标题 / 作者)…" oninput="filter=this.value.trim().toLowerCase();renderTreeList()"></div><div id="treeList"></div>`;
+  renderTreeList(); }
+function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
+  const get = path => { let n=root; if(!path) return n; let acc="";
+    for(const part of path.split("/")){ acc = acc ? acc+"/"+part : part; n = n.kids[part] = n.kids[part] || {name:part, path:acc, kids:{}, docs:[]}; } return n; };
+  tree.folders.forEach(get);
+  tree.docs.filter(d=>!filter || (d.title+" "+d.owner+" "+d.path).toLowerCase().includes(filter)).forEach(d=>get(d.folder).docs.push(d));
+  return root; }
+function _count(n){ return n.docs.length + Object.values(n.kids).reduce((a,k)=>a+_count(k),0); }
+function renderTreeList(){
+  const root=_node();
+  let h = `<div class="tree-root"><span>知识库 · ${tree.docs.length} 篇</span>
+    <button class="mini w" title="在根目录新建文档" onclick="newDoc('')">📄</button>
+    <button class="mini w" title="新建文件夹" onclick="newFolder('')">🗂</button></div>`;
+  h += `<div ondragover="dragOver(event)" ondragleave="this.classList.remove('dropok')" ondrop="dropDoc(event,'')">` + _branch(root, 0) + `</div>`;
+  $("#treeList").innerHTML = h; }
+function _branch(n, depth){
   let h = "";
-  Object.values(node.kids).sort((a,b)=>a.name.localeCompare(b.name,"zh")).forEach(k=>{
-    const fkey = type+"::"+k.path, fcol = !!collapsed[fkey], mine = canManageFolder(type,k.path);
-    const acts = mine ? `<span style="display:inline-flex;gap:3px">
-        <button class="fbtn" title="在此新建文档/子文件夹" onclick="event.stopPropagation();folderNew('${type}','${sq(k.path)}')">＋</button>
-        <button class="fbtn" title="重命名该文件夹" onclick="event.stopPropagation();renameFolder('${type}','${sq(k.path)}','${sq(k.name)}')">✎</button>
-        <button class="fbtn" title="删除该文件夹" onclick="event.stopPropagation();delFolder('${type}','${sq(k.path)}')">🗑</button></span>` : "";
-    h += `<div class="folder" style="padding-left:${14+depth*14}px" onclick="toggleGroup('${sq(fkey)}')"
-        ondragover="event.preventDefault();this.classList.add('dropok')" ondragleave="this.classList.remove('dropok')"
-        ondrop="this.classList.remove('dropok');dropDoc(event,'${type}','${sq(k.path)}')">
-        <span>${fcol?'▸':'▾'} 🗂 ${esc(k.name)} <span class="muted">(${countDocs(k)})</span></span>${acts}</div>`;
-    if(!fcol){ h += renderFolderNodes(type, k, depth+1); k.docs.forEach(d => { h += docRow(d, depth+1); }); }
+  Object.values(n.kids).sort((a,b)=>a.name.localeCompare(b.name,"zh")).forEach(k=>{
+    if(filter && !_count(k)) return;
+    const col = !filter && collapsed[k.path];
+    h += `<div class="folder" data-folder="${escA(k.path)}" style="padding-left:${12+depth*14}px" onclick="toggleFolder('${sq(k.path)}')"
+            ondragover="dragOver(event)" ondragleave="this.classList.remove('dropok')" ondrop="event.stopPropagation();dropDoc(event,'${sq(k.path)}')">
+      <span class="chev">${col?'▸':'▾'}</span><span class="fname">📁 ${esc(k.name)} <span class="fcount">${_count(k)}</span></span>
+      <span class="w" style="display:inline-flex;gap:2px" onclick="event.stopPropagation()">
+        <button class="fbtn" title="在此新建文档" onclick="newDoc('${sq(k.path)}')">📄</button>
+        <button class="fbtn" title="新建子文件夹" onclick="newFolder('${sq(k.path)}')">🗂</button>
+        <button class="fbtn" title="重命名" onclick="renameFolder('${sq(k.path)}','${sq(k.name)}')">✎</button>
+        <button class="fbtn" title="删除文件夹(其中文档进回收站)" onclick="deleteFolder('${sq(k.path)}')">🗑</button></span></div>`;
+    if(!col) h += _branch(k, depth+1);
   });
-  return h;
-}
-function countDocs(node){ let n=node.docs.length; Object.values(node.kids).forEach(k=>n+=countDocs(k)); return n; }
-function sq(s){ return String(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'"); }
-function folderOwner(type, path){ const f=(folders[type]||[]).find(x=>(typeof x==="string"?x:x.path)===path); return f&&typeof f==="object" ? f.owner : null; }
-function canManageFolder(type, path){ if(!can("write")) return false; if(state.role==="admin") return true; const o=folderOwner(type,path); return !o || o===me(); }   // 无主(旧数据)也可管理
-function canManageDoc(d){ return can("write") && (state.role==="admin" || d.owner===me()); }
-function docRow(d, depth){
-  const mine = canManageDoc(d), pad = 15 + (depth||0)*14;
-  return `<div class="doc ${cur&&cur.path===d.path?'sel':''}" style="padding-left:${pad}px" draggable="${mine}"
-      ${mine?`ondragstart="dragDoc(event,'${sq(d.path)}')"`:""} onclick="openDoc('${sq(d.path)}')">
-    <div class="t">${d.badge} ${esc(d.title)}</div>
-    <div class="s">${esc(d.owner||'—')} · ${fmtTime(d.updated)}</div>
-    ${mine?`<span class="docacts">
-      <button title="重命名(改显示标题,不动路径/版本)" onclick="event.stopPropagation();renameDoc('${sq(d.path)}','${sq(d.title||'')}')">✎</button>
-      <button class="del" title="删除文档(git 留痕,30 天内可从垃圾桶恢复)" onclick="event.stopPropagation();delDocPath('${sq(d.path)}')">🗑</button></span>`:''}</div>`;
-}
-function toggleGroup(type){ collapsed[type] = !collapsed[type]; renderDocList(); }
-let _dragPath = null;
-function dragDoc(e, path){ _dragPath = path; if(e.dataTransfer){ e.dataTransfer.effectAllowed="move"; try{ e.dataTransfer.setData("text/plain", path); }catch(_){} } }
-async function dropDoc(e, type, folder){
-  e.preventDefault();
-  const path = _dragPath || (e.dataTransfer && e.dataTransfer.getData("text/plain")); _dragPath = null;
-  const d = path && docs.find(x=>x.path===path); if(!d) return;
-  if(d.type!==type){ toast("只能拖进同类型的文件夹",false); return; }
-  if((d.folder||"")===folder) return;
-  try{ await post("/api/doc/move", {path, folder}); await loadDocs(); if(cur&&cur.path===path) await openDoc(path); toast(folder?("已移入「"+folder+"」✓"):"已移出文件夹 ✓"); }
-  catch(err){ toast(err.message,false); }
-}
-function folderNew(type, parentPath){
-  const docFn = {经验:`openCreate('经验','${sq(parentPath)}')`, 调研:`openCreate('调研','${sq(parentPath)}')`, 契约:`openNewContract('${sq(parentPath)}')`, canonical:`openNewCanonical('${sq(parentPath)}')`}[type];
-  showModal(`<h3>在「${esc(parentPath)}」里新建</h3>
-    <div class="row" style="flex-direction:column;gap:8px;align-items:stretch;margin-top:8px">
-      <button onclick="closeModal();openNewFolder('${type}','${sq(parentPath)}')">🗂 新建子文件夹</button>
-      ${docFn?`<button class="primary" onclick="closeModal();${docFn}">📄 在此新建文档</button>`:'<p class="hint">工程转化文档由「经验」编译生成,不在此直接新建。</p>'}
-    </div>`);
-}
-async function delFolder(type, path){
-  if(!await uiConfirm(`删除文件夹「${path}」?\n里面的文档会移回根目录(不删文档),子文件夹一并删除。`, {danger:true, okText:"删除文件夹"})) return;
-  try{ await post("/api/folder/delete", {type, path}); await loadDocs(); toast("已删除文件夹 ✓"); }
-  catch(e){ toast(e.message,false); }
-}
-async function renameFolder(type, path, name){
-  const nn = await uiPrompt(`把文件夹「${name}」重命名为:`, {value:name, okText:"重命名"});
-  if(nn===null) return;                                  // 取消
-  const v = (nn||"").trim(); if(!v || v===name) return;  // 空/没变 → 不动
-  try{ await post("/api/folder/rename", {type, path, name:v});
-    await loadDocs(); if(cur && !editing) await openDoc(cur.path);   // 刷新侧栏 + 当前文档(归属可能变了)
-    toast("已重命名为「"+v+"」✓");
-  }catch(e){ toast(e.message,false); }
-}
+  n.docs.sort((a,b)=>a.title.localeCompare(b.title,"zh")).forEach(d=>{
+    h += `<div class="doc ${cur&&cur.path===d.path?'sel':''}" style="padding-left:${26+depth*14}px" draggable="${can('write')}"
+            ondragstart="dragDoc(event,'${sq(d.path)}')" onclick="openDoc('${sq(d.path)}')">
+      <div class="t">${esc(d.title)}</div><div class="s">${esc(d.updated_by||d.owner||"")}${d.updated?' · '+esc(shortTime(d.updated)):''}</div>
+      <span class="docacts w" onclick="event.stopPropagation()">
+        <button title="重命名" onclick="renameDoc('${sq(d.path)}','${sq(d.title)}')">✎</button>
+        <button title="删除(可从回收站恢复)" onclick="deleteDoc('${sq(d.path)}')">🗑</button></span></div>`;
+  });
+  return h; }
+function toggleFolder(path){ collapsed[path]=!collapsed[path]; localStorage.setItem("kb_collapsed", JSON.stringify(collapsed)); renderTreeList(); }
+function revealFolder(path){   // 星图上点了大星 → 侧栏展开并高亮这个文件夹
+  let acc=""; for(const p of path.split("/")){ acc = acc?acc+"/"+p:p; collapsed[acc]=false; }
+  renderTreeList(); const el=document.querySelector(`.folder[data-folder="${CSS.escape(path)}"]`);
+  if(el){ el.scrollIntoView({block:"center"}); el.classList.add("hl"); setTimeout(()=>el.classList.remove("hl"), 1600); } }
+let _drag=null;
+function dragDoc(e, path){ _drag=path; e.dataTransfer && (e.dataTransfer.effectAllowed="move"); }
+function dragOver(e){ if(!_drag) return; e.preventDefault(); e.currentTarget.classList.add("dropok"); }
+async function dropDoc(e, folder){ e.preventDefault(); e.currentTarget.classList.remove("dropok");
+  const p=_drag; _drag=null; if(!p || p.slice(0, p.lastIndexOf("/")<0?0:p.lastIndexOf("/"))===folder) return;
+  try{ const j=await post("/api/doc/move",{path:p, folder}); toast("已移动 ✓"); if(cur&&cur.path===p) cur.path=j.path; await loadTree(); if(cur) await openDoc(cur.path); }
+  catch(e){ toast(e.message,false); } }
+async function newDoc(folder){
+  const t = await uiPrompt(`在「${folder||'根目录'}」新建文档,标题:`, {placeholder:"例如:订单查询缓存策略", okText:"创建"}); if(!t) return;
+  try{ const j=await post("/api/doc/new",{folder, title:t}); await loadTree(); await openDoc(j.path); setView("split"); }
+  catch(e){ toast(e.message,false); } }
+async function newFolder(parent){
+  const n = await uiPrompt(`在「${parent||'根目录'}」新建文件夹:`, {placeholder:"文件夹名", okText:"创建"}); if(!n) return;
+  try{ await post("/api/folder/new",{path: parent ? parent+"/"+n : n}); collapsed[parent]=false; await loadTree(); refreshHome(); }
+  catch(e){ toast(e.message,false); } }
+async function renameFolder(path, name){
+  const n = await uiPrompt("重命名文件夹:", {value:name, okText:"重命名"}); if(!n || n===name) return;
+  try{ await post("/api/folder/rename",{path, name:n}); if(cur && cur.path.startsWith(path+"/")) cur=null; await loadTree(); cur?render():showHome(); }
+  catch(e){ toast(e.message,false); } }
+async function deleteFolder(path){
+  if(!await uiConfirm(`删除文件夹「${path}」?\n\n里面的文档会进回收站,${30} 天内可逐篇恢复。`, {okText:"删除", danger:true})) return;
+  try{ await post("/api/folder/delete",{path}); if(cur && cur.path.startsWith(path+"/")) cur=null; await loadTree(); cur?render():showHome(); toast("已删除"); }
+  catch(e){ toast(e.message,false); } }
+async function renameDoc(path, title){
+  const t = await uiPrompt("重命名文档(只改显示标题,路径和历史不变):", {value:title, okText:"重命名"}); if(!t || t===title) return;
+  try{ await post("/api/doc/rename",{path, title:t}); await loadTree(); if(cur&&cur.path===path) await openDoc(path); }
+  catch(e){ toast(e.message,false); } }
+async function deleteDoc(path){
+  if(!await uiConfirm(`删除「${path}」?\n\n可在回收站恢复(30 天内)。`, {okText:"删除", danger:true})) return;
+  try{ await post("/api/doc/delete",{path}); toast("已删除,可在回收站恢复"); await loadTree(); if(cur&&cur.path===path) await showHome(); else refreshHome(); }
+  catch(e){ toast(e.message,false); } }
 
+// ---------- 文档 ----------
 async function openDoc(path){
-  leaveGalaxy();   // 离开首页星系 → 释放 WebGL 上下文
-  const sameDoc = cur && cur.path === path;   // 重新加载同一篇(删问题/作答/沉淀后)→ 保留右栏当前 tab,别弹回语义问答
+  leaveGalaxy();
+  const same = cur && cur.path===path;
   cur = await api("/api/doc?path="+encodeURIComponent(path));
-  editing = false; viewMode = "read"; editBuf = "";   // 默认阅读模式
-  if(!sameDoc){ railTab = "qa"; tab = "内容"; }          // 仅切换到别的文档才回默认 tab / 右栏
-  const fh=$("#freshHint"); if(fh) fh.style.display="none";   // 刚加载了最新,清掉"有更新"提示
-  chatMsgs = cur.chat_history || []; render(); loadDocs();
-}
-function tabBar(){
-  const raw = (cur.type==="经验"||cur.type==="调研");   // 原始依据(溯源)面向"从 raw 提炼的知识"
-  const n = (cur.sources||[]).length;
-  const tabs = [["内容","内容"]];
-  if(raw) tabs.push(["原始依据", "📎 原始依据"+(n?` (${n})`:'')]);
-  tabs.push(["版本 & diff","修改历史"]);
-  return `<div class="tabs">${tabs.map(([k,label])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${label}</div>`).join("")}</div>`;
-}
-function setTab(t){ tab=t; render(); if(t==="版本 & diff") loadDiff(); }
-
-// --- 原始依据(raw)+ 说明:知识文档的证据来源(溯源)---
-const RAW_ICON = {pdf:'📄',image:'🖼️',video:'🎬',audio:'🎧',table:'📊',doc:'📃',text:'📝',html:'🌐',other:'📎'};
-function rawPanel(d){
-  const mine = d.is_admin || (d.owner && d.owner===me());
-  const srcs = d.sources||[];
-  const rows = srcs.length ? srcs.map(s=>`<div class="rawrow">
-      <span class="rawico">${RAW_ICON[s.type]||'📎'}</span>
-      <div class="rawmeta"><a href="/api/raw/file?path=${encodeURIComponent(cur.path)}&name=${encodeURIComponent(s.name)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b></a>
-        <span class="hint">${(s.size/1024).toFixed(s.size<10240?1:0)} KB · ${esc(s.by||'')} · ${esc(s.date||'')}${s.note?' · '+esc(s.note):''}</span></div>
-      ${mine?`<button class="mini" style="border-color:var(--red);color:var(--red)" onclick="delRaw('${sq(s.name)}')">删</button>`:''}
-    </div>`).join("") : `<p class="muted">还没有原始依据。${mine?'上传 raw 文件(PDF/图片/视频/表格/文档…)作为这份知识的证据来源。':''}</p>`;
-  const uploader = mine ? `<div class="card" style="margin-top:10px">
-      <label>上传原始依据(可多选)</label>
-      <input type="file" id="rawFile" multiple style="margin:4px 0 6px">
-      <input class="txt" id="rawNote" placeholder="这些文件是什么(可选,一句话)">
-      <div class="row" style="margin-top:8px"><button class="primary" onclick="uploadRaw()">⬆ 上传</button></div>
-    </div>` : "";
-  const noteBox = mine
-    ? `<div class="hint" style="margin:2px 0 6px">可直接填写,或从文件导入(追加到下方,记得点保存):
-         <input type="file" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" onchange="importNote(this)" style="margin-left:6px">
-         <span class="hint" id="noteImpStatus"></span></div>
-       <textarea id="noteEd" style="min-height:180px" placeholder="这些 raw 是什么、该怎么读、重点提取什么…(AI 提取时把这段当作上下文与指引)">${esc(d.note||"")}</textarea>
-       <div class="row" style="margin-top:6px"><button class="primary" onclick="saveNote()">保存说明</button></div>`
-    : `<div class="mdbody card">${d.note?mdToHtml(d.note):'<span class="muted">(未填写说明)</span>'}</div>`;
-  const extractBtn = (mine && srcs.length) ? `<div class="row" style="margin:10px 0 4px">
-      <button class="primary" ${state.llm_available?'':'disabled title="需接入 API key"'} onclick="extractRaw()">🧪 从原始依据提取知识文档</button>
-      <span class="hint">AI 只依据下列 raw + 说明生成正文,每条知识点挂可点回原件的来源锚点(编造的出处会被丢弃)。会覆盖当前正文(git 留旧版)。</span>
-    </div>` : "";
-  return `<div class="docscroll">
-    <div class="hint" style="margin-bottom:10px">📎 <b>原始依据</b> = 这份知识的证据来源。知识文档由这些 raw + 下方说明提炼而来,每个知识点可回溯到原件。原始文件存对象存储、不进 git,按项目隔离。</div>
-    ${extractBtn}
-    <h3 style="font-size:15px;margin:4px 0 8px">原始文件</h3>${rows}${uploader}
-    <h3 style="font-size:15px;margin:18px 0 8px">说明<span class="hint"> · 人填:这些 raw 是什么、背景、口径、注意事项</span></h3>${noteBox}
-  </div>`;
-}
-async function uploadRaw(){
-  const inp=$("#rawFile"); if(!inp||!inp.files.length){ toast("先选文件",false); return; }
-  const note=($("#rawNote")&&$("#rawNote").value)||"", files=[...inp.files];
-  toast("上传中…");
-  try{ for(const f of files){
-      const fd=new FormData(); fd.append("path",cur.path); fd.append("note",note); fd.append("file",f);
-      const r=await fetch("/api/raw/upload",{method:"POST",body:fd});
-      if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.detail||("HTTP "+r.status)); }
-    }
-    toast("已上传 "+files.length+" 个 ✓"); await openDoc(cur.path);
-  }catch(e){ toast(e.message,false); }
-}
-async function delRaw(name){
-  if(!await uiConfirm("删除原始依据「"+name+"」?\n(会从证据档移除,git 留痕)")) return;
-  try{ await post("/api/raw/delete",{path:cur.path,name}); toast("已删除 ✓"); await openDoc(cur.path); }
-  catch(e){ toast(e.message,false); }
-}
-async function importNote(input){   // 从文件导入说明(抽文本 → 追加到说明框;说明是提取的上下文/指引)
-  const f=input.files[0]; if(!f) return; const st=$("#noteImpStatus"); if(st) st.textContent="解析中…";
-  try{ const b64=await fileToB64(f); const j=await post("/api/extract",{filename:f.name,b64});
-    const ta=$("#noteEd"); ta.value = (ta.value.trim()? ta.value.trim()+"\n\n":"") + (j.text||"");
-    if(st) st.textContent=`已导入 ${f.name}(${j.chars} 字),记得点「保存说明」`;
-  }catch(e){ if(st) st.textContent=""; toast(e.message,false); } }
-async function saveNote(){
-  try{ await post("/api/note",{path:cur.path,text:$("#noteEd").value}); toast("说明已保存 ✓"); await openDoc(cur.path); }
-  catch(e){ toast(e.message,false); }
-}
-async function extractRaw(){
-  if(!await uiConfirm("从原始依据提取知识文档?\n\nAI 只依据已上传的 raw + 说明生成正文,每条挂来源锚点。会覆盖当前正文(旧版在 git 里可回溯)。")) return;
-  try{ const j = await post("/api/raw/extract", {path:cur.path});
-    let msg = "已提取 ✓ 用了 "+j.chunks+" 个证据块";
-    if(j.dropped) msg += "、丢弃 "+j.dropped+" 个编造出处";
-    if(j.skipped && j.skipped.length) msg += "(视频/音频等 "+j.skipped.length+" 个暂未纳入)";
-    toast(msg); tab="内容"; await openDoc(cur.path);   // 跳到内容看提取结果
-  }catch(e){ toast(e.message,false); }
-}
-
-function actions(){
-  const d = cur;
-  let btns = "";
-  if(d.type==="经验"||d.type==="调研") btns += `<button class="primary" onclick="compile()">⚙ 一键转化 → 工程spec</button>`;
-  if(d.type==="工程转化"){ btns += `<button class="primary" onclick="critic()" title="以零上下文 coding agent 视角通读,挑出要猜/有歧义/缺失的地方(结果进「全篇洞察」)">🔍 完整性检测</button>`;
-    btns += `<button onclick="exportSpec()" title="组装成自包含的可粘贴件(内联契约+约束,去背景散文)喂 coding agent">⬇ 导出 .md</button>`; }
-  else btns += `<button onclick="downloadRaw()" title="导出这一篇的原始 markdown">⬇ 导出 .md</button>`;   // 工程转化导出的是组装后的 spec 包;其余类型是原始 .md
-  if((d.type==="经验"||d.type==="工程转化"||d.type==="调研") && ((d.owner && d.owner===me()) || d.is_admin)){
-    const ok = d.gate && d.gate.passed;   // 定稿=owner 具名担保(🟢),仅 owner 本人/管理员可操作(与后端 403 一致)
-    // 门禁没过也能点,点了弹出"差什么";定稿后再改,状态自动回到 Draft
-    btns += `<button class="${ok?'green':''}" onclick="freeze()" title="${ok?'标记为 🟢 定稿':'点击查看定稿门禁还差什么'}">🔒 定稿${d.status==='Frozen'?'(已定稿)':''}</button>`;
-  }
-  // 归档=侧栏拖拽;起草/新建文件夹=侧栏入口;删除=侧栏文档条悬停 🗑 —— 操作栏只留"对本文档做什么"
-  return `<div class="row" style="margin:10px 0">${btns}</div>`;
-}
-
+  if(!same){ tab="内容"; viewMode="read"; }
+  editBuf = cur.body; chatMsgs = cur.chat_history || [];
+  $("#freshHint").style.display="none";
+  document.body.classList.add("has-doc"); renderTreeList(); render(); }
+function closeDoc(){ goHome(); }
+function goHome(){ if(!state.authenticated) return; cur=null; document.body.classList.remove("has-doc"); renderTreeList(); showHome(); }
 function render(){
-  if(!cur){ return; }
-  document.body.classList.add("has-doc");   // 有文档打开 → 显示右侧面板的拖拽条
-  const d = cur, ro = d.read_only;
-  let head = `<button class="docclose" onclick="closeDoc()" title="关闭文档,返回知识星空">✕</button>
-    <div class="row" style="padding-right:40px"><span class="badge">${d.badge}</span>
-    <b style="font-size:16px" title="${esc(d.path)}">${esc(d.title||d.slug)}</b>
-    <span class="muted">${d.status}</span></div>`;
-  head += actions();
-  head += tabBar();
-  let leftBody = "";
+  if(!cur) return;
+  const d=cur, n=(d.attachments||[]).length;
+  const tabs=[["内容","内容"],["附件","📎 附件"+(n?` (${n})`:"")],["历史","修改历史"]];
+  let h = `<button class="docclose" onclick="closeDoc()" title="关闭,回到知识星空">✕</button>
+    <div class="docheader"><div class="dochead"><b style="font-size:17px">${esc(d.title)}</b>
+      <span class="crumb">📁 ${esc(d.folder||"根目录")}${d.owner?' · 创建者 '+esc(d.owner):''}${d.history&&d.history[0]?' · 最后修改 '+esc(d.history[0].author)+' '+esc(d.history[0].date):''}</span></div>
+      <div class="tabs">${tabs.map(([k,l])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${l}</div>`).join("")}</div></div>
+    <div class="doctabbody">`;
   if(tab==="内容"){
-    const vm = ro ? "read" : viewMode;   // 历史只读版恒为阅读
-    let col = "";
-    if(!ro){
-      col += `<div class="row" style="margin:2px 0 12px;flex:0 0 auto">
-        <div class="vmtabs">
-          <span class="vmtab ${vm==='read'?'sel':''}" onclick="setView('read')">📖 阅读</span>
-          <span class="vmtab ${vm==='split'?'sel':''}" onclick="setView('split')">🔀 分栏</span>
-          <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span>
-        </div>
-      </div>`;
-    }
-    if(vm==='edit'){
-      col += editorBox();
-    } else if(vm==='split'){
-      col += `<div class="splitview"><div class="editpane">${editorBox()}</div><div class="mdbody read-pane" id="splitPreview">${mdToHtml(editBuf||d.raw)}</div></div>`;
-    } else {
-      col += `<div class="mdbody read-pane docscroll">${mdToHtml(d.raw)}</div>`;   // 默认:渲染阅读
-    }
-    leftBody = col;
-  } else if(tab==="原始依据"){
-    leftBody = rawPanel(d);
-  } else if(tab==="版本 & diff"){
-    leftBody = `<div id="diffArea" class="docscroll"><p class="muted">加载中…</p></div>`;
-  }
-  // 左列 = 标题+操作+tab+正文(各自滚动);右列 = AI+留言 全高侧栏(顶到标题、用满上方空间)
-  $("#content").innerHTML = `<div class="docheader">${head}</div><div class="doctabbody">${leftBody}</div>`;
-  $("#rail").innerHTML = railView(d);   // 右侧栏是 main 的独立第 3 列(顶到顶、抵到右)
-  if(tab==="内容" && !editing){ const l=$("#chatLog"); if(l) l.scrollTop=l.scrollHeight; }
-}
-
-function editorBox(){
-  return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value;syncSplitPreview()">${esc(editBuf)}</textarea>
-    <div class="row edfoot"><button class="primary" onclick="save()">保存</button>
-    <button onclick="setView('read')">取消</button>
-    <span class="hint">保存即记一次 git 版本(作者=右上"我是")。多人改同一篇靠 git 历史区分。</span></div></div>`;
-}
-function setView(m){
-  if(m!=="read" && !editBuf) editBuf = cur.raw;   // 进入编辑/分栏:载入工作缓冲
-  viewMode = m; editing = (m!=="read"); render();
-}
-function syncSplitPreview(){ if(viewMode!=="split") return; const p=$("#splitPreview"); if(p) p.innerHTML = mdToHtml(editBuf); }
-function startEdit(){ setView("edit"); }
-async function save(){ const raw = $("#ed").value;
-  try{
-    await post("/api/save", {path:cur.path, raw, base_hash:cur.content_hash});
-    toast("已保存并记一次版本(作者="+me()+")✓"); await openDoc(cur.path);
-  }catch(e){
-    if(e.message.includes("别人")){
-      // 冲突:绝不丢稿——你的文字仍在编辑器里(不 openDoc、不清空)。让你选覆盖还是保留后自行合并。
-      const go = await uiConfirm("⚠ 别人在你编辑期间也改了这篇。\n\n你的修改还留在编辑器里,没有丢。\n\n· 覆盖保存:用你现在这版覆盖(会盖掉对方的改动)\n· 取消:先保留你的文字,去「版本 & diff」看对方改了啥,再手动合并", {okText:"覆盖保存", danger:true});
-      if(go){
-        try{ const latest = await api("/api/doc?path="+encodeURIComponent(cur.path));
-          await post("/api/save", {path:cur.path, raw, base_hash:latest.content_hash});
-          toast("已覆盖保存 ✓"); await openDoc(cur.path);
-        }catch(e2){ toast(e2.message,false); }
-      } else { toast("已保留你的修改(未提交);对方版本未改动"); }
-    }
-    else toast(e.message,false);
-  } }
-
-async function loadDiff(){
-  const area = $("#diffArea"); if(!area) return;
-  const hist = cur.history||[];
-  let h = `<div class="card"><b>修改历史</b>
-    <div class="hint">每次起草/编辑/沉淀都自动存一版(谁、何时、改了啥)——自动记录,无需手动管理。点某一版看它改了什么,或「还原」到那一版。</div>`;
-  if(!hist.length) h += `<p class="muted">暂无修改记录。</p>`;
-  else h += `<table style="width:100%;font-size:13px">${hist.map((c,i)=>`<tr class="commitRow" data-rev="${c.rev}" onclick="showCommit('${c.rev}')" style="cursor:pointer">
-     <td><code>${c.short}</code></td><td>${esc(c.date)}</td><td>${esc(c.author)}</td><td>${esc(c.subject)}</td>
-     <td style="text-align:right;white-space:nowrap">${i===0?'<span class="muted">当前版</span>':`<button onclick="event.stopPropagation();restoreTo('${c.rev}','${c.short}')">↩ 还原</button>`}</td></tr>`).join("")}</table>`;
-  h += `</div>`;
-  area.innerHTML = h + `<div class="card"><b>这一版改了什么</b>
-    <div class="hint">绿=新增内容,红=删除内容。整篇评审摘要在「提交评审」里看。</div>
-    <div id="sem"><p class="muted">${hist.length?'加载中…':'选一版查看'}</p></div></div>`;
-  if(hist.length) showCommit(hist[0].rev);   // 默认展示最新一版的改动
-}
-async function showCommit(rev){
-  document.querySelectorAll('.commitRow').forEach(r=>{ r.style.background = r.dataset.rev===rev ? 'var(--panel2)' : ''; });
-  const sem = $("#sem"); if(!sem) return;
-  sem.innerHTML = `<p class="muted">加载中…</p>`;
-  try {
-    const j = await api(`/api/diff?path=${encodeURIComponent(cur.path)}&rev=${encodeURIComponent(rev)}`);
-    sem.innerHTML = j.raw ? renderDiff(j.raw) : `<p class="muted">(这一版对本文件无改动)</p>`;
-  } catch(e){ sem.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
-}
-// 把 git 文本 diff 渲染成普通人能看懂的"增/删"视图:绿=加,红=减,灰=未变;隐藏 git 元数据
+    const vm = can("write") ? viewMode : "read";
+    h += `<div class="row" style="margin:0 0 12px">
+      <div class="vmtabs w"><span class="vmtab ${vm==='read'?'sel':''}" onclick="setView('read')">📖 阅读</span>
+        <span class="vmtab ${vm==='split'?'sel':''}" onclick="setView('split')">🔀 分栏</span>
+        <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span></div>
+      <span style="flex:1"></span><button class="mini" onclick="downloadMd()">⬇ 导出 .md</button></div>`;
+    if(vm==="edit") h += editorBox();
+    else if(vm==="split") h += `<div class="splitview"><div class="editpane">${editorBox()}</div><div class="mdbody read-pane" id="splitPreview">${mdToHtml(editBuf)}</div></div>`;
+    else h += `<div class="mdbody read-pane docscroll">${mdToHtml(d.body)}</div>`;
+  } else if(tab==="附件") h += attachView(d);
+  else h += `<div class="docscroll" id="histArea">${histView(d)}</div>`;
+  $("#content").innerHTML = h + `</div>`;
+  renderRail(); }
+function setTab(t){ tab=t; render(); }
+function setView(m){ if(viewMode!=="read" && m==="read" && editBuf!==cur.body && !confirm("有未保存的修改,放弃吗?")) return;
+  if(m!=="read" && viewMode==="read") editBuf=cur.body; viewMode=m; render(); const e=$("#ed"); if(e) e.focus(); }
+function editorBox(){ return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value;syncPreview()" spellcheck="false">${esc(editBuf)}</textarea>
+  <div class="row edfoot"><button class="primary" onclick="saveDoc()">保存</button><button onclick="editBuf=cur.body;viewMode='read';render()">取消</button>
+  <span class="hint">保存 = 一次署名提交,可在「修改历史」还原。</span></div></div>`; }
+function syncPreview(){ const p=$("#splitPreview"); if(p) p.innerHTML=mdToHtml(editBuf); }
+async function saveDoc(){
+  try{ await post("/api/save",{path:cur.path, body:editBuf, base_hash:cur.content_hash});
+    toast("已保存 ✓"); viewMode="read"; await openDoc(cur.path); loadTree(); _lastVersion = await _fetchVersion(); }
+  catch(e){
+    if(e.status===409){ const ok = await uiConfirm("这篇文档在你编辑期间被别人改过了。\n\n「加载最新」会丢掉你的修改(建议先复制);「取消」继续编辑。", {okText:"加载最新"});
+      if(ok){ viewMode="read"; await openDoc(cur.path); } }
+    else toast(e.message,false); } }
+function downloadMd(){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([cur.body],{type:"text/markdown"}));
+  a.download=(cur.title||"doc")+".md"; a.click(); }
+const ICON = {pdf:'📄',image:'🖼️',video:'🎬',audio:'🎧',table:'📊',doc:'📃',text:'📝',html:'🌐',other:'📎'};
+function attachView(d){
+  const url = a => `/api/attachment?path=${encodeURIComponent(d.path)}&name=${encodeURIComponent(a.name)}`;
+  let h = `<p class="hint">附件是这篇知识的原始依据(PDF、图片、表格、网页…)。AI 回答时会按需读取其中的文字。</p>
+    <div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
+      <button class="primary" onclick="$('#upfile').click()">＋ 上传附件</button></div><div class="docscroll">`;
+  h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ICON[a.type]||'📎'}</span>
+      <div class="rawmeta"><a href="${url(a)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="hint">${(a.size/1024).toFixed(1)} KB</span></div>
+      <button class="mini w" onclick="detach('${sq(a.name)}')">删除</button></div>`).join("") || `<p class="muted">还没有附件。</p>`;
+  return h + `</div>`; }
+async function uploadFiles(input){
+  for(const f of input.files){ const fd=new FormData(); fd.append("path",cur.path); fd.append("file",f);
+    try{ aiBusy("上传 "+f.name); await api("/api/attachment/upload",{method:"POST", body:fd}); }catch(e){ toast(e.message,false); } finally{ aiDone(); } }
+  toast("已上传 ✓"); await openDoc(cur.path); tab="附件"; render(); }
+async function detach(name){ if(!await uiConfirm(`删除附件「${name}」?`, {okText:"删除", danger:true})) return;
+  try{ await post("/api/attachment/delete",{path:cur.path, name}); await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
+function histView(d){
+  const hs=d.history||[]; if(!hs.length) return `<p class="muted">还没有提交历史。</p>`;
+  return `<p class="hint">每次保存都是一个署名版本。点一条看这一版改了什么;训练者可以把文档还原到任一版(还原本身也是一个新版本)。</p>`
+    + hs.map((c,i)=>`<div class="card" style="cursor:pointer" onclick="showCommit('${c.rev}','${sq(c.short)}')"><b>${esc(c.subject)}</b>
+      <div class="hint">${esc(c.author)} · ${esc(c.date)} · <code>${esc(c.short)}</code>${i===0?' · 当前版本':''}</div></div>`).join(""); }
+async function showCommit(rev, short){
+  const j = await api(`/api/diff?path=${encodeURIComponent(cur.path)}&rev=${rev}`);
+  showModal(`<style>.modal{width:min(900px,96vw)}</style><h3>版本 ${esc(short)}</h3>${renderDiff(j.diff)}
+    <div class="modalfoot"><button class="primary w" onclick="restoreTo('${rev}','${sq(short)}')">还原到这一版</button></div>`); }
+async function restoreTo(rev, short){
+  if(!await uiConfirm(`把文档还原到 ${short}?\n\n当前内容不会丢:还原会作为新版本提交,随时可再还原回来。`, {okText:"还原"})) return;
+  try{ await post("/api/restore_to",{path:cur.path, rev}); closeModal(); toast("已还原 ✓"); await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
 function renderDiff(raw){
   let add=0, del=0; const rows=[];
-  for(const line of raw.split("\n")){
+  for(const line of (raw||"").split("\n")){
     if(/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)) continue;
     if(line.startsWith("@@")){ if(rows.length) rows.push(`<div class="gap">⋯ 中间未改动部分省略 ⋯</div>`); continue; }
     if(line.startsWith("+")){ add++; rows.push(`<div class="dl add"><span class="sgn">＋</span><span class="txt">${esc(line.slice(1))||" "}</span></div>`); }
     else if(line.startsWith("-")){ del++; rows.push(`<div class="dl del"><span class="sgn">－</span><span class="txt">${esc(line.slice(1))||" "}</span></div>`); }
-    else { rows.push(`<div class="dl ctx"><span class="sgn"></span><span class="txt">${esc(line.slice(line.startsWith(" ")?1:0))}</span></div>`); }
+    else rows.push(`<div class="dl ctx"><span class="sgn"></span><span class="txt">${esc(line.slice(line.startsWith(" ")?1:0))}</span></div>`);
   }
-  const sum = `<p class="diffsum">这一版:<span class="plus">＋新增 ${add} 行</span> · <span class="minus">－删除 ${del} 行</span></p>`;
-  return sum + `<div class="diff">${rows.join("")}</div>`;
-}
-async function restoreTo(rev, short){
-  if(!await uiConfirm(`确认把本文档还原到版本 ${short}?\n\n当前内容会被该版本覆盖(但不会丢失——还原本身也是一次新版本,可再还原回来)。`, {okText:"还原", danger:true})) return;
-  try{
-    const j = await post("/api/restore_to", {path:cur.path, rev});
-    if(j.changed===false){ toast("该版本与当前内容一致,无需还原"); return; }
-    toast("已还原到 "+short+" ✓");
-    await openDoc(cur.path); setTab("版本 & diff");
-  }catch(e){ toast(e.message,false); }
-}
+  return `<p class="diffsum">这一版:<span class="plus">＋${add} 行</span> · <span class="minus">－${del} 行</span></p><div class="diff">${rows.join("")}</div>`; }
 
-// 右侧栏统一 tab:语义问答 / 全篇洞察 / 留言提问 —— 一个 tab 条切换,不堆叠混在一起
-function railView(d){
-  const n = (d.questions||[]).length;
-  const tabs = `<div class="cptabs">
-      <div class="cptab ${railTab==='qa'?'sel':''}" onclick="railTab='qa';render()">💬 语义问答</div>
-      <div class="cptab ${railTab==='insight'?'sel':''}" onclick="railTab='insight';render()">🔍 全篇洞察</div>
-      <div class="cptab ${railTab==='links'?'sel':''}" onclick="railTab='links';render()">🔗 建议关联</div>
-      <div class="cptab ${railTab==='questions'?'sel':''}" onclick="railTab='questions';render()">📝 留言提问${n?` ${n}`:''}</div>
-    </div>`;
-  // qa 用 chatView(自身 flex 列:消息填满滚动 + 输入置底);洞察/关联/留言整体滚动
-  const inner = (railTab==="qa") ? chatView()
-              : `<div class="railscroll">${railTab==="insight" ? insightView() : railTab==="links" ? linksView(d) : questionsView(d)}</div>`;
-  return relatedView(d) + tabs + `<div class="railcontent">${inner}</div>`;
-}
-function insightView(){
-  if(cur.read_only) return `<div class="hint">🔒 历史版只读;切到「当前」看全篇洞察。</div>`;
-  if(!state.llm_available) return `<div class="hint">需先接入 API key 才能生成洞察。</div>`;
-  const c = insightCache[cur.path];
-  if(!c) return `<div class="hint" style="margin-bottom:8px">AI 通读全文,给出摘要 + 可完善建议(只读,不写入文档)。</div>
-    <button class="primary" onclick="genInsight()">✨ 生成全篇洞察</button>`;
-  let h = `<div class="row" style="justify-content:space-between;align-items:center"><b>📄 AI 摘要</b><button class="mini" onclick="genInsight()">↻ 重算</button></div>
-    <div class="card mdbody" style="margin:6px 0 14px">${mdToHtml(c.summary||"(无)")}</div>
-    <b>🔧 可完善建议(缺什么料)</b>`;
-  h += (c.suggestions && c.suggestions.length)
-    ? `<div style="margin-top:6px">` + c.suggestions.map(s=>`<div class="card" style="margin:6px 0">💡 ${esc(s)}</div>`).join("") + `</div>`
-    : `<p class="muted" style="margin-top:6px">没有明显缺口 —— 这篇比较完整。</p>`;
-  return h;
-}
-async function genInsight(){
-  try{ const j = await post("/api/insight", {path:cur.path}); insightCache[cur.path] = j; render(); toast("洞察已生成 ✓"); }
-  catch(e){ toast(e.message,false); }
-}
-function chatView(){
-  let h = chatEdit && can("write")
-    ? `<div class="hint" style="flex:0 0 auto;margin:0 0 6px">✏️ 修改模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」里查看和还原。</div>`
-    : `<div class="hint" style="flex:0 0 auto;margin:0 0 6px">💬 问答模式:只回答,<b>不会写入文档</b>。${can("write")?'要让 AI 动手改,切到「✏️ 修改」。':''}</div>`;
-  h += `<div id="chatLog" style="flex:1;min-height:0;overflow:auto;margin:0 0 8px;display:flex;flex-direction:column;gap:8px">`;
-  if(!chatMsgs.length) h += `<p class="muted">还没对话。问点什么,比如"这篇缺了哪些关键信息?""帮我把'结果'段写得更可证伪"。</p>`;
-  chatMsgs.forEach(m=>{
-    const mine = m.role==="user";
-    const jumps = (!mine && !cur.read_only && m.matched && m.matched.length)
-      ? `<div class="hint" style="margin-top:8px">📍 命中段落(点击跳到编辑器对应位置):</div>
-         <div class="row">${m.matched.map(hh=>`<button class="mini" onclick="jumpToSection('${esc(hh).replace(/'/g,"\\'")}')">${esc(hh)}</button>`).join("")}</div>`
-      : "";
-    const websrc = (!mine && m.web && m.web.length)
-      ? `<div class="hint" style="margin-top:8px">🌐 联网来源:</div>
-         <div class="row" style="flex-wrap:wrap;gap:4px">${m.web.map(w=>`<a class="srcchip" href="${esc(w.url)}" target="_blank" rel="noopener" title="${esc(w.url)}">🌐 ${esc((w.title||w.url).slice(0,42))}</a>`).join("")}</div>`
-      : "";
-    h += `<div class="chatmsg ${mine?'me':'ai'}" style="${m._pending?'opacity:.6':''}">
-      <div class="meta">${mine?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div><div class="cbubble"><div style="white-space:pre-wrap">${esc(m.content)}</div>${jumps}${websrc}</div></div>`;
-  });
-  h += `</div>`;
-  if(cur.read_only){
-    h += `<div class="hint" style="flex:0 0 auto">🔒 历史版只读;对话不分版本,切到「当前」可继续对话。</div>`;
-  } else {
-    h += `<div class="row" style="flex:0 0 auto"><input class="txt" id="chatInput" autocomplete="off" autocorrect="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?'问点什么…(Enter 发送)':'需先接入 API key'}"
+// ---------- 文档对话(右栏):问答 / 修改 ----------
+function citeChips(text, sources){
+  return mdToHtml(text||"").replace(/\[来源\s*(\d+)\]/g,(m,n)=>{ const s=(sources||[])[n-1];
+    return s ? `<span class="cite" title="${escA(s.title+' · '+(s.heading||''))}" onclick="openDoc('${sq(s.path)}')"><i class="anum">${n}</i>${esc(s.title)}</span>` : m; }); }
+function renderRail(){
+  const edit = chatMode==="edit" && can("write");
+  let h = `<h4 style="display:flex;align-items:center;gap:8px">🤖 AI 助手<span style="flex:1"></span>${chatMsgs.length?'<button class="mini" onclick="clearChat()">清空</button>':''}</h4>
+    <div class="hint" style="flex:0 0 auto;margin:0 0 8px">${edit
+      ? '✏️ 修改模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」还原。'
+      : '💬 问答模式:只回答,不改文档。'+(can("write")?'要让 AI 动手改,切到「✏️ 修改」。':'')}</div>
+    <div class="railscroll" id="chatScroll" style="display:flex;flex-direction:column;gap:8px">`;
+  if(!chatMsgs.length) h += `<p class="muted">问点什么,比如「这篇的结论是什么?」${can("write")?'或在修改模式下说「把限流改成每秒 800」。':''}</p>`;
+  chatMsgs.forEach(m=>{ const me=m.role==="user";
+    h += `<div class="chatmsg ${me?'me':'ai'}" style="${m._pending?'opacity:.6':''}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
+      <div class="cbubble ${me?'':'mdbody'}">${me?esc(m.content):citeChips(m.content, m.sources)}</div></div>`; });
+  h += `</div><div class="row" style="flex:0 0 auto;margin-top:10px;flex-wrap:nowrap">
+    <input class="txt" id="chatInput" autocomplete="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…':'问点什么…'):'未接入模型'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
-      ${can("write") ? `<span class="seg" title="问答:只回答,不动文档。修改:AI 按你的话直接改这篇文档并提交(可在「修改历史」里还原)">
-        <span class="${chatEdit?'':'sel'}" onclick="setChatEdit(false)">💬 问答</span><span class="${chatEdit?'sel':''}" onclick="setChatEdit(true)">✏️ 修改</span></span>` : ""}
-      <button id="webBtn" class="${chatWeb?'green':''}" ${state.llm_available?'':'disabled'} onclick="toggleWeb()" title="联网:让 AI 用网页搜索补充/核实,回复附来源(只这轮问答用,不写入文档)">🌐 联网${chatWeb?' ✓':''}</button>
-      <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button>
-      ${chatMsgs.length?'<button onclick="clearChat()">清空</button>':''}</div>`;
-  }
-  return h;
-}
-function jumpToSection(heading){
-  // 进入编辑器并定位到该段标题,方便直接改
-  if(viewMode!=="edit"){ tab="内容"; setView("edit"); }
-  setTimeout(()=>{
-    const ta=$("#ed"); if(!ta) return; ta.focus();
-    const idx = ta.value.indexOf(heading);
-    if(idx>=0){
-      ta.setSelectionRange(idx, idx+heading.length);
-      ta.scrollTop = (idx/Math.max(1,ta.value.length))*ta.scrollHeight;
-    } else { toast("没在文档里找到该段标题(可能已被改名)",false); }
-  }, 80);
-}
-
-function toggleWeb(){   // 不整块重渲染(保住输入框里已打的字):只更新按钮外观
-  chatWeb=!chatWeb; const b=$("#webBtn");
-  if(b){ b.classList.toggle('green',chatWeb); b.textContent='🌐 联网'+(chatWeb?' ✓':''); }
-}
-let chatEdit=false;
-function setChatEdit(on){ chatEdit=on; const v=($("#chatInput")||{}).value||""; render(); const i=$("#chatInput"); if(i){ i.value=v; i.focus(); } }
+    ${can("write")?`<span class="seg"><span class="${edit?'':'sel'}" onclick="setChatMode('ask')">💬 问答</span><span class="${edit?'sel':''}" onclick="setChatMode('edit')">✏️ 修改</span></span>`:''}
+    <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div>`;
+  const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
+function setChatMode(m){ const v=($("#chatInput")||{}).value||""; chatMode=m; renderRail(); const i=$("#chatInput"); if(i){ i.value=v; i.focus(); } }
 async function sendChat(){
-  const inp=$("#chatInput"); if(!inp) return; const text=inp.value.trim(); if(!text) return;
-  if(!state.llm_available){ toast("先接入 API key",false); return; }
-  chatMsgs.push({role:"user", content:text});
-  chatMsgs.push({role:"assistant", content:chatWeb?"…联网查证中":"…思考中", _pending:true});
-  render();
-  try{
-    // 带上 matched(命中段落)/web(联网来源)一起回传 → 后端持久化 → 切文档/刷新后跳转入口不丢
-    const hist = chatMsgs.filter(m=>!m._pending).map(m=>({role:m.role, content:m.content, matched:m.matched, web:m.web}));
-    if(chatEdit && can("write")){   // 修改模式:agent 读文档 → 精确替换 → 提交;改完重新载入这篇
-      const j = await post("/api/chat/edit", {path:cur.path, text});
-      toast(j.edited ? `已修改 ${j.edited} 处并提交 ✓` : "这次没有改动文档", !!j.edited || undefined);
-      await openDoc(cur.path); return;
-    }
-    const j = await post("/api/chat", {path:cur.path, messages:hist, web:chatWeb});
-    chatMsgs = chatMsgs.filter(m=>!m._pending);
-    chatMsgs.push({role:"assistant", content:j.reply, matched:j.matched||[], web:j.web||[]});
-  }catch(e){ chatMsgs = chatMsgs.filter(m=>!m._pending); toast(e.message,false); }
-  render();
-  setTimeout(()=>{ const i=$("#chatInput"); if(i) i.focus(); }, 30);
-}
+  const inp=$("#chatInput"), text=(inp.value||"").trim(); if(!text) return;
+  const mode = chatMode==="edit" && can("write") ? "edit" : "ask", path=cur.path;
+  chatMsgs.push({role:"user", content:text}, {role:"assistant", content: mode==="edit"?"…修改中":"…思考中", _pending:true}); renderRail();
+  try{ const j = await post("/api/chat",{path, text, mode}, mode==="edit"?"AI 修改文档中":"AI 思考中");
+    if(j.edited){ toast(`已修改 ${j.edited} 处并提交 ✓`); await openDoc(path); loadTree(); _lastVersion = await _fetchVersion(); return; }
+    chatMsgs = chatMsgs.filter(m=>!m._pending); chatMsgs.push({role:"assistant", content:j.reply, sources:j.sources}); renderRail(); }
+  catch(e){ chatMsgs = chatMsgs.filter(m=>!m._pending); renderRail(); toast(e.message,false); } }
+async function clearChat(){ await post("/api/chat/clear",{path:cur.path}); chatMsgs=[]; renderRail(); }
 
-async function clearChat(){
-  try{ await post("/api/chat/clear", {path:cur.path}); }catch(e){ toast(e.message,false); }
-  chatMsgs=[]; render();
-}
-
-function relatedView(d){   // 互联(读时投影):本文挂载/提及的 canonical 决策锚点,点开看单一事实源
-  if(!d.related || !d.related.length) return "";
-  return `<div class="card" style="margin-bottom:12px">
-    <h4 style="margin:0 0 4px">🔗 相关决策锚点</h4>
-    <div class="hint" style="margin-bottom:6px">本文挂载或提及的 canonical 决策(单一事实源),点开跳转:</div>
-    ${d.related.map(r=>`<div style="margin:6px 0">
-      <a onclick="openDoc('${esc(r.page)}')" style="cursor:pointer;color:var(--green);font-weight:600">${esc(r.anchor)}</a>
-      <span class="meta"> · ${r.mounted?'挂载':'提及'}</span>
-      ${r.conclusion?`<br><span class="hint">${esc(r.conclusion)}</span>`:''}</div>`).join("")}
-  </div>`;
-}
-
-// 建议关联:系统自动发现"该连的关系"(确定性、无 LLM),人一键采纳才写回文档、连成星座边
-function linksView(d){
-  if(d.read_only) return `<div class="hint">🔒 历史版只读;切到「当前」看关联建议。</div>`;
-  const mine = d.is_admin || (d.owner && d.owner===me());
-  const c = suggestCache[cur.path];
-  if(c===undefined){ if(!_suggestLoading.has(cur.path)){ _suggestLoading.add(cur.path); loadSuggest(cur.path); }
-    return `<div class="hint">正在分析该连的关系…</div>`; }
-  if(c && c.__err){ const notfound=/HTTP 404|not found/i.test(c.__err);
-    return `<div class="hint">分析失败:${esc(c.__err)}。<a onclick="delete suggestCache['${sq(cur.path)}'];render()" style="cursor:pointer;color:var(--acc)">重试</a>`
-      + (notfound?`<br><span style="color:var(--yellow)">接口不存在 —— 你的 <code>kb serve</code> 可能是旧进程(改了后端没重启)。请 Ctrl-C 后重新启动服务。</span>`:'') + `</div>`; }
-  let h = `<div class="hint" style="margin-bottom:8px">系统按<b>内容相似 / 共享决策锚点</b>自动发现的候选(确定性、无 LLM)。<b>采纳才会写回文档、在星图上连成线</b>——不采纳不动你的文档。</div>`;
-  h += `<h4 style="margin:10px 0 4px">🟢 挂到决策锚点</h4>`;
-  h += c.anchors.length ? c.anchors.map(a=>`<div class="card" style="margin:6px 0">
-      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
-        <div><a onclick="openDoc('${sq(a.page)}')" style="cursor:pointer;color:var(--green);font-weight:600">${esc(a.anchor)}</a>
-          <div class="hint">${esc(a.why)}${a.conclusion?' · '+esc(a.conclusion):''}</div></div>
-        ${mine?`<button class="mini primary" onclick="adoptAnchor('${sq(a.anchor)}')">＋挂载</button>`:''}
-      </div></div>`).join("") : `<p class="muted" style="margin:2px 0 8px">没有可挂的决策锚点。</p>`;
-  h += `<h4 style="margin:14px 0 4px">🟡 关联相关文档</h4>`;
-  h += c.docs.length ? c.docs.map(x=>`<div class="card" style="margin:6px 0">
-      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
-        <div><a onclick="openDoc('${sq(x.path)}')" style="cursor:pointer;color:var(--acc);font-weight:600">${esc(x.title)}</a>
-          <div class="hint">${esc(x.why)} · 相关度 ${x.score}</div>
-          ${x.snippet?`<div class="hint" style="opacity:.85">${esc(x.snippet)}</div>`:''}</div>
-        ${mine?`<button class="mini primary" onclick="adoptDoc('${sq(x.path)}')">＋关联</button>`:''}
-      </div></div>`).join("") : `<p class="muted" style="margin:2px 0 8px">没有发现明显相关的其它文档。</p>`;
-  if(!mine) h += `<div class="hint" style="margin-top:8px">只有 owner / 管理员能采纳(采纳会写回文档)。</div>`;
-  return h;
-}
-async function loadSuggest(path){
-  try{ suggestCache[path] = await api("/api/link/suggest?path="+encodeURIComponent(path)); }
-  catch(e){ suggestCache[path] = {__err: e.message || String(e)}; }
-  _suggestLoading.delete(path); if(cur && cur.path===path) render();
-}
-async function adoptAnchor(anchor){
-  try{ const j = await post("/api/link/anchor", {path:cur.path, anchor});
-    toast(j.added?`已挂载锚点『${anchor}』✓`:`已挂过『${anchor}』`);
-    delete suggestCache[cur.path]; await openDoc(cur.path);   // 重载:相关锚点面板 + 星图随之更新
-  }catch(e){ toast(e.message,false); }
-}
-async function adoptDoc(target){
-  try{ const j = await post("/api/link/doc", {path:cur.path, target});
-    toast(j.added?"已关联 ✓":"已关联过");
-    delete suggestCache[cur.path]; await openDoc(cur.path);
-  }catch(e){ toast(e.message,false); }
-}
-function questionsView(d){
-  const ro = d.read_only;
-  let h = ro ? `<div class="hint" style="margin-bottom:6px">· ${esc(curVersion)} 快照</div>` : "";
-  if(!ro) h += `<div class="row" style="margin:2px 0 8px"><button onclick="openNewQ()">＋ 新留言/提问</button></div>
-    <div class="hint" style="margin-bottom:8px"><b>团队交互区</b>:对正文有疑问就在这里问同事,谁清楚谁答;<b>回答即完成</b>,owner 觉得有价值可「沉淀」进正文(可选)。AI 的完善建议在「全篇洞察」里,不占这里。</div>`;
-  else h += `<div class="hint" style="margin-bottom:8px">🔒 这是 ${esc(curVersion)} 冻结时的留言&提问快照,只读。</div>`;
-  if(!d.questions.length) h += `<p class="muted">暂无留言/提问。</p>`;
-  const owner = d.is_admin || (d.owner && d.owner===me());   // owner 或管理员
-  d.questions.forEach(q=>{
-    const tag = q.status==="resolved" ? '✅ 已沉淀入正文' : (q.status==="answered" ? '✓ 已回答' : '🟡 待回答');
-    h += `<div class="q"><div><b>${esc(q.id)}</b> ${esc(q.question)}
-      <span class="meta">${tag}${q.blocks_freeze?' · 🔴阻塞冻结':''}</span></div>`;
-    if(q.answer){
-      h += `<div style="margin-top:6px;padding:8px 10px;background:var(--panel2);border-radius:6px">
-        <div class="meta">✍ ${esc(q.answered_by||'?')} 作答:</div>
-        <div style="white-space:pre-wrap">${esc(q.answer)}</div></div>`;
-    }
-    if(!ro){   // 历史版只读:不显示作答/沉淀/删除
-      let btns = "";
-      if(q.status!=="resolved") btns += `<button onclick="answerQ('${q.id}')">${q.answer?'修改作答':'作答'}</button>`;
-      if(owner && q.answer && q.status!=="resolved")
-        btns += `<button class="primary" ${state.llm_available?'':'disabled title="需接入 API key"'} onclick="deposit('${q.id}')">沉淀进文档</button>`;
-      // owner / 发起人 / 管理员 可删除提问
-      if(owner || q.raised_by_user===me())
-        btns += `<button onclick="delQ('${q.id}')" style="border-color:var(--red);color:var(--red)">🗑 删除</button>`;
-      if(btns) h += `<div class="row" style="margin-top:6px">${btns}</div>`;
-    }
-    h += `</div>`;
-  });
-  return h;
-}
-
-// --- actions ---
-async function compile(){ if(!state.llm_available){ toast("先接入 API key",false); return; }
-  const st = cur.type;   // 经验 或 调研 都可转化
-  try{ const j = await post("/api/compile", {slug:cur.slug, src_type:st});
-    toast("已生成 "+j.path+" ✓"); await loadDocs(); await openDoc(j.path);
-  }catch(e){ if(e.message.includes("未冻结")){ if(await uiConfirm(e.message+"\n\n要用草稿强制编译吗?")){
-      const j=await post("/api/compile",{slug:cur.slug,src_type:st}); await loadDocs(); await openDoc(j.path);} }
-    else toast(e.message,false); } }
-
-async function critic(){ if(!state.llm_available){ toast("先接入 API key",false); return; }
-  toast("完整性检测中(结果进「全篇洞察」)…");
-  try{ const j = await post("/api/critic", {slug:cur.slug});
-    if(!j.available){ toast("LLM 不可用",false); return; }
-    insightCache[cur.path] = j; railTab = "insight"; render();   // 发现进全篇洞察,不再建开放问题
-    toast("完整性检测完成,见右侧「全篇洞察」✓");
-  }catch(e){ toast(e.message,false); } }
-
-// --- 顶栏检索框:输入=实时全库词法检索(下拉);回车=让 AI 跨文档作答(开检索面板给答案留空间)---
-let _navTimer=null;
-function navSearch(){ clearTimeout(_navTimer); _navTimer=setTimeout(_navDoSearch, 220); }
-async function _navDoSearch(){
-  const q=($("#navsearch").value||"").trim(), drop=$("#navsearchDrop"); if(!drop) return;
-  if(!q){ drop.style.display="none"; drop.innerHTML=""; return; }
-  try{ const j = await api("/api/search?q="+encodeURIComponent(q)); const docs=j.docs||[];
-    drop.innerHTML = (docs.length ? docs.map(d=>
-        `<div class="navhit" onclick="navOpen('${sq(d.path)}')"><b>📄 ${esc(d.title)}</b> <span class="meta">· ${esc(d.heading)}</span><span class="hint">${esc(d.snippet)}</span></div>`).join("")
-      : `<div class="navhit muted">没搜到相关内容</div>`)
-      + `<div class="navhit navask" onclick="navAsk()">🤖 让 AI 跨文档作答「${esc(q)}」(回车)</div>`;
-    drop.style.display="block";
-  }catch(e){}
-}
-function navSearchKey(e){ if(e.key==='Enter'){ e.preventDefault(); navAsk(); } else if(e.key==='Escape'){ const d=$("#navsearchDrop"); if(d) d.style.display="none"; } }
-function navOpen(path){ const d=$("#navsearchDrop"); if(d) d.style.display="none"; $("#navsearch").value=""; openDoc(path); }
-function navAsk(){ const q=($("#navsearch").value||"").trim(); if(!q) return;
-  const d=$("#navsearchDrop"); if(d) d.style.display="none";
-  $("#navsearch").value=""; askOnMap(q); }   // 回车 → 在星图答案板上作答
-document.addEventListener("click", e=>{ const w=$("#navSearchWrap"); const d=$("#navsearchDrop");
-  if(w && d && !w.contains(e.target)) d.style.display="none"; });
-
-// --- 全库检索 / 问知识库(面板:AI 作答 + 出处)---
-function openSearch(){
-  showModal(`<h3>🔎 全库检索 / 问知识库</h3>
-    <p class="hint">按<b>内容</b>搜全部文档(经验/调研/工程转化/契约/canonical);或让 AI 跨文档回答、带出处。</p>
-    <input class="txt" id="skq" placeholder="输入关键词或问题…" autocomplete="off"
-      oninput="searchKB()" onkeydown="if(event.key==='Enter'){event.preventDefault();askKB();}">
-    <div class="row" style="margin:8px 0">
-      <button class="primary" ${state.llm_available?'':'disabled title="需接入 API key"'} onclick="askKB()">🤖 问知识库(AI 作答)</button>
-      <span class="hint">打字=实时检索;回车=让 AI 作答</span></div>
-    <div id="skAns"></div><div id="skHits"></div>`);
-  setTimeout(()=>{ const i=$("#skq"); if(i) i.focus(); }, 50);
-}
-function _hitCards(hits, label){
-  if(!hits || !hits.length) return label==="出处" ? "" : `<p class="muted">没搜到相关内容。</p>`;
-  return `<div class="hint" style="margin:6px 0">${label==="出处"?"出处:":("命中 "+hits.length+" 段:")}</div>` + hits.map((h,i)=>
-    `<div class="card" style="cursor:pointer" onclick="closeModal();openDoc('${sq(h.path)}')">
-       <b>${label==="出处"?`[来源 ${i+1}] `:""}${esc(h.title)}</b> <span class="meta">· ${esc(h.heading)}</span><br>
-       <span class="hint">${esc(h.snippet)}</span></div>`).join("");
-}
-let _skTimer=null;
-function searchKB(){ clearTimeout(_skTimer); _skTimer=setTimeout(_doSearch, 250); }
-async function _doSearch(){
-  const q=($("#skq").value||"").trim(), box=$("#skHits"); if(!box) return;
-  const ans=$("#skAns"); if(ans) ans.innerHTML="";   // 打字=新的实时检索 → 清掉上一次 AI 回答,别挡住结果
-  if(!q){ box.innerHTML=""; return; }
-  try{ const j = await api("/api/search?q="+encodeURIComponent(q)); const docs=j.docs||[];
-    box.innerHTML = docs.length
-      ? `<div class="hint" style="margin:6px 0">找到 ${docs.length} 篇文档:</div>` + docs.map(d=>
-          `<div class="card" style="cursor:pointer" onclick="closeModal();openDoc('${sq(d.path)}')">
-             <b>📄 ${esc(d.title)}</b> <span class="meta">· ${esc(d.heading)}</span><br><span class="hint">${esc(d.snippet)}</span></div>`).join("")
-      : `<p class="muted">没搜到相关内容。</p>`;
-  }catch(e){ box.innerHTML=`<p class="err">${esc(e.message)}</p>`; }
-}
-function askKB(){ askOnMap(($("#skq").value||"")); }   // 检索面板的「问知识库」→ 关面板,在星图答案板上作答
-
-function exportSpec(){   // 下载 spec 包为 .md(不再只在标签页打开)
-  const a=document.createElement("a");
-  a.href="/api/export?download=1&slug="+encodeURIComponent(cur.slug);
-  a.download=cur.slug+"-spec.md"; document.body.appendChild(a); a.click(); a.remove();
-  toast("已导出 spec 包 .md ✓");
-}
-function downloadRaw(){ const blob=new Blob([cur.raw],{type:"text/markdown"});
-  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=cur.path.split("/").pop(); a.click(); }
-
-async function freeze(){
-  try{ const j = await post("/api/freeze", {path:cur.path, author:me()});
-    toast("已定稿 🔒");
-    await openDoc(cur.path);
-  }catch(e){ showModal(`<h3 class="err">定稿门禁未通过</h3><pre class="doc-body">${esc(e.message)}</pre>`); } }
-
-async function renameDoc(path, title){   // 侧栏文档条上的 ✎(改显示标题,不动磁盘/版本)
-  const nn = await uiPrompt("重命名文档(改显示标题,不影响路径):", {value:title, placeholder:"新标题", okText:"重命名"});
-  if(nn===null) return;
-  const v = (nn||"").trim(); if(!v || v===title) return;
-  try{ await post("/api/doc/rename", {path, title:v});
-    await loadDocs(); if(cur && cur.path===path) await openDoc(cur.path);   // 刷新侧栏 + 当前文档标题
-    toast("已重命名为「"+v+"」✓");
-  }catch(e){ toast(e.message,false); }
-}
-async function delDocPath(path){   // 侧栏文档条上的 🗑(删任意一篇,不必先打开)
-  const d = docs.find(x=>x.path===path), name = d ? d.title : path;
-  if(!await uiConfirm(`确认删除「${name}」?\n删除后进入垃圾桶,30 天内可恢复,满 30 天自动彻底清除;相关开放问题不会自动删除。`, {danger:true, okText:"删除"})) return;
-  try{ const j = await post("/api/delete", {path, author:me()});
-    toast("已删除 "+(j.deleted||path)+"(git 留痕)✓");
-    if(cur && cur.path===path){ await showHome(); }   // 删的是当前打开的 → 回到首页星图
-    await loadDocs();
-  }catch(e){ toast(e.message,false); }
-}
-
-
-function answerQ(qid){
-  showModal(`<h3>作答 ${qid}</h3><textarea id="ans" style="min-height:160px" placeholder="研究/确认结论…"></textarea>
-    <div class="modalfoot"><button class="primary" onclick="submitAns('${qid}')">提交答案</button></div>`);
-}
-async function submitAns(qid){ await post("/api/oq/answer", {path:cur.path, qid, answer:$("#ans").value, who:me()});
-  closeModal(); toast("答案已记录 ✓"); await openDoc(cur.path); }
-
-async function deposit(qid){ if(!state.llm_available){ toast("先接入 API key",false); return; }
-  try{ const j = await post("/api/deposit", {path:cur.path, qid});
-    if(!j.available){ toast("LLM 不可用",false); return; }
-    toast("已沉淀进 "+j.target+"(署名脚注)✓"); await openDoc(cur.path);
-    if(j.conflicts && j.conflicts.length){   // 防漂移:与已有 canonical 结论矛盾,提示 owner 去仲裁
-      const c = j.conflicts.map(x=>`⚠️ 与 canonical『${esc(x.anchor)}』当前结论冲突:${esc(x.why||'')}(仲裁人 @${esc(x.owner||'?')})`).join("<br>");
-      showModal(`<h3>⚠️ 发现结论冲突</h3><p class="hint">这条沉淀与已登记的决策口径打架,已记入 memory/conflicts.md,待 owner 仲裁(不阻塞本次沉淀)。</p><div class="card">${c}</div>`);
-    }
-  }catch(e){ toast(e.message,false); } }
-
-function openNewQ(){
-  showModal(`<h3>新留言 / 提问</h3>
-    <p class="hint">对本文档内容的追加提问/留言;owner 看到后可补充正文,或直接在此作答。</p>
-    <label>问题 / 留言</label><textarea id="nq" style="min-height:120px"></textarea>
-    <div class="modalfoot"><button class="primary" onclick="submitNewQ()">提交</button></div>`);
-}
-async function submitNewQ(){
-  const q=($("#nq").value||"").trim(); if(!q){ toast("先写点内容",false); return; }
-  const j = await post("/api/oq/new", {path:cur.path, question:q, non_blocking:true});  // 用户追加提问不阻塞冻结
-  closeModal(); toast("已提交 "+j.qid+" ✓"); await openDoc(cur.path); }
-async function delQ(qid){
-  if(!await uiConfirm(`删除提问 ${qid}?`, {okText:"删除", danger:true})) return;
-  try{ await post("/api/oq/delete", {path:cur.path, qid}); toast("已删除 "+qid+" ✓"); await openDoc(cur.path); }
-  catch(e){ toast(e.message,false); } }
-
-// --- 新建(原始依据优先):上传证据 raw + 说明(单独入口),建壳并归档,再从依据提取 ---
-function openCreate(type, folder){
-  window._dupAck = false; window._newFolder = folder || "";
-  const label = type === "调研" ? "调研 / 参考" : "项目经验";
-  showModal(`<h3>新建${label} · 从原始依据${folder?` · 归入「${esc(folder)}」`:''}</h3>
-    <p class="hint">知识文档是<b>提炼产物</b>:先把这份知识的<b>证据来源</b>放进来,再"从原始依据提取"——每条知识点可回溯到原件。</p>
-    <label>标题 / 目录名(slug)</label><input class="txt" id="cSlug" placeholder="如 NCA 窗口现状调研">
-
-    <label style="margin-top:12px">📎 原始依据(证据 · 可多选:PDF/图片/视频/表格/文档)</label>
-    <input type="file" id="cRaw" multiple style="margin:4px 0">
-    <textarea id="cRawPaste" style="min-height:80px" placeholder="或:粘一段文字作为一条文字依据(选填)"></textarea>
-
-    <label style="margin-top:12px">📝 说明(<b>单独入口</b> · 上下文/背景/该怎么提取)</label>
-    <div class="hint" style="margin:2px 0 4px">告诉 AI 这些依据是什么、重点提取什么。可上传文件或直接写——与上面的"证据"分开,它不作证据、不挂锚点。</div>
-    <input type="file" id="cNoteFile" accept=".md,.markdown,.txt,.html,.htm,.pdf,.doc,.docx" style="margin:2px 0">
-    <textarea id="cNote" style="min-height:80px" placeholder="或直接写说明…"></textarea>
-
-    <div id="cSim"></div>
-    <div class="modalfoot"><button class="primary" onclick="submitCreate('${type}')">创建 → 去提取</button></div>`);
-}
-async function submitCreate(type){
-  const slug=($("#cSlug").value||"").trim(); if(!slug){ toast("先填标题/目录名",false); return; }
-  if(!window._dupAck){   // 第一屏去重(DESIGN §9):相似先提示,别建重复
-    const j = await api(`/api/similar?slug=${encodeURIComponent(slug)}`);
-    if(j.similar && j.similar.length){
-      $("#cSim").innerHTML = `<div class="err" style="margin:8px 0">⚠️ 已有 ${j.similar.length} 篇相似,确认不是重复再建:</div>`
-        + j.similar.map(s=>`<div class="card"><b>${esc(s.name)}</b> <span class="meta">· ${esc(s.why)}</span><br>
-            <button style="margin-top:4px" onclick="closeModal();openDoc('${esc(s.path)}')">打开这篇</button></div>`).join("")
-        + `<button class="primary" style="margin-top:8px" onclick="window._dupAck=true;submitCreate('${type}')">确实不同,继续创建</button>`;
-      return;
-    }
-  }
-  const rawFiles=[...($("#cRaw").files||[])], rawPaste=($("#cRawPaste").value||"").trim();
-  const noteFile=($("#cNoteFile").files||[])[0], notePaste=($("#cNote").value||"").trim();
-  toast("创建中…");
-  try{
-    const j = await post("/api/doc/shell", {type, slug, folder:window._newFolder||""});   // 建壳(不调 AI)
-    const path = j.path;
-    let noteText = notePaste;                        // 说明(单独):上传文件抽文本 + 手写 → 存 说明.md
-    if(noteFile){ const b64=await fileToB64(noteFile); const ex=await post("/api/extract",{filename:noteFile.name,b64}); noteText=(noteText?noteText+"\n\n":"")+(ex.text||""); }
-    if(noteText) await post("/api/note",{path, text:noteText});
-    const uploadOne = async (file, note)=>{ const fd=new FormData(); fd.append("path",path); if(note) fd.append("note",note); fd.append("file",file);
-      const r=await fetch("/api/raw/upload",{method:"POST",body:fd}); if(!r.ok){ const e=await r.json().catch(()=>({})); throw new Error(e.detail||"上传失败"); } };
-    for(const f of rawFiles) await uploadOne(f);      // 证据文件
-    if(rawPaste) await uploadOne(new File([new Blob([rawPaste])],"粘贴依据.txt",{type:"text/plain"}), "粘贴的文字依据");
-    closeModal(); await loadDocs(); await openDoc(path); tab="原始依据"; render();
-    toast((rawFiles.length||rawPaste)?"已创建并归档依据 —— 点「🧪 从原始依据提取」生成知识文档":"已建文档 —— 先在「原始依据」补证据,再提取");
-  }catch(e){ toast(e.message,false); }
-}
-
-// --- 新建共享契约(对齐文件)---
-function openNewContract(folder){
-  window._cAck = false; window._newFolder = folder || "";
-  showModal(`<h3>新建共享契约(对齐文件)${folder?` · 归入「${esc(folder)}」`:''}</h3>
-    <p class="hint">被多篇 spec 用 <code>@contract:&lt;id&gt;</code> 引用、导出时自动内联的公共实体 / API / 可复用模块。骨架建好后可「编辑」补契约定义。</p>
-    <label>契约名(slug / id)</label><input class="txt" id="cslug" placeholder="如 user-auth">
-    <label>一句话摘要</label><input class="txt" id="csum" placeholder="如 统一鉴权契约:所有服务调 auth-service 校验 token">
-    <div id="csimBox"></div>
-    <div class="modalfoot"><button class="primary" onclick="checkThenContract()">新建契约</button></div>`);
-}
-async function checkThenContract(){   // 复用去重卡:契约也别建重复
-  const slug=($("#cslug").value||"").trim();
-  if(!slug){ toast("先填契约名",false); return; }
-  if(window._cAck) return submitNewContract();
-  const j = await api(`/api/similar?slug=${encodeURIComponent(slug)}&claim=${encodeURIComponent(($("#csum").value||"").trim())}`);
-  if(!j.similar || !j.similar.length) return submitNewContract();
-  $("#csimBox").innerHTML =
-    `<div class="err" style="margin:8px 0">⚠️ 已有 ${j.similar.length} 篇相似,确认不是重复再建:</div>`
-    + j.similar.map(s=>`<div class="card"><b>${esc(s.name)}</b> <span class="meta">· ${esc(s.why)}</span><br>
-        <span class="hint">${esc(s.summary)}</span><br>
-        <button style="margin-top:4px" onclick="closeModal();openDoc('${esc(s.path)}')">打开这篇</button></div>`).join("")
-    + `<button class="primary" style="margin-top:8px" onclick="window._cAck=true;submitNewContract()">确实不同,继续新建</button>`;
-}
-async function submitNewContract(){
-  try{ const j = await post("/api/contract/new", {slug:$("#cslug").value, summary:$("#csum").value, folder:window._newFolder||""});
-    closeModal(); await loadDocs(); await openDoc(j.path); toast("已新建契约 ✓");
-  }catch(e){ toast(e.message,false); } }
-
-// --- 新建 canonical ---
-function openNewCanonical(folder){
-  window._newFolder = folder || "";
-  showModal(`<h3>新建 canonical 决策锚点${folder?` · 归入「${esc(folder)}」`:''}</h3>
-    <p class="hint">被反复争论的决策点/约束/概念,作为"单一事实源"。文档在 frontmatter 挂 <code>entities:[&lt;名&gt;]</code> 引用它。</p>
-    <label>名称(slug)</label><input class="txt" id="knslug" placeholder="如 订单查询是否做缓存">
-    <label>一句话当前结论</label><input class="txt" id="knsum" placeholder="如 高频只读、容忍秒级陈旧的查询才上 Redis 旁路缓存">
-    <div class="modalfoot"><button class="primary" onclick="submitNewCanonical()">新建</button></div>`);
-}
-async function submitNewCanonical(){
-  const slug=($("#knslug").value||"").trim(); if(!slug){ toast("先填名称",false); return; }
-  try{ const j = await post("/api/canonical/new", {slug, summary:$("#knsum").value, folder:window._newFolder||""});
-    closeModal(); await loadDocs(); await openDoc(j.path); toast("已新建 canonical ✓");
-  }catch(e){ toast(e.message,false); } }
-
-// --- 新建文件夹(类型下归档分组)---
-function openNewFolder(presetType, parentPath){
-  const types = ["经验","调研","工程转化","契约","canonical"];
-  window._folderParent = parentPath || "";
-  const typeField = presetType
-    ? `<input type="hidden" id="fldType" value="${esc(presetType)}"><p class="hint">归入类型:<b>${esc(presetType)}</b>${parentPath?` · 父文件夹:<b>${esc(parentPath)}</b>`:''}</p>`
-    : `<label>所属类型</label><select class="txt" id="fldType">${types.map(t=>`<option>${t}</option>`).join("")}</select>`;
-  showModal(`<h3>新建文件夹(归档分组)</h3>
-    <p class="hint">建一个文件夹用于归档整理(可嵌套)。文档挂进去只是分组,不改它的路径/版本。只有你能管理/删除自己建的文件夹。</p>
-    ${typeField}
-    <label>文件夹名</label><input class="txt" id="fldName" placeholder="如 线上事故 / 2026Q1 调研">
-    <div class="modalfoot"><button class="primary" onclick="submitNewFolder()">新建文件夹</button></div>`);
-}
-async function submitNewFolder(){
-  const name=($("#fldName").value||"").trim().replace(/\//g,"-"); if(!name){ toast("先填文件夹名",false); return; }
-  const parent = window._folderParent || "", path = parent ? parent+"/"+name : name;
-  try{ await post("/api/folder/new", {type:$("#fldType").value, path});
-    closeModal(); await loadDocs(); toast("已新建文件夹 ✓");
-  }catch(e){ toast(e.message,false); } }
-
-// --- 把当前文档归入/移出文件夹 ---
-function openMoveFolder(){
-  if(!cur) return;
-  const opts = (folders[cur.type]||[]).map(f=> typeof f==="string" ? f : f.path);
-  const curFolder = (docs.find(d=>d.path===cur.path)||{}).folder || "";
-  showModal(`<h3>归档到文件夹</h3>
-    <p class="hint">把「${esc(cur.slug)}」归入某个「${esc(cur.type)}」文件夹(纯分组,不改路径)。也可直接从侧栏拖拽。</p>
-    <label>选择文件夹</label>
-    <select class="txt" id="mvFolder">
-      <option value="">(根级 / 不归档)</option>
-      ${opts.map(f=>`<option value="${esc(f)}" ${f===curFolder?'selected':''}>${esc(f)}</option>`).join("")}
-    </select>
-    <label>或新建一个文件夹归入</label><input class="txt" id="mvNew" placeholder="留空则用上面选择的">
-    <div class="modalfoot"><button class="primary" onclick="submitMoveFolder()">归档</button></div>`);
-}
-async function submitMoveFolder(){
-  const nf=($("#mvNew").value||"").trim().replace(/\//g,"-"); const folder = nf || $("#mvFolder").value;
-  try{
-    if(nf) await post("/api/folder/new", {type:cur.type, path:nf});   // 顺手登记新文件夹
-    await post("/api/doc/move", {path:cur.path, folder});
-    closeModal(); await loadDocs(); toast(folder?("已归入「"+folder+"」✓"):"已移出文件夹 ✓");
-  }catch(e){ toast(e.message,false); } }
-
-const GKIND={Experience:['#e6ecff','经验'],Engineering:['#7fb0ff','工程转化'],Research:['#ff9e7a','调研'],Decision:['#ffd27a','决策/canonical'],Contract:['#7ff0d0','契约'],Person:['#c6a6ff','人'],'?':['#7c869c','未声明']};
-// 星图渲染核心:输入 /api/graph 的 {nodes,edges},产出 {svg, legend, count, ecount};首页与"体检"弹窗共用
-function starmapMarkup(j, W, H){
-  const nodes = (j.nodes||[]).slice(0,400);
-  if(!nodes.length) return null;
-  const ids=new Set(nodes.map(n=>n.id)), edges=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d));
-  _gLayout(nodes,edges,W,H);
-  const maxDeg=Math.max(1,...nodes.map(n=>n.deg||0)), pos={}; nodes.forEach(n=>pos[n.id]=n);
-  const isDoc=id=>/^(经验|工程转化|调研)\//.test(id);
-  const lines=edges.map(e=>{const a=pos[e.s],b=pos[e.d];return `<line class="gedge" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;}).join("");
-  let bg=""; for(let i=1;i<=170;i++){const rx=(Math.sin(i*12.9898)*43758.545)%1, ry=(Math.sin(i*78.233)*43758.545)%1; const x=((rx+1)%1)*W, y=((ry+1)%1)*H, r=(i%9===0)?1.5:0.7; bg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="#aab8e0" opacity="${((i%5)*0.05+0.07).toFixed(2)}"/>`;}
-  const hubIds=new Set([...nodes].sort((a,b)=>(b.deg||0)-(a.deg||0)).slice(0,8).map(n=>n.id));
-  const stars=nodes.map(n=>{const r=(2.2+4.8*Math.sqrt((n.deg||0)/maxDeg)),col=(GKIND[n.kind]||GKIND['?'])[0],doc=isDoc(n.id);
-    const title=n.title||_shortId(n.id), kindLabel=(GKIND[n.kind]||GKIND['?'])[1];
-    return `<g class="gnode${doc?' isdoc':''}" transform="translate(${n.x.toFixed(1)},${n.y.toFixed(1)})"
-      data-title="${escA(title)}" data-kind="${escA(kindLabel)}" data-sum="${escA(n.summary||'')}" data-doc="${doc?escA(n.id):''}"
-      onmouseenter="starShow(event,this)" onmousemove="starMove(event)" onmouseleave="hideStarTip()" onclick="starClick(this)">
-      <circle class="glow" r="${(r*3.2).toFixed(1)}" fill="${col}" opacity="0.13"/>
-      <circle class="core" r="${r.toFixed(1)}" fill="${col}" style="color:${col}"/>
-      <text class="glabel ${hubIds.has(n.id)?'hub':''}" x="${(r+3).toFixed(1)}" y="3">${esc(_shortId(n.id))}</text></g>`;}).join("");
-  const legend=Object.values(GKIND).map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
-  const svg=`<svg class="gsky" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
-      <defs>
-        <radialGradient id="neb1" cx="30%" cy="28%" r="60%"><stop offset="0%" stop-color="rgba(80,110,205,0.18)"/><stop offset="100%" stop-color="transparent"/></radialGradient>
-        <radialGradient id="neb2" cx="74%" cy="68%" r="55%"><stop offset="0%" stop-color="rgba(130,90,205,0.14)"/><stop offset="100%" stop-color="transparent"/></radialGradient>
-      </defs>
-      <rect width="${W}" height="${H}" fill="url(#neb1)"/><rect width="${W}" height="${H}" fill="url(#neb2)"/>
-      ${bg}${lines}${stars}
-    </svg>`;
-  return {svg, legend, count:nodes.length, ecount:edges.length};
-}
-
-// 首页:知识星图铺满内容区(无文档打开时的着陆页)
+// ---------- 首页:知识星空 + 问答板 ----------
 function leaveGalaxy(){ try{ window.__galaxy && window.__galaxy.unmount(); }catch(e){} hideStarTip(); }
-function galaxyLegend(){ return Object.values(GKIND).map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join(""); }
-// 星系 hover 悬浮卡:由 WebGL 星系用节点对象回调(与 SVG 版 starShow 同一张卡)
-function galaxyTip(node, x, y){ const t=$("#starTip"); if(!t) return;
-  if(!node){ t.style.display="none"; return; }
-  const doc=/^(经验|工程转化|调研)\//.test(node.id), kindLabel=(GKIND[node.kind]||GKIND['?'])[1];
-  t.innerHTML=`<div class="st-k">${esc(kindLabel)}</div><div class="st-t">${esc(node.title||node.id)}</div>`
-    + (node.summary?`<div class="st-s">${esc(node.summary)}</div>`:'')
-    + (doc?`<div class="st-o">点击打开文档 →</div>`:'');
-  t.style.display="block"; positionTip({clientX:x,clientY:y}, t); }
-
-function closeDoc(){ cur=null; document.body.classList.remove("has-doc"); renderSidebar(); showHome(); }   // 关闭文档 → 返回知识星空
-
+function refreshHome(){ if(!cur) showHome(); }
 async function showHome(){
-  leaveGalaxy(); cur=null; document.body.classList.remove("has-doc"); $("#rail").innerHTML="";
-  $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星图…</div></div>`;
-  let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="muted" style="margin:auto;text-align:center">← 从左侧选择一篇文档</p>`; return; }
-  const total=(j.nodes||[]).length;
-  if(!total){ $("#homeWrap").innerHTML=`<div class="homesky"><div id="galaxyHost" style="display:grid"><div class="homeempty"><h2>知识库星系</h2>
-      <p class="muted">还没有能连成星座的关系。<br>新建文档,挂上 entities / <code>@contract:</code> 引用,知识点之间就会亮起连线。</p>
-      <p class="hint">← 从左侧新建 / 选择一篇文档</p></div></div><div id="askLayer"></div></div>`; renderAsk(); return; }
-  const ids=new Set(j.nodes.map(n=>n.id)), ecount=(j.edges||[]).filter(e=>ids.has(e.s)&&ids.has(e.d)).length;
-  $("#homeWrap").innerHTML=`<div class="homehead"><h2>知识库星系</h2>
-      <span class="hint">${total} 个知识点 · ${ecount} 条关联 · 悬停查看摘要 · 点亮星(文档)打开</span></div>
-    <div class="glegend">${galaxyLegend()}</div>
+  leaveGalaxy(); document.body.classList.remove("has-doc"); $("#rail").innerHTML="";
+  $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星空…</div></div>`;
+  let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="err" style="margin:auto">${esc(e.message)}</p>`; return; }
+  const folders=j.nodes.filter(n=>n.kind==="Folder").length, docsN=j.nodes.length-folders;
+  $("#homeWrap").innerHTML=`<div class="homehead"><h2>知识星空</h2>
+      <span class="hint">${folders} 个文件夹 · ${docsN} 篇文档 · ${j.edges.length} 条链接 · 大星是文件夹,绕着它转的小星是其中的文档 · 点小星打开</span></div>
     <div class="homesky"><div id="galaxyHost"></div><div id="askLayer"></div></div>`;
   const host=$("#galaxyHost");
-  const cb={ onSelect:(id)=>{ hideStarTip(); openDoc(id); },
-             onHover:(node,x,y)=>galaxyTip(node,x,y) };
+  if(!j.nodes.length){ host.style.display="grid"; host.innerHTML=`<div class="homeempty"><h2>知识库还是空的</h2>
+      <p class="muted">${can("write")?'在左侧新建文件夹和文档,它们会在这里变成星星。':'等训练者添加知识后,这里会亮起星星。'}</p></div>`; renderAsk(); return; }
   let ok=false;
-  if(window.__galaxy){ try{ ok=window.__galaxy.mount(host, j, cb); }catch(e){ console.warn("galaxy mount failed",e); ok=false; } }
-  if(!ok){   // WebGL 不可用 → 回退到零依赖 SVG 星图
-    const m=starmapMarkup(j,1280,720); if(m) host.innerHTML=m.svg;
-  }
-  renderAsk();
-}
-
-// --- 问知识库答案板(交互参考 floorplan 的 Ask):底部提问栏 → 回答浮在星图上,文内出处是可点的编号胶囊;
-//     星图只点亮本次涉及的文档并编号,右侧列出每条出处;「返回星图」恢复全图 ---
-let askState=null;   // {q, pending, answer, sources, available, err, hide}
+  if(window.__galaxy){ try{ ok=window.__galaxy.mount(host, j, {
+      onSelect:(id,kind)=>{ hideStarTip(); if(kind==="Folder") revealFolder(id); else openDoc(id); },
+      onHover:(n,x,y)=>galaxyTip(n,x,y) }); }catch(e){ console.warn("galaxy mount failed", e); } }
+  if(!ok){ host.style.display="grid"; host.innerHTML=`<div class="homeempty"><p class="muted">这台设备不支持 WebGL,星空无法显示。<br>从左侧目录浏览,或在下方直接提问。</p></div>`; }
+  renderAsk(); }
+function galaxyTip(node, x, y){ const t=$("#starTip"); if(!node){ t.style.display="none"; return; }
+  const folder=node.kind==="Folder";
+  t.innerHTML=`<div class="st-k">${folder?'文件夹':'文档'}</div><div class="st-t">${esc(node.title||node.id)}</div>`
+    + (node.summary?`<div class="st-s">${esc(node.summary)}</div>`:'') + `<div class="st-o">${folder?'点击在目录中定位 →':'点击打开文档 →'}</div>`;
+  t.style.display="block"; positionTip({clientX:x,clientY:y}, t); }
+function hideStarTip(){ const t=$("#starTip"); if(t) t.style.display="none"; }
+function positionTip(e,t){ const pad=14, w=t.offsetWidth, h=t.offsetHeight; let x=e.clientX+16, y=e.clientY+16;
+  if(x+w+pad>innerWidth) x=e.clientX-w-16; if(y+h+pad>innerHeight) y=innerHeight-h-pad; if(y<pad) y=pad;
+  t.style.left=x+"px"; t.style.top=y+"px"; }
+let askState=null;
 function askLayerHtml(){
-  const a=askState, src=(a&&a.sources)||[];
-  let h="";
+  const a=askState, src=(a&&a.sources)||[]; let h="";
   if(a && !a.hide){
-    let body;
-    if(a.pending) body=`<p class="muted">AI 通读相关片段中…</p>`;
-    else if(a.err) body=`<p class="err">${esc(a.err)}</p>`;
-    else if(!a.available) body=`<p class="hint">LLM 不可用,右侧是检索到的相关片段。</p>`;
-    else body=`<div class="mdbody">${mdToHtml(a.answer||"(空)").replace(/\[来源\s*(\d+)\]/g,(m,n)=>{ const s=src[n-1];
-        return s ? `<span class="cite" title="${escA(s.title+' · '+s.heading)}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek(${n})" onmouseleave="askPeek(0)"><i class="anum">${n}</i>${esc(s.title)}</span>` : m; })}</div>`;
-    h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星图</button>
-        <button class="mini" title="收起回答(星图保持聚焦)" onclick="askState.hide=true;renderAsk()">×</button></div>${body}</div>`;
-  }
-  if(src.length) h+=`<div class="askside"><h4>${esc(a.q)}</h4><p class="hint">本次回答涉及 ${src.length} 处 · 点击打开文档</p>`
+    const body = a.pending ? `<p class="muted">AI 正在查阅知识库…</p>` : a.err ? `<p class="err">${esc(a.err)}</p>`
+      : !a.available ? `<p class="hint">模型未接入,右侧是检索到的相关片段。</p>`
+      : `<div class="mdbody">${citeChips(a.answer||"(空)", src).replace(/class="cite"/g,'class="cite" onmouseleave="askPeek(0)"').replace(/<i class="anum">(\d+)<\/i>/g,(m,n)=>`<i class="anum" onmouseenter="askPeek(${n})">${n}</i>`)}</div>`;
+    h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
+        <button class="mini" title="收起回答(星空保持聚焦)" onclick="askState.hide=true;renderAsk()">×</button></div>${body}</div>`; }
+  if(src.length) h+=`<div class="askside"><h4>${esc(a.q)}</h4><p class="hint">本次回答涉及 ${src.length} 处 · 点击打开</p>`
     + src.map((s,i)=>`<div class="asrc" id="asrc${i+1}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek(${i+1})" onmouseleave="askPeek(0)">
         <i class="anum">${i+1}</i><div><b>${esc(s.title)}</b><small>${esc(s.heading||"")}</small><small>${esc((s.snippet||"").slice(0,90))}</small><code>${esc(s.path)}</code></div></div>`).join("")
     + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
   h+=`<form class="askbar" onsubmit="event.preventDefault();askOnMap($('#askq').value)">
-      <input id="askq" autocomplete="off" placeholder="${a?'继续追问…':'问知识库任何问题…(Enter 发送)'}">
-      <button class="primary" title="发送">↑</button></form>`;
-  return h;
-}
-function renderAsk(){
-  const L=$("#askLayer"); if(!L) return;
+      <input id="askq" autocomplete="off" placeholder="${a?'继续追问…':'问知识库任何问题…(Enter 发送)'}"><button class="primary" title="发送">↑</button></form>`;
+  return h; }
+function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], ids=src.length?src.map(s=>s.path):null;
   L.classList.toggle("has-side", !!ids); L.innerHTML=askLayerHtml();
-  if(window.__galaxy && window.__galaxy.focus) window.__galaxy.focus(ids);
-  document.querySelectorAll("#galaxyHost .gnode").forEach(g=>{ g.style.opacity = ids && !ids.includes(g.dataset.doc) ? .15 : ""; });   // SVG 回退版同样压暗
-}
-function askPeek(n){   // 悬停出处 → 星图上对应的星高亮 + 右侧条目联动
-  const s=n && askState && askState.sources[n-1];
+  if(window.__galaxy && window.__galaxy.focus) window.__galaxy.focus(ids); }
+function askPeek(n){ const s=n && askState && askState.sources[n-1];
   if(window.__galaxy && window.__galaxy.peek) window.__galaxy.peek(s?s.path:null);
-  document.querySelectorAll(".asrc.on").forEach(e=>e.classList.remove("on"));
-  const el=n && $("#asrc"+n); if(el) el.classList.add("on");
-}
+  document.querySelectorAll(".asrc.on").forEach(e=>e.classList.remove("on")); const el=n && $("#asrc"+n); if(el) el.classList.add("on"); }
 function clearAsk(){ askState=null; renderAsk(); }
 async function askOnMap(q){
   q=(q||"").trim(); if(!q){ toast("先输入问题",false); return; }
-  const st=askState={q, pending:true, sources:[]};
-  closeModal();
-  if(cur || !$("#askLayer")){ cur=null; renderSidebar(); await showHome(); } else renderAsk();
+  const st=askState={q, pending:true, sources:[]}; closeModal();
+  if(cur || !$("#askLayer")){ cur=null; document.body.classList.remove("has-doc"); renderTreeList(); await showHome(); } else renderAsk();
   try{ const j=await post("/api/ask", {q}); Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available}); }
   catch(e){ Object.assign(st, {pending:false, err:e.message}); }
-  if(askState===st) renderAsk();   // 期间又问了新问题 → 丢弃旧结果
-}
+  if(askState===st) renderAsk(); }
 
-async function openGraph(){
-  const j = await api("/api/graph");
-  const m = starmapMarkup(j, 960, 600);
-  if(!m){ showModal(`<h3>🌌 知识库星图</h3><p class="muted">还没有能连成图的关系——先建文档,并挂 entities / <code>@contract:</code> 引用,知识点之间才有连线。</p><pre class="doc-body" style="max-height:40vh;overflow:auto">${esc(j.report||"")}</pre>`); return; }
-  showModal(`<style>.modal{width:min(1080px,96vw);max-height:92vh}</style>
-    <h3>🌌 知识库星图 <span class="hint" style="font-weight:400">· ${m.count} 个知识点 · ${m.ecount} 条关联 · 星越亮=连接越多 · 点亮星(文档)可打开</span></h3>
-    <div class="glegend" style="margin:4px 0 8px">${m.legend}</div>
-    ${m.svg}`);
-}
+// ---------- 顶栏检索 ----------
+let _navT=null;
+function navSearch(){ clearTimeout(_navT); _navT=setTimeout(async ()=>{
+  const q=$("#navsearch").value.trim(), d=$("#navsearchDrop"); if(!q){ d.style.display="none"; return; }
+  const j=await api("/api/search?q="+encodeURIComponent(q));
+  d.innerHTML = (j.hits.length ? j.hits.map(h=>`<div class="navhit" onclick="navOpen('${sq(h.path)}')"><b>${esc(h.title)}</b>
+      <span class="hint">${esc(h.heading)} · ${esc(h.snippet)}</span></div>`).join("") : `<div class="navsec">没有匹配的文档</div>`)
+    + `<div class="navhit navask" onclick="navAsk()">🤖 让 AI 回答「${esc(q)}」(Enter)</div>`;
+  d.style.display="block"; }, 220); }
+function navKey(e){ if(e.key==="Enter"){ e.preventDefault(); navAsk(); } else if(e.key==="Escape"){ $("#navsearchDrop").style.display="none"; } }
+function navOpen(p){ $("#navsearchDrop").style.display="none"; openDoc(p); }
+function navAsk(){ const q=$("#navsearch").value.trim(); if(!q) return; $("#navsearchDrop").style.display="none"; askOnMap(q); }
+document.addEventListener("click", e=>{ if(!e.target.closest("#navSearchWrap")) { const d=$("#navsearchDrop"); if(d) d.style.display="none"; } });
 
-// 星图 hover 悬浮卡 + 点击打开
-function starShow(e,g){ const t=$("#starTip"); if(!t) return;
-  const kind=g.dataset.kind||'', title=g.dataset.title||'', sum=g.dataset.sum||'', doc=g.dataset.doc;
-  t.innerHTML=`<div class="st-k">${esc(kind)}</div><div class="st-t">${esc(title)}</div>`
-    + (sum?`<div class="st-s">${esc(sum)}</div>`:'')
-    + (doc?`<div class="st-o">点击打开文档 →</div>`:'');
-  t.style.display="block"; positionTip(e,t); }
-function starMove(e){ const t=$("#starTip"); if(t && t.style.display==="block") positionTip(e,t); }
-function hideStarTip(){ const t=$("#starTip"); if(t) t.style.display="none"; }
-function positionTip(e,t){ const pad=14, w=t.offsetWidth, h=t.offsetHeight;
-  let x=e.clientX+16, y=e.clientY+16;
-  if(x+w+pad>innerWidth) x=e.clientX-w-16;
-  if(y+h+pad>innerHeight) y=innerHeight-h-pad;
-  if(y<pad) y=pad;
-  t.style.left=x+"px"; t.style.top=y+"px"; }
-function starClick(g){ const id=g.dataset.doc; if(id){ hideStarTip(); closeModal(); openDoc(id); } }
-function _shortId(id){ if(/^(经验|工程转化|调研)\//.test(id)){ const p=id.split('/'); return p[1]||id; } return id.length>18?id.slice(0,17)+'…':id; }
-function _gLayout(nodes,edges,W,H,iters=280){
-  const idx={}; nodes.forEach((n,i)=>{idx[n.id]=i; n.x=(Math.sin(i*99.71)*0.5+0.5)*W; n.y=(Math.cos(i*57.37)*0.5+0.5)*H;});
-  const links=edges.map(e=>[idx[e.s],idx[e.d]]).filter(l=>l[0]!=null&&l[1]!=null);
-  const k=Math.sqrt((W*H)/Math.max(nodes.length,30));   // 少节点时用更小的理想间距,免得几颗星散到四角
-  for(let it=0;it<iters;it++){ const cool=1-it/iters;
-    for(const a of nodes){a._fx=0;a._fy=0;}
-    for(let i=0;i<nodes.length;i++){const a=nodes[i];
-      for(let jj=i+1;jj<nodes.length;jj++){const b=nodes[jj];let dx=a.x-b.x,dy=a.y-b.y,d=Math.sqrt(dx*dx+dy*dy)||0.01,rep=k*k/d,ux=dx/d,uy=dy/d;a._fx+=ux*rep;a._fy+=uy*rep;b._fx-=ux*rep;b._fy-=uy*rep;}}
-    for(const [s,d] of links){const a=nodes[s],b=nodes[d];let dx=a.x-b.x,dy=a.y-b.y,dist=Math.sqrt(dx*dx+dy*dy)||0.01,att=dist*dist/k,ux=dx/dist,uy=dy/dist;a._fx-=ux*att;a._fy-=uy*att;b._fx+=ux*att;b._fy+=uy*att;}
-    const grav = nodes.length<25 ? 0.055 : 0.03;   // 节点少时更向心,避免几颗星贴边
-    for(const a of nodes){a._fx+=(W/2-a.x)*grav;a._fy+=(H/2-a.y)*grav;const disp=Math.sqrt(a._fx*a._fx+a._fy*a._fy)||0.01,lim=Math.min(disp,14*cool);a.x+=a._fx/disp*lim;a.y+=a._fy/disp*lim;a.x=Math.max(60,Math.min(W-60,a.x));a.y=Math.max(40,Math.min(H-30,a.y));}
-  }
-  // 收束:把星群整体居中并等比缩放到留白框内,避免小图把星贴到边/卡在钳制边界
-  let minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
-  for(const a of nodes){minx=Math.min(minx,a.x);maxx=Math.max(maxx,a.x);miny=Math.min(miny,a.y);maxy=Math.max(maxy,a.y);}
-  const mx=W*0.12, my=H*0.14, bw=Math.max(1,maxx-minx), bh=Math.max(1,maxy-miny);
-  const s=Math.min((W-2*mx)/bw,(H-2*my)/bh), cx=(minx+maxx)/2, cy=(miny+maxy)/2;
-  for(const a of nodes){ a.x=W/2+(a.x-cx)*s; a.y=H/2+(a.y-cy)*s; }
-}
+// ---------- 回收站 / 账号 / 模型接入 ----------
+async function openTrash(){
+  const j=await api("/api/deleted");
+  showModal(`<h3>🗑 回收站</h3><p class="hint">30 天内删除的文档(附件一并保留)。</p>` + (j.items.length ? j.items.map(t=>`<div class="rawrow">
+      <div class="rawmeta"><b>${esc(t.title)}</b><span class="hint">${esc(t.path)} · 删除于 ${esc(t.deleted)}</span></div>
+      <button class="mini" onclick="restoreDoc('${sq(t.path)}')">恢复</button></div>`).join("") : `<p class="muted">回收站是空的。</p>`)); }
+async function restoreDoc(path){ try{ await post("/api/restore",{path}); toast("已恢复 ✓"); await loadTree(); openTrash(); refreshHome(); }catch(e){ toast(e.message,false); } }
+async function openUsers(){
+  const j = await api("/api/users"), opts = sel => Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${l}</option>`).join("");
+  showModal(`<h3>👥 账号与角色</h3>
+    <p class="hint">使用者:查阅、提问 · 训练者:另可编辑文档、让 AI 修改知识 · 管理员:另可管理账号。改角色立即生效。</p>
+    ${j.users.map(u=>`<div class="row" style="margin:6px 0;flex-wrap:nowrap;gap:8px"><b style="flex:1">${esc(u.username)}</b>
+      <select style="width:110px;flex:0 0 110px;margin:0" onchange="setUserRole('${sq(u.username)}',this.value)">${opts(u.role)}</select>
+      ${u.username===state.user?'<span style="width:52px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
+    <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新用户名" autocomplete="off" style="flex:1;margin:0">
+      <input class="txt" id="nuPw" type="password" placeholder="初始密码" autocomplete="new-password" style="flex:1;margin:0">
+      <select id="nuRole" style="width:110px;flex:0 0 110px;margin:0">${opts("viewer")}</select><button class="primary" onclick="addUser()">新建</button></div>`); }
+async function setUserRole(username, role){ try{ await post("/api/users",{username, role}); toast("已改为"+ROLE_LABEL[role]+" ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
+async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
+async function delUser(username){ if(!await uiConfirm(`删除账号「${username}」?`, {okText:"删除", danger:true})) return;
+  try{ await post("/api/users/delete",{username}); toast("已删除 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
+function openKey(){ showModal(`<h3>模型接入</h3><p class="hint">当前:${state.llm_available?'<span class="ok">已接入</span>':'<span class="err">未接入</span>'}。粘贴 Anthropic API key 接入或更换(存在服务端 .kb/config.yaml,权限 0600)。</p>
+  <input class="txt" id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…">
+  <div class="modalfoot"><button onclick="checkKey()">自检</button><button class="primary" onclick="setKey()">接入</button></div>`); }
+async function setKey(){ const key=$("#apikey").value.trim(); if(!key) return;
+  const j=await post("/api/apikey",{key}, "验证中"); state.llm_available=j.llm_available; closeModal(); boot(); toast(j.llm_available?"已接入 ✓":"key 似乎无效", j.llm_available); }
+async function checkKey(){ try{ const j=await api("/api/llm/check");
+  toast(j.ok ? `key 有效 ✓(模型 ${j.model}${j.model_ok?'':',但不在可用列表'})` : `key 无效:${j.error||'未设置'}`, !!j.ok); }catch(e){ toast(e.message,false); } }
 
-async function openTrash(){ const j = await api("/api/deleted");
-  let h = `<h3>🗑 垃圾桶 — 已删除文档</h3><p class="hint">删除都记在 git 历史里;恢复=取删除前那一版并提交。<b>删除满 30 天的文档会自动清出垃圾桶、不再可恢复。</b></p>`;
-  if(!j.deleted.length) h += `<p class="muted">没有已删除的文档。</p>`;
-  j.deleted.forEach(d=>{ const left = 30 - (d.age_days||0);
-    const warn = left<=7 ? ` · <span style="color:var(--red)">⏳ ${left} 天后自动清除</span>` : ` · ${left} 天后自动清除`;
-    h += `<div class="card"><b>${esc(d.path)}</b>
-    <span class="meta"> · 删除于 ${esc(d.date)} · 提交 ${esc(d.commit)}${warn}</span>
-    <div class="row" style="margin-top:6px"><button class="green" onclick="restoreDoc('${esc(d.path)}')">↩ 恢复</button></div></div>`; });
-  showModal(h);
-}
-async function restoreDoc(path){ try{ await post("/api/restore", {path});
-  toast("已恢复 "+path+" ✓"); await loadDocs(); openTrash();
-}catch(e){ toast(e.message,false); } }
+// ---------- 新鲜度:别人改了东西 → 刷新目录;正在看的文档被改 → 提示(不自动打断编辑)----------
+let _lastVersion=null;
+async function _fetchVersion(){ try{ return (await api("/api/version")).v; }catch(e){ return _lastVersion; } }
+async function checkFreshness(){ if(!state.authenticated) return; const v=await _fetchVersion();
+  if(_lastVersion===null || v===_lastVersion) { _lastVersion=v; return; } _lastVersion=v; await loadTree();
+  if(cur){ const d=await api("/api/doc?path="+encodeURIComponent(cur.path)).catch(()=>null);
+    if(d && d.content_hash!==cur.content_hash) $("#freshHint").style.display="block"; } else refreshHome(); }
+function reloadCurrent(){ $("#freshHint").style.display="none"; if(cur){ viewMode="read"; openDoc(cur.path); } }
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkFreshness(); });
+window.addEventListener("focus", checkFreshness);
 
-// 评审在文档内就地处理(原独立「评审队列」已并入文档视图);批准/否决后刷新当前文档
-
-// --- modal / util ---
-function showModal(html){
-  const m = $("#modal"); m.innerHTML = html;
-  const authored = m.querySelector(".modalfoot");   // 模态自带 footer(含提交按钮)→ 取消并入同一行、并排右对齐
-  const foot = authored || Object.assign(document.createElement("div"), {className:"modalfoot"});
-  if(!authored) m.appendChild(foot);
-  const btn = document.createElement("button"); btn.textContent = authored ? "取消" : "关闭"; btn.onclick = closeModal; foot.appendChild(btn);
+// ---------- 弹窗 ----------
+function showModal(html){ const m=$("#modal"); m.innerHTML=html;
+  const own=m.querySelector(".modalfoot"), foot=own || Object.assign(document.createElement("div"),{className:"modalfoot"});
+  if(!own) m.appendChild(foot); const b=document.createElement("button"); b.textContent=own?"取消":"关闭"; b.onclick=closeModal; foot.appendChild(b);
   $("#modalBg").style.display="flex"; }
 function closeModal(){ $("#modalBg").style.display="none"; }
-
-// --- styled dialogs (替代浏览器原生 prompt/confirm/alert,风格统一) ---
-let _dlgRes = null;
-function _dlgResolve(kind){
-  const res = _dlgRes; _dlgRes = null;
-  let out = kind;
-  if(kind===true){ const inp=$("#_dlgInput"); out = inp ? inp.value : true; }
-  $("#dlgBg").style.display="none"; $("#dlg").innerHTML="";
-  if(res) res(out);
-}
-function _openDlg(html){ $("#dlg").innerHTML = html; $("#dlgBg").style.display="flex"; }
+$("#modalBg").addEventListener("click", e=>{ if(e.target===$("#modalBg")) closeModal(); });
+let _dlgRes=null;
+function _dlgResolve(kind){ const res=_dlgRes; _dlgRes=null; let out=kind;
+  if(kind===true){ const i=$("#_dlgInput"); out = i ? i.value.trim() : true; }
+  $("#dlgBg").style.display="none"; $("#dlg").innerHTML=""; if(res) res(out); }
+function _openDlg(html){ $("#dlg").innerHTML=html; $("#dlgBg").style.display="flex"; }
 function uiConfirm(msg, {okText="确定", danger=false}={}){ return new Promise(res=>{ _dlgRes=res;
-  _openDlg(`<p style="white-space:pre-wrap;margin:0 0 14px">${esc(msg)}</p>
-    <div class="row" style="justify-content:flex-end">
-      <button onclick="_dlgResolve(false)">取消</button>
-      <button class="${danger?'':'primary'}" style="${danger?'border-color:var(--red);color:var(--red)':''}" onclick="_dlgResolve(true)">${esc(okText)}</button></div>`); }); }
+  _openDlg(`<p style="white-space:pre-wrap;margin:0 0 14px">${esc(msg)}</p><div class="row" style="justify-content:flex-end">
+    <button onclick="_dlgResolve(false)">取消</button>
+    <button class="${danger?'':'primary'}" style="${danger?'border-color:var(--red);color:var(--red)':''}" onclick="_dlgResolve(true)">${esc(okText)}</button></div>`); }); }
 function uiPrompt(msg, {placeholder="", value="", okText="确定"}={}){ return new Promise(res=>{ _dlgRes=res;
   _openDlg(`<p style="margin:0 0 8px">${esc(msg)}</p>
-    <input class="txt" id="_dlgInput" placeholder="${esc(placeholder)}" value="${esc(value)}" onkeydown="if(event.key==='Enter')_dlgResolve(true);if(event.key==='Escape')_dlgResolve(null)">
-    <div class="row" style="justify-content:flex-end">
-      <button onclick="_dlgResolve(null)">取消</button>
-      <button class="primary" onclick="_dlgResolve(true)">${esc(okText)}</button></div>`);
+    <input class="txt" id="_dlgInput" placeholder="${escA(placeholder)}" value="${escA(value)}" onkeydown="if(event.key==='Enter')_dlgResolve(true);if(event.key==='Escape')_dlgResolve(null)">
+    <div class="row" style="justify-content:flex-end"><button onclick="_dlgResolve(null)">取消</button><button class="primary" onclick="_dlgResolve(true)">${esc(okText)}</button></div>`);
   setTimeout(()=>{ const i=$("#_dlgInput"); if(i){ i.focus(); i.select(); } }, 50); }); }
-function uiAlert(msg){ return new Promise(res=>{ _dlgRes=res;
-  _openDlg(`<p style="white-space:pre-wrap;margin:0 0 14px">${esc(msg)}</p>
-    <div class="row" style="justify-content:flex-end"><button class="primary" onclick="_dlgResolve(true)">知道了</button></div>`); }); }
-$("#modalBg").addEventListener("click", e=>{ if(e.target===$("#modalBg")) closeModal(); });
-function fmtTime(ts){   // epoch 秒 → 今天显示 HH:MM,否则 M/D(跨年带年份)
-  if(!ts) return "—"; const d=new Date(ts*1000), n=new Date(), p=x=>String(x).padStart(2,"0");
-  if(d.toDateString()===n.toDateString()) return p(d.getHours())+":"+p(d.getMinutes());
-  return (d.getFullYear()===n.getFullYear()?"":d.getFullYear()+"/")+(d.getMonth()+1)+"/"+d.getDate();
-}
-function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-function escA(s){ return esc(s).replace(/"/g,"&quot;"); }   // 属性安全(含双引号)
-// 轻量 markdown → HTML(零依赖,供阅读/分栏预览用):标题/粗斜体/行内码/代码块/列表/引用/链接/hr;OQ 锚点转成小标记
+
+// ---------- 轻量 markdown → HTML ----------
 function mdToHtml(md){
-  if(!md || !md.trim()) return '<p class="muted">(空文档)</p>';
-  md = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");   // 阅读时隐藏 frontmatter
+  if(!md || !md.trim()) return '<p class="muted">(空)</p>';
   const inl = s => esc(s)
-    .replace(/\[\[src:([^\]]+)\]\]/g, (m,id)=>{ const f=id.split('#')[0];
-      const pm=id.match(/#p(\d+)$/), frag=pm?('#page='+pm[1]):'', label=pm?('📎p'+pm[1]):'📎';
-      return `<a class="srcchip" href="/api/raw/file?path=${encodeURIComponent((cur&&cur.path)||'')}&name=${encodeURIComponent(f)}${frag}" target="_blank" rel="noopener" title="来源依据:${esc(id)}(点击看原件${pm?' 第'+pm[1]+'页':''})">${label}</a>`; })
-    .replace(/&lt;!--\s*OQ:(Q\d+)[^&]*--&gt;/g, '<span class="oqmark" title="开放问题 $1">❓$1</span>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  const lines = md.split("\n");
-  let out = "", inCode = false, code = [], lt = null, lb = [];
-  const flush = () => { if(lt){ out += `<${lt}>` + lb.map(x=>`<li>${inl(x)}</li>`).join("") + `</${lt}>`; lt=null; lb=[]; } };
-  for(const raw of lines){
+    .replace(/\[\[([^\]]+)\]\]/g, (m,t)=>{ const d=tree.docs.find(x=>x.title===t.trim() || x.path.replace(/^.*\//,'').replace(/\.md$/,'')===t.trim());
+       return d ? `<a href="#" onclick="event.preventDefault();openDoc('${sq(d.path)}')">${t}</a>` : m; })
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m,t,u)=>{ if(/^https?:/.test(u)) return `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+       if(/\.md$/.test(u) && cur){ const parts=(cur.folder?cur.folder.split("/"):[]); for(const seg of u.split("/")){ if(seg==="..") parts.pop(); else if(seg!==".") parts.push(seg); }
+         return `<a href="#" onclick="event.preventDefault();openDoc('${sq(parts.join("/"))}')">${t}</a>`; } return `<a href="${u}" target="_blank" rel="noopener">${t}</a>`; });
+  let out="", inCode=false, code=[], lt=null, lb=[];
+  const flush=()=>{ if(lt){ out+=`<${lt}>`+lb.map(x=>`<li>${inl(x)}</li>`).join("")+`</${lt}>`; lt=null; lb=[]; } };
+  for(const raw of md.split("\n")){
     if(/^```/.test(raw)){ if(inCode){ out+=`<pre class="cb"><code>${esc(code.join("\n"))}</code></pre>`; inCode=false; code=[]; } else { flush(); inCode=true; } continue; }
     if(inCode){ code.push(raw); continue; }
-    const h = raw.match(/^(#{1,4})\s+(.*)$/);
-    if(h){ flush(); out+=`<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`; continue; }
-    const ul = raw.match(/^\s*[-*]\s+(.*)$/), ol = raw.match(/^\s*\d+\.\s+(.*)$/);
+    const h=raw.match(/^(#{1,4})\s+(.*)$/); if(h){ flush(); out+=`<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`; continue; }
+    const ul=raw.match(/^\s*[-*]\s+(.*)$/), ol=raw.match(/^\s*\d+\.\s+(.*)$/);
     if(ul){ if(lt!=="ul"){flush();lt="ul";} lb.push(ul[1]); continue; }
     if(ol){ if(lt!=="ol"){flush();lt="ol";} lb.push(ol[1]); continue; }
-    if(/^\s*&gt;|^\s*>\s?/.test(raw)){ flush(); out+=`<blockquote>${inl(raw.replace(/^\s*>\s?/,""))}</blockquote>`; continue; }
+    if(/^\s*>\s?/.test(raw)){ flush(); out+=`<blockquote>${inl(raw.replace(/^\s*>\s?/,""))}</blockquote>`; continue; }
     if(/^\s*(---+|\*\*\*+)\s*$/.test(raw)){ flush(); out+="<hr>"; continue; }
     if(!raw.trim()){ flush(); continue; }
-    flush(); out+=`<p>${inl(raw)}</p>`;
-  }
+    flush(); out+=`<p>${inl(raw)}</p>`; }
   if(inCode) out+=`<pre class="cb"><code>${esc(code.join("\n"))}</code></pre>`;
-  flush();
-  return out;
-}
+  flush(); return out; }
 
-// --- theme ---
-function applyTheme(t){ document.documentElement.setAttribute("data-theme", t);
-  localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.textContent = t==="light"?"🌙":"☀️"; }
-function toggleTheme(){ const cur=document.documentElement.getAttribute("data-theme")||"dark";
-  applyTheme(cur==="dark"?"light":"dark"); }
+// ---------- 主题 ----------
+function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.textContent = t==="light"?"🌙":"☀️"; }
+function toggleTheme(){ applyTheme((document.documentElement.getAttribute("data-theme")||"dark")==="dark"?"light":"dark"); }
 applyTheme(localStorage.getItem("kb-theme")||"dark");
-
-// --- file import (起草) ---
-function fileToB64(f){ return new Promise((res,rej)=>{ const r=new FileReader();
-  r.onload=()=>res(r.result.split(",")[1]); r.onerror=rej; r.readAsDataURL(f); }); }
-boot().catch(e=>{ document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${e.message}</p>`; });
+boot().catch(e=>{ document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${esc(e.message)}</p>`; });
 </script>
 </body>
 </html>

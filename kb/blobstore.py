@@ -2,18 +2,13 @@
 
 二进制/大文件(PDF、图片、视频…)不进 git 文本历史(会撑爆仓库、拖慢一切);
 按 namespace(= 文档目录相对路径)隔离存放,一个项目的 raw 证据自成一档、不与别的
-项目混。本地适配器(现在)与未来的 S3 适配器共用同一接口,S3 到位后一行切换:
-    - LocalBlobStore:  <root>/.kb/raw/<ns>/<file>      (.kb 已 gitignore,不进库)
-    - S3BlobStore(TODO): s3://<bucket>/<prefix>/<ns>/<file>
-
-设计取舍(见 DESIGN §溯源):大媒体是"对象存储"问题,不是数据库问题——字节走 blob store,
-元数据/溯源走文档目录里的小 JSON(git 追踪)。故无需引入关系型数据库。
+项目混:<root>/.kb/raw/<ns>/<file>(.kb 不进 git)。
+# ponytail: 只有本地实现;要上 S3 时按 put/path/delete 三个方法写一个同接口的类即可。
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from pathlib import Path
 
@@ -75,28 +70,3 @@ class LocalBlobStore:
         p = self.base / ns / safe_name(name)
         if p.exists():
             p.unlink()
-
-
-class S3BlobStore:
-    """S3 适配器占位(Phase 4 实现)。接口与 LocalBlobStore 完全一致,配置好后 get_blobstore()
-    自动改用它、其余代码不用动。届时:put→上传 s3://<bucket>/<prefix>/<ns>/<file>;
-    get→下载(或返回 presigned URL 让浏览器直连,省服务端带宽)。"""
-
-    def __init__(self, bucket: str, prefix: str = ""):
-        self.bucket, self.prefix = bucket, prefix
-
-    def _todo(self, *a, **k):
-        raise NotImplementedError(
-            "S3 存储尚未启用:开通 bucket + 凭证后在 blobstore.S3BlobStore 实现(Phase 4)。"
-            "在此之前不要设置 KB_S3_BUCKET,平台会用本地存储。"
-        )
-
-    put = get = path = delete = _todo
-
-
-def get_blobstore(root: Path):
-    """选择 raw 存储后端:设了 KB_S3_BUCKET → S3(待实现),否则本地。为 S3 预留位置。"""
-    bucket = os.environ.get("KB_S3_BUCKET")
-    if bucket:
-        return S3BlobStore(bucket, os.environ.get("KB_S3_PREFIX", ""))
-    return LocalBlobStore(root)

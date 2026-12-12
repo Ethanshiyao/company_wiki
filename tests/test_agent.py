@@ -44,7 +44,6 @@ def test_summary_checkpoint_at_head_and_must_shrink(monkeypatch):
 
 @pytest.fixture
 def kbroot(tmp_path):
-    (tmp_path / "memory").mkdir(); (tmp_path / "memory/entities.md").write_text("", encoding="utf-8")
     (tmp_path / "经验/订单缓存").mkdir(parents=True)
     (tmp_path / "经验/订单缓存/经验.md").write_text("---\ntitle: 订单缓存\nstatus: Draft\n---\n# 订单缓存\n正文\n", encoding="utf-8")
     vcs.init(tmp_path); vcs.snapshot(tmp_path, [], "init", author="seed")
@@ -112,6 +111,6 @@ def test_subagent_fresh_context_readonly_and_reports_back(kbroot):
     assert "正文" in (kbroot / "经验/订单缓存/经验.md").read_text(encoding="utf-8")
     parent_tools, child_tools = seen[0][1], seen[1][1]
     assert "delegate" in parent_tools and "edit_doc" in parent_tools
-    assert set(child_tools) == {"search_kb", "read_doc"} and seen[1][2] == 1     # 全新上下文,只读,不能再派
+    assert set(child_tools) == {"search_kb", "read_doc", "read_attachment"} and seen[1][2] == 1     # 全新上下文,只读,不能再派
     subs = list((kbroot / ".kb/sessions/bob").glob("ask.sub-*.jsonl"))
     assert len(subs) == 1 and "session.subagent_start" in subs[0].read_text(encoding="utf-8")

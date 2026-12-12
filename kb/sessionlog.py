@@ -78,13 +78,12 @@ class JsonlSessionLog:
             elif t == "session.user_message":
                 out.append({"role": "user", "content": d.get("content", "")})
             elif t == "session.assistant_message":
-                out.append({"role": "assistant", "content": d.get("content", ""),
-                            "matched": d.get("matched") or [], "web": d.get("web") or [],
+                out.append({"role": "assistant", "content": d.get("content", ""), "sources": d.get("sources") or [],
                             **({"edited": d["edited"]} if d.get("edited") else {})})
         return out
 
     def derive_messages(self, user: str, session: str) -> list[dict]:
-        """喂模型的投影:只留干净的 role/content(matched/web 是 UI 用的,不喂模型)。"""
+        """喂模型的投影:只留干净的 role/content(sources 等是 UI 用的,不喂模型)。"""
         return [{"role": m["role"], "content": m["content"]} for m in self.messages(user, session) if m.get("content")]
 
     def summaries(self, user: str, limit: int = 3) -> list[str]:

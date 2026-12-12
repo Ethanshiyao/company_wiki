@@ -129,10 +129,9 @@ prepare_workspace() {
 
 verify() {
   step "启动前自检"
-  KB_WORKSPACE="$KB_WORKSPACE" "$PYTHON" -m kb.cli lint >/dev/null 2>&1 \
+  KB_WORKSPACE="$KB_WORKSPACE" "$PYTHON" -m kb.cli dump-config >/dev/null 2>&1 \
     && ok "kb 可正常读取工作区" \
-    || warn "kb lint 有告警(不影响启动,登录后在界面里看)"
-  if ! "$PYTHON" -m kb.cli users list >/dev/null 2>&1; then :; fi
+    || warn "kb 读取工作区失败(先 kb init \"$KB_WORKSPACE\")"
   if [ -z "$(KB_WORKSPACE="$KB_WORKSPACE" "$PYTHON" -m kb.cli users list 2>/dev/null | grep -v '还没有')" ]; then
     warn "还没有任何用户 — 首次打开网页会引导你创建管理员(或: kb users add <名> --role admin)"
   fi
