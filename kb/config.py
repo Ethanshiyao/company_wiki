@@ -16,6 +16,7 @@ PLUGINS = [            # 装载顺序即依赖
     "kb.sessionlog",                  # 'sessionlog'
     "kb.permissions",                 # 'permissions'
     "kb.pipeline",                    # 'llm' + llm.pre 钩子(权限、脱敏)
+    "kb.agent",                       # 'tools' + tool.pre 权限钩子(agent loop)
 ]
 
 DEFAULTS = {

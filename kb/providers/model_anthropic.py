@@ -164,6 +164,27 @@ class AnthropicAdapter:
         text = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text").strip()
         return {"text": text, "web_sources": _web_sources(msg) if web else []}
 
+    def tool_turn(self, system: str, messages: list, tools: list[dict], *, effort: str = "medium",
+                  max_tokens: int = 16000) -> dict:
+        """agent loop 的一轮(带工具)。content 是原始内容块:调用方须原样放回下一轮的 assistant 消息
+        (自适应思考 + 工具调用时,思考块必须原封不动回传)。"""
+        client = self._client()
+        model = self.model()
+        try:
+            with client.messages.stream(
+                model=model, max_tokens=max_tokens, thinking={"type": "adaptive"},
+                output_config={"effort": effort}, system=system, messages=messages, tools=tools,
+            ) as stream:
+                msg = stream.get_final_message()
+        except Exception as e:  # noqa: BLE001
+            raise _llm_error(model, e) from e
+        return {
+            "text": "".join(b.text for b in msg.content if getattr(b, "type", None) == "text").strip(),
+            "tool_calls": [{"id": b.id, "name": b.name, "input": dict(b.input or {})}
+                           for b in msg.content if getattr(b, "type", None) == "tool_use"],
+            "content": list(msg.content), "stop_reason": msg.stop_reason,
+        }
+
     def complete_json(self,
         system: str,
         user: str,

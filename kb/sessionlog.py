@@ -43,7 +43,9 @@ class JsonlSessionLog:
         line = {"v": V, "id": eid, "ts": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
                 "session": session, "type": type, "user": user, "origin": origin, "data": data}
         with open(self._file(user, session), "a", encoding="utf-8") as f:   # 单进程单 worker:单行 append 原子
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            # default:SDK 内容块(agent loop 原样回传的 assistant content)落成 dict
+            f.write(json.dumps(line, ensure_ascii=False,
+                               default=lambda o: o.model_dump(exclude_none=True) if hasattr(o, "model_dump") else str(o)) + "\n")
         return eid
 
     def exists(self, user: str, session: str) -> bool:

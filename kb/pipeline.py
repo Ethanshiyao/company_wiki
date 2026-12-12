@@ -146,6 +146,8 @@ class LLMPipeline:
                 result = m.complete_blocks(req.system, p["content"], **kw)
             elif req.verb == "chat":
                 result = m.chat(req.system, p["messages"], web=bool(p.get("web")), **kw)
+            elif req.verb == "tools":
+                result = m.tool_turn(req.system, p["messages"], p["tools"], **kw)
             elif req.verb == "complete_json":
                 result = m.complete_json(req.system, p["prompt"], p["schema"], **kw)
             else:

@@ -409,9 +409,10 @@ def test_pipeline_logs_redacts_and_gates(client, monkeypatch):
     class Fake:
         def available(self): return True
         def _api_key(self): return ""
-        def complete(self, system, prompt, **k):
-            seen["prompt"] = prompt
-            return "答:见 [来源 1]"
+        def tool_turn(self, system, messages, tools, **k):
+            seen["prompt"] = messages[0]["content"]
+            seen["tools"] = [t["name"] for t in tools]
+            return {"text": "答:见 [来源 1]", "tool_calls": [], "content": [], "stop_reason": "end_turn"}
 
     monkeypatch.setenv("KB_REDACTION_ENFORCE", "1")
     app = kbapp.create_app(ws.Workspace(root))
@@ -422,6 +423,7 @@ def test_pipeline_logs_redacts_and_gates(client, monkeypatch):
     assert r.status_code == 200 and r.json()["answer"].startswith("答")
     assert "10.20.30.40" not in seen["prompt"] and "a.b@corp.com" not in seen["prompt"] and "1410934254313483" not in seen["prompt"]
     assert "[REDACTED:ip]" in seen["prompt"]
+    assert "edit_doc" in seen["tools"]                                    # bob 是 trainer
     lines = [json.loads(x) for x in (root / ".kb/sessions/bob/ask.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"]
     assert lines[0]["user"] == "bob" and lines[0]["origin"] == "web" and lines[0]["data"]["redaction_hits"]["ip"] == 1
@@ -430,18 +432,53 @@ def test_pipeline_logs_redacts_and_gates(client, monkeypatch):
     assert not vcs._git(root, "ls-files", ".kb", check=False).strip()
 
 
-def test_chat_edit_by_trainer_writes_and_commits(client, monkeypatch):
-    """训练者通过对话修改知识:精确替换写入并提交(署名=本人),历史进会话日志。"""
-    from kb import commands
+def test_agent_loop_edit_by_trainer_and_denied_for_viewer(client):
+    """agent loop:训练者对话改知识 —— 模型调 edit_doc 工具 → 写入并提交(署名=本人),工具调用进会话日志;
+    使用者(viewer)拿不到 edit_doc,硬调也被 tool.pre 拒绝。"""
+    import json
+    from kb import agent, kernel as K
     c, root = client
     path = "经验/订单缓存/经验.md"
-    monkeypatch.setattr(commands.llm, "complete_json",
-                        lambda s, u, schema, **k: {"reply": "已改", "edits": [{"old": "## 情境快照\nx", "new": "## 情境快照\n新情境"},
-                                                                                 {"old": "不存在的原文", "new": "y"}]})
+    turns = []
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def tool_turn(self, system, messages, tools, **k):
+            turns.append([t["name"] for t in tools])
+            if len(turns) == 1:
+                return {"text": "", "content": [{"type": "text", "text": "改"}], "stop_reason": "tool_use", "tool_calls": [
+                    {"id": "t1", "name": "edit_doc", "input": {"path": path, "old": "## 情境快照\nx", "new": "## 情境快照\n新情境"}},
+                    {"id": "t2", "name": "edit_doc", "input": {"path": path, "old": "不存在的原文", "new": "y"}},
+                    {"id": "t3", "name": "read_doc", "input": {"path": ".kb/users.yaml"}}]}
+            assert messages[-1]["content"][1]["is_error"] and messages[-1]["content"][2]["is_error"]   # 失败反馈给了模型
+            return {"text": "已改", "tool_calls": [], "content": [], "stop_reason": "end_turn"}
+
+    app = kbapp.create_app(ws.Workspace(root))
+    K.current().provide("model", Fake(), replace=True)
+    c = TestClient(app)
     c.post("/api/login", json={"username": "bob", "password": "pw"})
     r = c.post("/api/chat/edit", json={"path": path, "text": "把情境改成新情境"}).json()
-    assert r["edited"] == 1 and r["skipped"] == 1 and r["rev"]
+    assert r["reply"] == "已改" and r["edited"] == 1 and r["steps"] == 2
     assert "新情境" in (root / path).read_text(encoding="utf-8")
     assert vcs.history(root, path)[0].author == "bob"
     hist = c.get("/api/doc", params={"path": path}).json()["chat_history"]
     assert [m["role"] for m in hist] == ["user", "assistant"] and hist[1]["edited"] == 1
+    sid = commands_session(path)
+    types = [json.loads(x)["type"] for x in (root / f".kb/sessions/bob/{sid}.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert types.count("session.tool_call") == 3 and types.count("session.tool_result") == 3
+    # viewer:工具表里没有 edit_doc;即便模型硬调也被拒
+    auth.set_role(root, "bob", "viewer")
+    tok = K.CALL_CTX.set(K.CallCtx(user="bob", role="viewer", origin="web"))
+    try:
+        turns.clear()
+        out = agent.run(ws.Workspace(root), "s", [{"role": "user", "content": "q"}], purpose="ask", session="ask")
+    finally:
+        K.CALL_CTX.reset(tok)
+    assert "edit_doc" not in turns[0] and out["edits"] == []
+    assert "新情境\n" in (root / path).read_text(encoding="utf-8") and "y" not in out["text"]
+
+
+def commands_session(path):
+    from kb import commands
+    return commands._session_id(path)

@@ -43,6 +43,12 @@ def chat(system: str, messages: list[dict], *, effort: str = "medium", max_token
     return _run("chat", system, {"messages": messages, "web": web}, effort, max_tokens, purpose, session, doc)
 
 
+def tool_turn(system: str, messages: list, tools: list[dict], *, effort: str = "medium", max_tokens: int = 16000,
+              purpose: str = "unspecified", session: str | None = None, doc: str | None = None) -> dict:
+    """agent loop 的一轮:返回 {text, tool_calls:[{id,name,input}], content(原始内容块,回传用), stop_reason}。"""
+    return _run("tools", system, {"messages": messages, "tools": tools}, effort, max_tokens, purpose, session, doc)
+
+
 def complete_json(system: str, user: str, schema: dict[str, Any], *, effort: str = "high", max_tokens: int = 32000,
                   purpose: str = "unspecified", session: str | None = None, doc: str | None = None) -> Any:
     return _run("complete_json", system, {"prompt": user, "schema": schema}, effort, max_tokens, purpose, session, doc)

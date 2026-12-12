@@ -355,64 +355,32 @@ def chat(workspace: ws.Workspace, path: str, messages: list[dict], user: str = "
     return {"reply": reply, "matched": matched, "web": web_sources}
 
 
-# --- 训练者通过对话修改知识(去人工审查:改了即生效,git 历史兜底回滚) ---
+# --- 训练者通过对话修改知识(agent loop;去人工审查:改了即生效,git 历史兜底回滚) ---
 
 CHAT_EDIT_SYSTEM = """\
-你是企业知识库的编辑助手。训练者会用自然语言让你修改下面这篇文档。
-- 只做用户要求的修改;不要顺手改写别处、不要编造文档里没有依据的事实(缺信息就在 reply 里问)。
-- 用 edits 给出精确替换:old 必须是文档正文里**原样存在且只出现一次**的一段文字(带足够上下文以保证唯一),new 是替换后的文字。
-  新增内容 = 选一段紧邻的原文作 old,new 里保留它并接上新增部分。删除 = new 为空串。
-- 用户只是提问、不需要改文档时,edits 给空数组,在 reply 里回答。
-- reply 用一两句话说明你改了什么(或为什么没改)。
+你是企业知识库的编辑助手。训练者会用自然语言让你修改知识文档,当前打开的文档是 {path}。
+- 先用 read_doc 读到原文再改;需要参考别的文档时用 search_kb / read_doc。
+- 用 edit_doc 做精确替换,只做用户要求的修改;不要顺手改写别处,不要编造没有依据的事实(缺信息就直接问用户)。
+- 用户只是提问、不需要改文档时,不要调用 edit_doc,直接回答。
+- 最后用一两句话说明你改了什么(或为什么没改)。
 """
-CHAT_EDIT_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["reply", "edits"],
-    "properties": {
-        "reply": {"type": "string"},
-        "edits": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["old", "new"],
-            "properties": {"old": {"type": "string"}, "new": {"type": "string"}}}},
-    },
-}
 
 
 def chat_edit(workspace: ws.Workspace, path: str, text: str, user: str) -> dict:
-    """对话式修改:LLM 给出精确替换 → 校验 → 写盘并提交(署名=当前用户)。LLM 在锁外,只锁写段。"""
+    """对话式修改:agent 自己读文档、定位、调 edit_doc 落盘(每次修改都是一个署名提交)。"""
+    from . import agent
     p = (workspace.root / path).resolve()
     if workspace.root not in p.parents or not p.exists():
         raise FileNotFoundError(f"文档不存在: {path}")
     if not (text or "").strip():
         raise ValueError("没有修改指令")
-    doc = load(p)
-    before = doc.render()
     hist, sid = _chat_history(workspace, user, path, text)
-    convo = "\n".join(f"{m['role']}: {m['content']}" for m in hist[-CHAT_SEND_TURNS:-1])
-    r = llm.complete_json(
-        CHAT_EDIT_SYSTEM,
-        f"<文档 path=\"{path}\">\n{doc.body}\n</文档>\n\n<此前对话>\n{convo or '(无)'}\n</此前对话>\n\n训练者的指令:{text}",
-        CHAT_EDIT_SCHEMA, effort="medium", max_tokens=16000, purpose="chat_edit", session=sid, doc=path)
-    body, applied, skipped = doc.body, 0, []
-    for e in r.get("edits") or []:
-        old, new = e.get("old", ""), e.get("new", "")
-        if old and body.count(old) == 1:
-            body = body.replace(old, new); applied += 1
-        else:
-            skipped.append(old[:40])
-    reply, rev = r.get("reply", ""), ""
-    if skipped:
-        reply += f"\n\n(有 {len(skipped)} 处修改没能定位到唯一原文,已跳过:" + ";".join(f"「{s}…」" for s in skipped) + ")"
-    if applied and body != doc.body:
-        with vcs.GIT_LOCK:
-            if load(p).render() != before:
-                raise ValueError("AI 思考期间这篇文档被别人改过了,本次修改未写入;请再说一遍。")
-            unfreeze_on_edit(doc.frontmatter)
-            Document(path=p, frontmatter=doc.frontmatter, body=body).save()
-            unit = workspace.rel(p.parent if ws.is_unit_doc(p) else p)
-            _commit(workspace, [unit, *memory.refresh(workspace)], f"chat-edit {path} (by {user})", user)
-            rev = vcs.current_rev(workspace.root)[:8] if vcs.is_repo(workspace.root) else ""
+    r = agent.run(workspace, CHAT_EDIT_SYSTEM.format(path=path) + _user_memory(workspace, user),
+                  hist[-CHAT_SEND_TURNS:], purpose="chat_edit", session=sid, doc=path)
+    edits = r["edits"]
     _slog(workspace).append(user, "session.assistant_message",
-                            {"content": reply, "edited": applied if rev or applied else 0, "rev": rev, "doc": path}, session=sid)
-    return {"reply": reply, "edited": applied, "skipped": len(skipped), "rev": rev}
+                            {"content": r["text"], "edited": len(edits), "edits": edits, "doc": path}, session=sid)
+    return {"reply": r["text"], "edited": len(edits), "edits": edits, "steps": r["steps"]}
 
 
 # --- semantic diff ----------------------------------------------------------
@@ -1249,15 +1217,14 @@ def ask_kb(workspace: ws.Workspace, query: str, user: str = "local") -> dict:
         hits = search_docs(workspace, query, k=6)
     if not llm.available():
         return {"available": False, "answer": "", "sources": hits}   # 无 LLM:退化成检索,给出命中片段
-    context = "\n\n".join(
-        f"[来源 {i + 1}] {h['title']} · {h['heading']}\n{h['snippet']}" for i, h in enumerate(hits)
-    ) or "(知识库里没有检索到相关内容)"
-    answer = llm.complete(
-        prompts.ASK_KB_SYSTEM,
-        prompts.ASK_KB_USER.format(context=context, question=query),
-        effort="medium", max_tokens=1200, purpose="ask", session="ask",
-    )
-    return {"available": True, "answer": answer, "sources": hits}
+    # agent loop:先把首轮检索结果直接给它(多数问题一轮就能答),不够它会自己再 search_kb / read_doc
+    from . import agent
+    env = agent.Env(workspace, user)
+    first = agent.add_sources(env, hits)
+    r = agent.run(workspace, prompts.ASK_KB_SYSTEM,
+                  [{"role": "user", "content": prompts.ASK_KB_USER.format(context=first, question=query)}],
+                  purpose="ask", session="ask", env=env)
+    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"]}
 
 
 # --- insight (全篇洞察) -------------------------------------------------------
