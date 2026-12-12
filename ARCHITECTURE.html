@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>架构对比 · 知识库 v2 vs deepseek-harness vs Claude Code</title>
+<style>
+:root{--bg:#f7f8fb;--panel:#fff;--fg:#1a1d26;--mut:#646a7a;--line:#e2e4ec;--acc:#4f46e5;--g:#059669;--y:#b45309;--r:#dc2626;--code:#f1f2f6;
+  --c1:#eef0ff;--c2:#e9f8f2;--c3:#fff5e6;--c4:#fdeef0;--c5:#f0f4f8}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d14;--panel:#121522;--fg:#e6e8f0;--mut:#8b90a0;--line:#262a3b;--acc:#8b93ff;--g:#34d399;--y:#fbbf24;--r:#f87171;--code:#191d2c;
+  --c1:#1a1d3a;--c2:#102a22;--c3:#2b2112;--c4:#2d151a;--c5:#161b26}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14.5px/1.65 -apple-system,"PingFang SC","Helvetica Neue",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:36px 24px 80px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:20px;margin:44px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:15px;margin:0 0 8px}
+.sub{color:var(--mut);margin:0 0 20px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,Menlo,monospace}
+/* 分层图 */
+.stack{display:grid;gap:8px}
+.layer{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:stretch}
+.lname{display:flex;flex-direction:column;justify-content:center;font-weight:600;font-size:13px;color:var(--mut);text-align:right;padding-right:4px}
+.lname small{font-weight:400;font-size:11.5px}
+.boxes{display:flex;gap:8px;flex-wrap:wrap}
+.box{flex:1;min-width:150px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--panel)}
+.box b{display:block;font-size:13.5px}.box span{display:block;color:var(--mut);font-size:12.5px;line-height:1.5}
+.k1 .box{background:var(--c1)}.k2 .box{background:var(--c2)}.k3 .box{background:var(--c3)}.k4 .box{background:var(--c4)}.k5 .box{background:var(--c5)}
+.arrow{text-align:center;color:var(--mut);font-size:12px;margin:-2px 0 -2px 162px}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+/* 三栏 */
+.tri{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.col{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:16px}
+.col h3{font-size:16px}.col .tag{font-size:12px;color:var(--mut);margin:-4px 0 10px}
+.mini{display:grid;gap:6px}
+.mini div{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;line-height:1.5}
+.mini div b{font-size:13px}
+.mini .a{background:var(--c1)}.mini .b{background:var(--c2)}.mini .c{background:var(--c3)}.mini .d{background:var(--c4)}.mini .e{background:var(--c5)}
+/* 表 */
+table{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{border-bottom:1px solid var(--line);padding:9px 11px;vertical-align:top;text-align:left}
+th{background:var(--code);font-size:12.5px;position:sticky;top:0}
+td:first-child{font-weight:600;white-space:nowrap;color:var(--mut)}
+tr:last-child td{border-bottom:none}
+.us{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.flow{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.flow li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start}
+.flow li::before{content:counter(s);width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;display:grid;place-items:center;margin-top:2px}
+.pill{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:999px;border:1px solid var(--line);margin-right:4px}
+.ok{color:var(--g)}.no{color:var(--r)}.mid{color:var(--y)}
+.lists{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.lists ul{margin:6px 0 0;padding-left:18px}.lists li{margin:4px 0}
+@media(max-width:900px){.tri,.lists,.side{grid-template-columns:1fr}.layer{grid-template-columns:1fr}.lname{text-align:left}.arrow{margin-left:0}}
+</style>
+</head>
+<body><main>
+
+<h1>架构对比</h1>
+<p class="sub">当前系统(知识库 v2,<code>272fc2c</code>)是什么样,以及它和 deepseek-harness、Claude Code harness 的区别。2026-12-11。</p>
+
+<h2>1 · 当前系统:分层图</h2>
+<div class="stack">
+  <div class="layer k5"><div class="lname">入口</div><div class="boxes">
+    <div class="box"><b>Web 单页</b><span>知识星空 + 星空问答、文件夹树、文档(阅读/分栏/编辑)、附件、历史、回收站、账号</span></div>
+    <div class="box"><b>HTTP API</b><span>与网页同一套路由;直接调 API 走同样的权限和管线</span></div>
+    <div class="box"><b>CLI <code>kb</code></b><span>init / serve / ask / users / dump-config</span></div></div></div>
+  <div class="arrow">▼ 每个请求</div>
+  <div class="layer k4"><div class="lname">网关<small>app.py · permissions.py</small></div><div class="boxes">
+    <div class="box"><b>登录会话</b><span>签名 cookie → 用户名 + 角色(每次请求重新读,降级立即生效)</span></div>
+    <div class="box"><b>路由权限表</b><span>每条路由声明最低角色;漏登记的路由 → 服务<b>启动失败</b>(默认拒绝)</span></div>
+    <div class="box"><b>调用上下文 CALL_CTX</b><span>user · role · origin · session · doc,贯穿下游所有调用</span></div></div></div>
+  <div class="arrow">▼</div>
+  <div class="layer k2"><div class="lname">领域</div><div class="boxes">
+    <div class="box"><b>docs.py</b><span>文件夹 + Markdown:增改删移、乐观锁、署名提交、历史与还原、回收站、附件(.kb/raw)、星图数据</span></div>
+    <div class="box"><b>search.py</b><span>BM25 + 中文分词,按段落或按文档检索</span></div>
+    <div class="box"><b>assistant.py</b><span>星空问答 <code>ask</code>;文档对话 <code>chat</code>(问答 / 修改两种模式)</span></div></div></div>
+  <div class="arrow">▼ 需要模型时</div>
+  <div class="layer k1"><div class="lname">Agent loop<small>agent.py · compaction.py</small></div><div class="boxes">
+    <div class="box"><b>循环</b><span>模型 → 工具调用 → 结果交回 → … 直到不再调工具(≤8 步)</span></div>
+    <div class="box"><b>工具(按角色给)</b><span><code>search_kb</code> <code>read_doc</code> <code>read_attachment</code> <code>delegate</code>;训练者另有 <code>edit_doc</code>。执行前 <code>tool.pre</code> 再查一次角色</span></div>
+    <div class="box"><b>子 agent</b><span><code>delegate</code>:新上下文、继承角色只能收窄、只读、深度 1、独立会话文件</span></div>
+    <div class="box"><b>压缩</b><span>每步检查;80% 触发;先裁大工具结果,不够再摘要;超限强制压缩重试一次</span></div></div></div>
+  <div class="arrow">▼ 每一步</div>
+  <div class="layer k3"><div class="lname">LLM 管线<small>pipeline.py</small></div><div class="boxes">
+    <div class="box"><b>llm.pre ①权限</b><span>无 CALL_CTX 拒绝;使用者只能用 <code>ask / doc_chat / compaction</code></span></div>
+    <div class="box"><b>llm.pre ②脱敏</b><span>IP、邮箱、手机号、账号、密钥、长 token → 占位符。默认只记录,<code>KB_REDACTION_ENFORCE=1</code> 生效</span></div>
+    <div class="box"><b>模型适配器</b><span>providers/model_anthropic(唯一实现)</span></div>
+    <div class="box"><b>llm.post · 会话日志</b><span>请求 / 响应 / 错误逐条追加</span></div></div></div>
+  <div class="arrow">▲ 以上模块都挂在</div>
+  <div class="layer k5"><div class="lname">内核<small>kernel.py · config.py</small></div><div class="boxes">
+    <div class="box"><b>插件装载</b><span>config 里的插件列表按序 setup</span></div>
+    <div class="box"><b>服务注册</b><span>model / sessionlog / compaction … 按名取</span></div>
+    <div class="box"><b>同步事件总线</b><span><code>llm.pre/post</code>、<code>tool.pre/post</code>,带优先级</span></div></div></div>
+</div>
+<div class="side">
+  <div class="box" style="background:var(--c2)"><b>存储 ① 工作区 = git 仓库</b><span>文件夹 + <code>.md</code> 就是知识;每次保存/AI 修改/还原都是署名提交。没有数据库。</span></div>
+  <div class="box" style="background:var(--c4)"><b>存储 ② <code>.kb/</code>(写进 .git/info/exclude,永不进 git)</b><span>users.json(账号/角色)· sessions/&lt;用户&gt;/*.jsonl(只追加会话日志)· raw/(附件)· config</span></div>
+</div>
+
+<h3 style="margin-top:22px">一次请求的路径:训练者在文档右栏说「把限流改成每秒 800」</h3>
+<ol class="flow">
+  <li><span><code>POST /api/chat {mode:"edit"}</code> → 网关确认是训练者,设好 CALL_CTX</span></li>
+  <li><span>assistant.chat 压缩历史、拼文档上下文 → agent loop,工具表里有 <code>edit_doc</code></span></li>
+  <li><span>每步模型调用先过管线:权限(<code>chat_edit</code> 需训练者)→ 脱敏 → 模型 → 写会话日志</span></li>
+  <li><span>模型调 <code>edit_doc</code> → <code>tool.pre</code> 复查角色 → docs.replace_once → git 提交,作者是这位训练者</span></li>
+  <li><span>结果交回模型收尾;前端提示「已修改 1 处」,新版本出现在「修改历史」,可一键还原</span></li>
+</ol>
+
+<h2>2 · 三者并排</h2>
+<div class="tri">
+  <div class="col"><h3>知识库 v2(本系统)</h3><div class="tag">Python · 核心约 2,300 行 · 企业知识库专用</div><div class="mini">
+    <div class="e"><b>入口</b> Web / API / CLI,多用户登录</div>
+    <div class="d"><b>网关</b> 角色 + 路由权限表(默认拒绝)</div>
+    <div class="b"><b>领域</b> 文档 / 检索 / 问答</div>
+    <div class="a"><b>Agent loop</b> 5 个知识库工具,子 agent,压缩</div>
+    <div class="c"><b>LLM 管线</b> 权限 → 脱敏 → 模型 → 日志</div>
+    <div class="e"><b>内核</b> 插件 + 服务 + 同步事件</div>
+    <div class="b"><b>存储</b> git 工作区 + .kb/</div></div></div>
+  <div class="col"><h3>deepseek-harness</h3><div class="tag">TypeScript · 通用 agent 框架 · 可组合</div><div class="mini">
+    <div class="e"><b>入口</b> 宿主应用 / CLI / 编辑器,通过 surface 接入</div>
+    <div class="e"><b>微内核</b> cordis 风格,能力 = "seam"(接口包 / 实现包 / 使用方分离)</div>
+    <div class="a"><b>Agent loop</b> turn → step;外层 goal / Ralph 循环</div>
+    <div class="a"><b>压缩 seam</b> step 前测压力、裁工具结果、溢出恢复、head checkpoint</div>
+    <div class="a"><b>子 agent 注册表</b> 进程内 spawn/fork、ACP、Codex、Claude Code 都可当子 agent</div>
+    <div class="d"><b>策略</b> 权限预设 + 沙箱;子 agent 继承策略只能收紧</div>
+    <div class="b"><b>会话</b> 事件日志 + surface 投影;token 计量</div></div></div>
+  <div class="col"><h3>Claude Code harness</h3><div class="tag">编程 agent 产品 · CLI / IDE / 桌面 · 单用户本机</div><div class="mini">
+    <div class="e"><b>入口</b> 终端、IDE、桌面、headless、Agent SDK</div>
+    <div class="a"><b>Agent loop</b> 模型 → 工具 → 结果,直到不再调工具</div>
+    <div class="a"><b>工具</b> Read / Edit / Write / Bash / Grep / Glob / Web / Task … + MCP</div>
+    <div class="d"><b>权限</b> 权限模式 + allow/ask/deny 规则,随时问人</div>
+    <div class="d"><b>Hooks</b> PreToolUse / PostToolUse / Stop … 外部命令,可阻断</div>
+    <div class="a"><b>子 agent</b> Task 工具,自定义 agent 可限工具与模型</div>
+    <div class="b"><b>上下文</b> 自动压缩 + CLAUDE.md 分层记忆 + skills;JSONL 会话</div>
+    <div class="c"><b>沙箱</b> Bash 文件系统 / 网络隔离</div></div></div>
+</div>
+
+<h2>3 · 逐项区别</h2>
+<table>
+<tr><th style="width:110px">维度</th><th class="us">知识库 v2</th><th>deepseek-harness</th><th>Claude Code</th></tr>
+<tr><td>定位</td><td class="us">一个具体产品:企业知识的查阅、问答、训练</td><td>搭 agent 的框架,本身不规定领域</td><td>通用编程 agent 产品</td></tr>
+<tr><td>用户模型</td><td class="us">多用户服务端;三级角色决定能力</td><td>宿主决定;框架给权限预设</td><td>单用户本机;用户本人就是审批人</td></tr>
+<tr><td>内核</td><td class="us">约 100 行:插件列表、服务注册、同步事件总线。只有 model 一个可替换能力</td><td>完整微内核;每项能力都是可替换的 seam 包,可热插拔</td><td>闭合产品,扩展点是 MCP / hooks / skills / plugins</td></tr>
+<tr><td>Agent loop</td><td class="us">turn → step,≤8 步;两种入口(星空问答、文档对话)</td><td>turn → step,外加 goal / Ralph 外层循环反复跑到目标达成</td><td>主循环跑到模型不再调工具;可后台、可 /loop</td></tr>
+<tr><td>工具</td><td class="us">5 个,全部只碰知识库;<b>没有 shell,不执行代码</b></td><td>由插件提供,通常含 shell / 文件 / 网络</td><td>文件读写、Bash、检索、Web、子 agent、MCP 外部工具</td></tr>
+<tr><td>权限</td><td class="us">按<b>角色</b>:路由表 + 管线 purpose 检查 + 工具执行前复检。<b>不问人</b>(人工审查已去掉)</td><td>预设 + 审批策略;子 agent 的审批固定为 never</td><td>按<b>动作</b>:模式 + 规则,不确定就弹窗问用户</td></tr>
+<tr><td>钩子</td><td class="us">进程内 Python 函数:<code>llm.pre/post</code>、<code>tool.pre/post</code></td><td>内核事件,插件订阅</td><td>外部命令,配置在 settings.json,可阻断工具调用</td></tr>
+<tr><td>子 agent</td><td class="us"><code>delegate</code>:新上下文、只读、深度 1、继承角色只能收窄、只回最终报告</td><td>命名提供方注册表;可以把别的 agent 产品(Codex、Claude Code)当子 agent</td><td>Task 工具;自定义 agent 定义工具和模型;只回最终报告</td></tr>
+<tr><td>上下文压缩</td><td class="us"><b>照搬 deepseek 的算法</b>:每步测压、80% 触发、先裁工具结果、保留尾部 16%、不拆工具对、单 head checkpoint、摘要须更短、溢出强制重试</td><td>同左(这是原型)</td><td>接近上限自动摘要整段对话;旧工具结果会被清理;可手动 /compact</td></tr>
+<tr><td>会话</td><td class="us">每用户 JSONL,只追加;UI 看的是投影(<code>messages()</code>)</td><td>事件日志 + surface 投影,可替换代际</td><td>每会话 JSONL transcript,可 resume</td></tr>
+<tr><td>记忆</td><td class="us">知识库本身就是记忆;另把该用户过去对话的压缩摘要附在文档对话里</td><td>由插件决定</td><td>CLAUDE.md(用户 / 项目 / 目录分层)+ 自动记忆文件</td></tr>
+<tr><td>隐私</td><td class="us"><b>独有</b>:发给模型前脱敏 IP、邮箱、账号、密钥等</td><td>无内置脱敏</td><td>无内置脱敏(本机工具,默认信任用户)</td></tr>
+<tr><td>沙箱</td><td class="us">不需要 OS 沙箱:没有 shell;路径解析阻断穿越和隐藏目录;写只能经 <code>edit_doc</code> → git 提交</td><td>沙箱 seam,子 agent 只能更严</td><td>Bash 沙箱(文件系统 / 网络)+ 工作目录限制</td></tr>
+<tr><td>回滚</td><td class="us">每次写都是署名 git 提交,任一版可还原;删除进回收站</td><td>交给宿主</td><td>检查点 / 回退;git 由用户自己管</td></tr>
+<tr><td>模型</td><td class="us">Anthropic 一家(适配器接口留着)</td><td>多家,经 provider seam</td><td>Claude 系列</td></tr>
+</table>
+
+<h2>4 · 借了什么,没借什么</h2>
+<div class="lists">
+  <div class="col"><h3 class="ok">从 deepseek-harness 借的</h3><ul>
+    <li>内核 + 插件 + 服务注册的骨架(缩到够用)</li>
+    <li>上下文压缩的整套规则</li>
+    <li>子 agent 策略继承:只能收窄,不能放大</li>
+    <li>只追加的会话事件日志 + 给 UI 的投影</li></ul></div>
+  <div class="col"><h3 class="ok">从 Claude Code 借的</h3><ul>
+    <li>agent loop 的形状:模型调工具、结果交回,直到停</li>
+    <li>Task 式子 agent:新上下文,只回报告</li>
+    <li>工具调用前后的钩子(改成进程内函数)</li>
+    <li>执行时再查一次权限,而不只是开工前查</li>
+    <li>每会话一份 JSONL</li></ul></div>
+  <div class="col"><h3 class="no">刻意没做的</h3><ul>
+    <li><b>Shell / 代码执行和 OS 沙箱</b>:知识库工具用不到,不开这扇门最安全</li>
+    <li><b>弹窗审批</b>:你要求去掉人工审查,改由角色决定</li>
+    <li>MCP、skills、插件市场</li>
+    <li>外部进程子 agent(ACP、Codex)</li>
+    <li>goal / Ralph 外层循环、token 计量</li>
+    <li>多模型提供方(接口在,实现只有一个)</li></ul></div>
+</div>
+<p class="sub" style="margin-top:18px">一句话:两个 harness 是"让 agent 在你的电脑上干活"的通用底座,信任的是坐在电脑前的那个人;本系统是"多人共用一个知识库"的服务端,信任的是账号角色。所以权限从"按动作问人"换成了"按角色给工具",并在模型前多了一道脱敏,其余的 loop / 子 agent / 压缩尽量对齐了这两家。</p>
+
+</main></body></html>
