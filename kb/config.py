@@ -28,7 +28,9 @@ DEFAULTS = {
     "mysql_dsn": "",                  # mysql://只读账号:密码@host:3306/库名;空 = 不提供 sql_query
     "openapi_urls": "",               # 逗号分隔的 OpenAPI/Swagger 规格地址或文件;空 = 不提供接口工具
     "api_token": "",                  # 调接口时带的 Authorization: Bearer(只读 token)
-    "refresh_hours": 6,               # 表结构 / 接口清单文档的自动刷新间隔(小时);0 = 关
+    "refresh_hours": 6,
+    "sandbox": "docker",              # 统计分析沙箱:docker = 本机有 docker 就提供 run_python;off = 不提供
+    "sandbox_image": "kb-sandbox:1",               # 表结构 / 接口清单文档的自动刷新间隔(小时);0 = 关
     "sql_mask": r"pass|pwd|secret|token|salt|id_?card|id_?no|identity|身份证|phone|mobile|tel$|mail|bank|card_?no|addr",
     "invite_code": "200032",
     "admin_password": "0086",
@@ -39,6 +41,7 @@ ENV = {   # 环境变量 → 配置键
     "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
     "KB_MYSQL_DSN": "mysql_dsn", "KB_OPENAPI_URLS": "openapi_urls", "KB_API_TOKEN": "api_token",
     "KB_REFRESH_HOURS": "refresh_hours", "KB_SQL_MASK": "sql_mask",
+    "KB_SANDBOX": "sandbox", "KB_SANDBOX_IMAGE": "sandbox_image",
 }
 SECRET_KEYS = {"api_key", "admin_password", "invite_code", "mysql_dsn", "api_token"}
 
@@ -59,6 +62,8 @@ class Config:
     api_token: str
     refresh_hours: float
     sql_mask: str
+    sandbox: str
+    sandbox_image: str
     sources: dict = field(default_factory=dict, compare=False)   # 键 → 来源层
 
     def dump(self) -> dict:

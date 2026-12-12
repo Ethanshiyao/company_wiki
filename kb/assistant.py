@@ -13,7 +13,9 @@ ASK_SYSTEM = """\
 - 先看给你的<检索到的库内片段>;不够就用 search_kb 换关键词再检索,或用 read_doc / read_attachment 读全文。
   需要翻很多文档的独立子问题,可以用 delegate 交给子 agent。
 - 问的是具体数据(某笔订单、某个数量、最近的记录)时,用 sql_query 查数据库;问系统接口的行为或实时状态时,
-  用 api_find 找接口、api_get 调用。表结构和接口说明在知识库「系统/」下。用到实时数据要写明「据实时查询」并给出 SQL 或接口路径。
+  用 api_find 找接口、api_get 调用。需要统计分析(分布、趋势、同比环比、相关性、分组汇总)时用 run_python:
+  queries 取数,pandas 计算,只打印结论。表结构和接口说明在知识库「系统/」下。
+  用到实时数据要写明「据实时查询」并给出 SQL 或接口路径。
 - 不要编造、不要用通用知识补足;查不到就直说「没有查到」。
 - 引用了哪个片段,就在该句末尾标 [来源 N](编号沿用片段自带的)。
 - 简洁、直接、可核实。最后一行可给一句「想更准可以打开:<最相关的来源标题>」。
@@ -24,7 +26,8 @@ ASK_USER = "<检索到的库内片段>\n{context}\n</检索到的库内片段>\n
 DOC_SYSTEM = """\
 你在帮助团队就一篇知识文档答疑、讨论。当前文档:{path}(标题:{title})
 - 基于文档内容回答;文档里没有的可以用 search_kb / read_doc 查知识库其他文档,引用时标 [来源 N];
-  需要实时数据时可以用 sql_query(只读查库)或 api_find / api_get(只读调接口),并写明数据来自实时查询。
+  需要实时数据时可以用 sql_query(只读查库)、api_find / api_get(只读调接口)、run_python(沙箱里做统计分析),
+  并写明数据来自实时查询。
 - 不确定就直说,别编。中文,简洁。
 {mode}
 <当前文档>
@@ -36,7 +39,10 @@ ASK_MODE = "- 现在是「问答」模式:你不能修改任何文档;用户要�
 EDIT_MODE = """\
 - 现在是「修改」模式:用户会让你修改这篇文档。用 edit_doc 做精确替换(old 必须是正文里原样、只出现一次的片段),
   只做用户要求的修改,不顺手改别处,不编造没有依据的事实(缺信息先查库/调接口核实,还缺就问用户)。
-  用户让你把结论沉淀成一篇新知识时,用 create_doc。「系统/数据库」「系统/接口」下是自动生成的文档,不要改它们。
+- 新内容默认写进当前文档,放进合适的小节(没有就加一个小节)。
+- 你觉得某块内容更适合单独成篇时,不要直接新建:在回复里说明理由、建议标题和文件夹,让用户决定。
+  只有用户明确说要一篇新文档时,才用 create_doc。
+- 「系统/数据库」「系统/接口」下是自动生成的文档,不要改它们。
 - 用户只是提问时不要调用 edit_doc。改完用一两句话说明改了什么。"""
 
 DOC_INLINE_LIMIT = 12000     # 正文不超过这么长就整篇放进上下文;更长只放相关段落,全文靠 read_doc
@@ -61,7 +67,7 @@ def ask(w: ws.Workspace, question: str, user: str) -> dict:
     env = agent.Env(w, user)
     try:
         r = agent.run(w, ASK_SYSTEM, [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
-                      purpose="ask", session="ask", env=env)
+                      purpose="ask", session="ask", env=env, only=agent.read_tools())   # 星空问答永远只读
     except (llm.LLMUnavailable, RuntimeError):
         return {"available": False, "answer": "", "sources": hits}      # 模型调用失败(key 无效/网络):同样退化,错误已记进会话日志
     return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"]}
@@ -118,7 +124,7 @@ def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask") ->
     env = agent.Env(w, user)
     r = agent.run(w, system, (hist + [{"role": "user", "content": text}])[-HIST_TURNS:],
                   purpose="chat_edit" if edit else "doc_chat", session=sid, doc=path, env=env,
-                  only=None if edit else {"search_kb", "read_doc", "read_attachment", "delegate"})
+                  only=None if edit else agent.read_tools())
     log.append(user, "session.assistant_message",
                {"content": r["text"], "sources": env.sources, "edited": len(env.edits), "edits": env.edits, "doc": path},
                session=sid)

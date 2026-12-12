@@ -134,3 +134,39 @@ def test_live_data_tools_offered_by_config_and_role(root, monkeypatch):
     monkeypatch.delenv("KB_MYSQL_DSN")
     K.boot(config.load("headless", root))
     assert "sql_query" not in tools_for("viewer")
+
+
+def test_sandbox_runs_hardened_container_with_masked_csv(root, monkeypatch):
+    def conn():
+        c = sqlite3.connect(":memory:")
+        c.execute("create table o (amount int, phone text)")
+        c.executemany("insert into o values (?,?)", [(10, "13800138000"), (30, "13900139000")])
+        return c
+    monkeypatch.setattr(sqltool, "connect", conn)
+    from kb import sandbox
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        d = cmd[cmd.index("-v") + 1].split(":")[0]
+        seen["cmd"], seen["csv"] = cmd, open(f"{d}/q1.csv", encoding="utf-8").read()
+        return type("P", (), {"stdout": "mean=20\n", "stderr": "", "returncode": 0})()
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+    out = sandbox.run("import pandas as pd\nprint(pd.read_csv('/data/q1.csv').amount.mean())", ["select amount, phone from o"])
+    cmd = " ".join(seen["cmd"])
+    for flag in ["--network none", "--read-only", "--user 65534:65534", "--cap-drop ALL", "--memory 512m", ":/data:ro"]:
+        assert flag in cmd
+    assert "13800138000" not in seen["csv"] and "10,***" in seen["csv"]          # 打码在进沙箱之前
+    assert "q1.csv: 2 行" in out and "mean=20" in out
+
+
+def test_read_only_runs_never_get_write_tools():
+    assert not agent.read_tools() & agent.WRITE_TOOLS
+    assert {"sql_query", "api_get", "run_python", "delegate"} <= agent.read_tools()
+
+
+def test_redaction_keeps_business_ids():
+    from kb.pipeline import redact
+    h = {}
+    out = redact("身份证 11010519900307123X 订单 1410934254313483 卡号:6222021234567890123", h, [])
+    assert "1410934254313483" in out and "11010519900307123X" not in out and "6222021234567890123" not in out
+    assert h == {"id_card": 1, "account": 1}

@@ -65,28 +65,36 @@ def _cell(v) -> str:
     return s if len(s) <= CELL_LIMIT else s[:CELL_LIMIT] + "…"
 
 
-def query(sql: str, conn_factory=connect) -> str:
+def fetch(sql: str, limit: int, conn_factory=None) -> tuple[list[str], list[tuple], list[str]]:
+    """执行只读查询,返回 (列名, 至多 limit+1 行, 被打码的列)。打码在这里完成:原值不出这个函数。"""
     s = check(sql)
-    conn = conn_factory()
+    conn = (conn_factory or connect)()
     try:
         cur = conn.cursor()
         cur.execute(s)
         cols = [d[0] for d in (cur.description or [])]
-        rows = cur.fetchmany(MAX_ROWS + 1)
+        rows = cur.fetchmany(limit + 1)
     finally:
         conn.close()
+    mask = re.compile(getattr(K.current().cfg, "sql_mask", "") or r"(?!)", re.I)
+    hidden = [i for i, c in enumerate(cols) if mask.search(c)]
+    if hidden:
+        rows = [tuple("***" if i in hidden else v for i, v in enumerate(r)) for r in rows]
+    return cols, rows, [cols[i] for i in hidden]
+
+
+def query(sql: str, conn_factory=None) -> str:
+    cols, rows, hidden = fetch(sql, MAX_ROWS, conn_factory)
     if not cols:
         return "(语句执行完毕,没有返回结果集)"
-    mask = re.compile(getattr(K.current().cfg, "sql_mask", "") or r"(?!)", re.I)
-    masked = [bool(mask.search(c)) for c in cols]
     more = len(rows) > MAX_ROWS
     lines = ["\t".join(cols)]
     for r in rows[:MAX_ROWS]:
-        lines.append("\t".join("***" if m else _cell(v) for v, m in zip(r, masked)))
+        lines.append("\t".join(_cell(v) for v in r))
     out = "\n".join(lines)
     if len(out) > OUT_LIMIT:
         out = out[:OUT_LIMIT] + "\n…(结果过长已截断,请缩小查询范围或用聚合)"
     notes = [f"{len(rows[:MAX_ROWS])} 行" + (f"(只显示前 {MAX_ROWS} 行,还有更多)" if more else "")]
-    if any(masked):
-        notes.append("已打码列:" + ", ".join(c for c, m in zip(cols, masked) if m))
+    if hidden:
+        notes.append("已打码列:" + ", ".join(hidden))
     return out + "\n\n(" + ";".join(notes) + ")"

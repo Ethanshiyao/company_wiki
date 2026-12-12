@@ -40,8 +40,10 @@ RULES: list[tuple[str, re.Pattern]] = [
     ("ip", re.compile(rf"(?<![\d.]){_OCTET}(?:\.{_OCTET}){{3}}(?![\d.])")),
     ("ip", re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:])")),
     ("phone", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
+    # 18 位身份证:地区码 + 合法出生日期 + 顺序码 + 校验位;雪花 ID 恰好长成这样的概率约万分之七
+    ("id_card", re.compile(r"(?<![\dA-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![\dA-Za-z])")),
     # 长数字只在紧跟「卡号/账号」等字样时才算账号:订单号、雪花 ID 这类业务主键要原样留给模型
-    ("account", re.compile(r"((?:卡号|账号|帐号|银行卡|card|account|acct)[^\d\n]{0,6})\d{12,19}(?!\d)", re.I)),
+    ("account", re.compile(r"((?:卡号|账号|帐号|银行卡|\b(?:card|account|acct))[^\d\n]{0,6})\d{12,19}(?!\d)", re.I)),
     ("token", re.compile(r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}(?![A-Za-z0-9_\-])")),
 ]
 _KB_LOCAL = re.compile(r"\b([\w.\-]+)@kb\.local\b")   # 署名例外:保留用户名(溯源是产品核心),只剥内部域

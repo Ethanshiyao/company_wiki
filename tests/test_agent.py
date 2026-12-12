@@ -111,6 +111,7 @@ def test_subagent_fresh_context_readonly_and_reports_back(kbroot):
     assert "正文" in (kbroot / "经验/订单缓存/经验.md").read_text(encoding="utf-8")
     parent_tools, child_tools = seen[0][1], seen[1][1]
     assert "delegate" in parent_tools and "edit_doc" in parent_tools
-    assert set(child_tools) == {"search_kb", "read_doc", "read_attachment"} and seen[1][2] == 1     # 全新上下文,只读,不能再派
+    assert {"search_kb", "read_doc"} <= set(child_tools) <= agent.SUB_TOOLS and seen[1][2] == 1     # 全新上下文,只读
+    assert not set(child_tools) & (agent.WRITE_TOOLS | {"delegate"})                                 # 不能写,不能再派
     subs = list((kbroot / ".kb/sessions/bob").glob("ask.sub-*.jsonl"))
     assert len(subs) == 1 and "session.subagent_start" in subs[0].read_text(encoding="utf-8")

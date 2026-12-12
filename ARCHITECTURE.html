@@ -88,7 +88,7 @@ tr:last-child td{border-bottom:none}
 <tr><td>用户模型</td><td class="us">多用户服务端;三级角色决定能力</td><td>宿主决定;框架给权限预设</td><td>单用户本机;用户本人就是审批人</td></tr>
 <tr><td>内核</td><td class="us">约 100 行:插件列表、服务注册、同步事件总线。只有 model 一个可替换能力</td><td>完整微内核;每项能力都是可替换的 seam 包,可热插拔</td><td>闭合产品,扩展点是 MCP / hooks / skills / plugins</td></tr>
 <tr><td>Agent loop</td><td class="us">turn → step,≤8 步;两种入口(星空问答、文档对话)</td><td>turn → step,外加 goal / Ralph 外层循环反复跑到目标达成</td><td>主循环跑到模型不再调工具;可后台、可 /loop</td></tr>
-<tr><td>工具</td><td class="us">9 个:读文档、只读查 MySQL、按 OpenAPI 调只读 GET、子 agent;训练者另有改/建文档。<b>没有通用 shell</b></td><td>由插件提供,通常含 shell / 文件 / 网络</td><td>文件读写、Bash、检索、Web、子 agent、MCP 外部工具</td></tr>
+<tr><td>工具</td><td class="us">10 个:读文档、只读查 MySQL、按 OpenAPI 调只读 GET、沙箱统计分析、子 agent;训练者另有改/建文档。<b>没有通用 shell</b></td><td>由插件提供,通常含 shell / 文件 / 网络</td><td>文件读写、Bash、检索、Web、子 agent、MCP 外部工具</td></tr>
 <tr><td>权限</td><td class="us">按<b>角色</b>:路由表 + 管线 purpose 检查 + 工具执行前复检。<b>不问人</b>(人工审查已去掉)</td><td>预设 + 审批策略;子 agent 的审批固定为 never</td><td>按<b>动作</b>:模式 + 规则,不确定就弹窗问用户</td></tr>
 <tr><td>钩子</td><td class="us">进程内 Python 函数:<code>llm.pre/post</code>、<code>tool.pre/post</code></td><td>内核事件,插件订阅</td><td>外部命令,配置在 settings.json,可阻断工具调用</td></tr>
 <tr><td>子 agent</td><td class="us"><code>delegate</code>:新上下文、只读、深度 1、继承角色只能收窄、只回最终报告</td><td>命名提供方注册表;可以把别的 agent 产品(Codex、Claude Code)当子 agent</td><td>Task 工具;自定义 agent 定义工具和模型;只回最终报告</td></tr>
@@ -96,7 +96,7 @@ tr:last-child td{border-bottom:none}
 <tr><td>会话</td><td class="us">每用户 JSONL,只追加;UI 看的是投影(<code>messages()</code>)</td><td>事件日志 + surface 投影,可替换代际</td><td>每会话 JSONL transcript,可 resume</td></tr>
 <tr><td>记忆</td><td class="us">知识库本身就是记忆;表结构和接口清单由定时任务从数据源自动生成并刷新;另把该用户过去对话的压缩摘要附在文档对话里</td><td>由插件决定</td><td>CLAUDE.md(用户 / 项目 / 目录分层)+ 自动记忆文件</td></tr>
 <tr><td>隐私</td><td class="us"><b>独有</b>:发给模型前脱敏 IP、邮箱、账号、密钥等</td><td>无内置脱敏</td><td>无内置脱敏(本机工具,默认信任用户)</td></tr>
-<tr><td>沙箱</td><td class="us">没有 shell;每个工具自带边界:SQL 只读账号 + 只读会话 + 超时 + 行数上限 + 敏感列打码;接口只放行规格里的 GET;文档路径阻断穿越;写只能经 <code>edit_doc / create_doc</code> → git 提交</td><td>沙箱 seam,子 agent 只能更严</td><td>Bash 沙箱(文件系统 / 网络)+ 工作目录限制</td></tr>
+<tr><td>沙箱</td><td class="us">统计分析跑在一次性 Docker 容器(无网络、只读、非 root、限资源);其余工具自带边界:SQL 只读账号 + 只读会话 + 超时 + 行数上限 + 敏感列打码;接口只放行规格里的 GET;文档路径阻断穿越;写只能经 <code>edit_doc / create_doc</code> → git 提交</td><td>沙箱 seam,子 agent 只能更严</td><td>Bash 沙箱(文件系统 / 网络)+ 工作目录限制</td></tr>
 <tr><td>回滚</td><td class="us">每次写都是署名 git 提交,任一版可还原;删除进回收站</td><td>交给宿主</td><td>检查点 / 回退;git 由用户自己管</td></tr>
 <tr><td>模型</td><td class="us">Anthropic 一家(适配器接口留着)</td><td>多家,经 provider seam</td><td>Claude 系列</td></tr>
 </table>
@@ -115,7 +115,7 @@ tr:last-child td{border-bottom:none}
     <li>执行时再查一次权限,而不只是开工前查</li>
     <li>每会话一份 JSONL</li></ul></div>
   <div class="col"><h3 class="no">刻意没做的</h3><ul>
-    <li><b>通用 Shell / 代码执行</b>:查库、调接口已用专用只读工具覆盖(只读账号 + 语句白名单 + 接口白名单);真需要算数分析时再加容器沙箱</li>
+    <li><b>通用 Shell</b>:查库、调接口用专用只读工具;算数分析用一次性容器里的 Python(无网络、拿不到凭据)</li>
     <li><b>弹窗审批</b>:你要求去掉人工审查,改由角色决定</li>
     <li>MCP、skills、插件市场</li>
     <li>外部进程子 agent(ACP、Codex)</li>

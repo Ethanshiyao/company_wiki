@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import apitool, docs, llm, permissions, search, sessionlog, sqltool
+from . import apitool, docs, llm, permissions, sandbox, search, sessionlog, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -94,7 +94,8 @@ def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
     return f"已修改并提交 {path}" + (f"(commit {rev})" if rev else "")
 
 
-@tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。适合把查询/调研得到的结论沉淀成新知识。",
+@tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。只在用户明确要求单独成篇时使用;"
+                    "否则把内容写进现有文档(edit_doc),或先在回复里建议单独成篇、让用户决定。",
       {"folder": {"type": "string", "description": "所在文件夹,如 订单系统 或 系统/数据库;根目录用空串"},
        "title": {"type": "string"}, "body": {"type": "string", "description": "Markdown 正文"}}, min_role="trainer")
 def _create_doc(env: Env, folder: str, title: str, body: str) -> str:
@@ -126,6 +127,23 @@ def _api_find(env: Env, keyword: str) -> str:
        "params": {"type": "object", "description": "查询参数;没有就传 {}"}}, when=apitool.configured)
 def _api_get(env: Env, path: str, params: dict) -> str:
     return apitool.get(path, params)
+
+
+@tool("run_python", "统计分析:在隔离沙箱(无网络、无数据库连接、60 秒)里运行 Python 3,可用 pandas / numpy / scipy。"
+                    "queries 里写要取数的只读 SQL,每条结果依次存为 /data/q1.csv、/data/q2.csv…(最多 10 万行,敏感列已打码),"
+                    "代码里用 pandas.read_csv 读入;只返回 print 的内容,所以只打印结论和汇总表。",
+      {"queries": {"type": "array", "items": {"type": "string"}, "description": "取数 SQL;不需要查库就传 []"},
+       "code": {"type": "string", "description": "Python 代码"}}, when=sandbox.available)
+def _run_python(env: Env, queries: list, code: str) -> str:
+    return sandbox.run(code, queries)
+
+
+WRITE_TOOLS = {"edit_doc", "create_doc"}
+
+
+def read_tools() -> set[str]:
+    """只读运行(问答模式 / 星空问答 / 子 agent)可用的工具:除了写工具以外的全部。"""
+    return set(TOOLS) - WRITE_TOOLS
 
 
 def tool_permission_hook(ctx: K.Ctx) -> None:
@@ -210,11 +228,11 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
 # --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
 MAX_DEPTH = 1            # 子 agent 不能再派子 agent
 SUB_STEPS = 6
-SUB_TOOLS = {"search_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get"}
+SUB_TOOLS = {"search_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get", "run_python"}
 # ponytail: 子 agent 只做只读调研(查库/调接口/读文档);需要并行改文档时再开放写工具
 
 SUB_SYSTEM = """\
-你是被派出去做一项调研子任务的助手,能检索和阅读知识库、只读地查数据库和调系统接口,不能修改任何东西。
+你是被派出去做一项调研子任务的助手,能检索和阅读知识库、只读地查数据库、调系统接口、在沙箱里做统计分析,不能修改任何东西。
 完成后只交回一份简洁的报告:结论、依据(用 [来源 N] 标注)、没找到的部分。父任务只看得到这份报告。
 """
 
