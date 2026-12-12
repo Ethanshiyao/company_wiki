@@ -1,66 +1,56 @@
-"""按用户 append-only 的 JSONL 会话日志(服务名 `sessionlog`,DESIGN-v2 §6)。
+"""按用户 append-only 的会话日志(服务名 `sessionlog`)。
 
 「模型可见即已记录」:每次模型请求/响应/错误都是一行;对话历史是日志的投影,不另存一份。
-布局 <ws>/.kb/sessions/<safe_user>/<session>.jsonl —— .kb/ 已被 gitignore,会话绝不进 git。
-已写的行永不改写;清空对话也是一行事件(session.cleared)。写入永远在 GIT_LOCK 之外。
+存在存储库 kb_session_events(按 用户+会话 建索引)。已写的行永不改写;清空对话也是一行事件(session.cleared)。
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import json
-import re
 import uuid
 from pathlib import Path
 from typing import Iterator
 
-V = 1
+from . import store
+
 KEEP_TAIL = 16        # 压缩后保留的最近消息条数
 
 
-def safe_name(s: str) -> str:
-    return re.sub(r"[^\w.-]", "_", s or "local")
+def _dump(data) -> str:
+    # default:SDK 内容块(agent loop 原样回传的 assistant content)落成 dict
+    return json.dumps(data, ensure_ascii=False,
+                      default=lambda o: o.model_dump(exclude_none=True) if hasattr(o, "model_dump") else str(o))
 
 
-class JsonlSessionLog:
+class SessionLog:
     def __init__(self, root: Path | None) -> None:
         self.root = root
 
-    def _file(self, user: str, session: str) -> Path:
+    @property
+    def db(self):
         if self.root is None:
             raise RuntimeError("会话日志未绑定工作区(内核启动时没有 workspace)")
-        d = self.root / ".kb" / "sessions" / safe_name(user)
-        if not d.exists():
-            d.mkdir(parents=True, exist_ok=True)
-            try:
-                d.chmod(0o700)
-            except OSError:
-                pass
-        return d / f"{safe_name(session)}.jsonl"
+        return store.for_root(self.root)
 
     def append(self, user: str, type: str, data: dict, *, session: str, origin: str = "") -> str:
         eid = uuid.uuid4().hex
-        line = {"v": V, "id": eid, "ts": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-                "session": session, "type": type, "user": user, "origin": origin, "data": data}
-        with open(self._file(user, session), "a", encoding="utf-8") as f:   # 单进程单 worker:单行 append 原子
-            # default:SDK 内容块(agent loop 原样回传的 assistant content)落成 dict
-            f.write(json.dumps(line, ensure_ascii=False,
-                               default=lambda o: o.model_dump(exclude_none=True) if hasattr(o, "model_dump") else str(o)) + "\n")
+        self.db.q("INSERT INTO kb_session_events (eid, username, session, ts, type, origin, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  (eid, user, session, _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"), type, origin, _dump(data)))
         return eid
 
     def exists(self, user: str, session: str) -> bool:
-        return self._file(user, session).exists()
+        return bool(self.db.one("SELECT 1 FROM kb_session_events WHERE username = ? AND session = ? LIMIT 1", (user, session)))
 
     def iter(self, user: str, session: str) -> Iterator[dict]:
-        f = self._file(user, session)
-        if not f.exists():
-            return
-        with open(f, encoding="utf-8") as fh:
-            for raw in fh:
-                try:
-                    yield json.loads(raw)
-                except ValueError:
-                    continue          # 半行(崩溃时)跳过,不让一行坏数据毁掉整段历史
+        for eid, ts, t, origin, data in self.db.q(
+                "SELECT eid, ts, type, origin, data FROM kb_session_events WHERE username = ? AND session = ? ORDER BY id",
+                (user, session)):
+            yield {"id": eid, "ts": ts, "session": session, "type": t, "user": user, "origin": origin, "data": json.loads(data)}
+
+    def sessions(self, user: str, prefix: str = "") -> list[str]:
+        return [r[0] for r in self.db.q("SELECT DISTINCT session FROM kb_session_events WHERE username = ?", (user,))
+                if r[0].startswith(prefix)]
 
     def messages(self, user: str, session: str) -> list[dict]:
         """对话投影(给界面):user/assistant 消息,保留 matched/web 这类 UI 字段。
@@ -87,22 +77,18 @@ class JsonlSessionLog:
         return [{"role": m["role"], "content": m["content"]} for m in self.messages(user, session) if m.get("content")]
 
     def summaries(self, user: str, limit: int = 3) -> list[str]:
-        """该用户各会话最近一次压缩摘要 —— 用户级记忆的只读投影(§6.4),不另设存储。"""
-        d = self.root / ".kb" / "sessions" / safe_name(user) if self.root else None
-        if not d or not d.exists():
-            return []
-        found: list[tuple[str, str]] = []
-        for f in d.glob("*.jsonl"):
-            last = None
-            for e in self.iter(user, f.stem):
-                if e.get("type") == "session.compaction" and e["data"].get("summary"):
-                    last = e
-                elif e.get("type") == "session.cleared":
-                    last = None
-            if last:
-                found.append((last.get("ts", ""), last["data"].get("summary", "")))
-        return [s for _, s in sorted(found, reverse=True)[:limit] if s]
+        """该用户各会话最近一次压缩摘要 —— 用户级记忆的只读投影,不另设存储。"""
+        last: dict[str, tuple[str, str] | None] = {}
+        for sess, ts, t, data in self.db.q(
+                "SELECT session, ts, type, data FROM kb_session_events WHERE username = ? "
+                "AND type IN ('session.compaction', 'session.cleared') ORDER BY id", (user,)):
+            d = json.loads(data)
+            if t == "session.cleared":
+                last[sess] = None
+            elif d.get("summary"):
+                last[sess] = (ts, d["summary"])
+        return [s for _, s in sorted((v for v in last.values() if v), reverse=True)[:limit]]
 
 
 def register(kernel) -> None:
-    kernel.provide("sessionlog", JsonlSessionLog(getattr(kernel.cfg, "workspace", None)))
+    kernel.provide("sessionlog", SessionLog(getattr(kernel.cfg, "workspace", None)))

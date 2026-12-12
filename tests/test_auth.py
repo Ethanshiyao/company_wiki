@@ -5,7 +5,15 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import pytest
+
 from kb import auth
+from kb import workspace as ws
+
+
+@pytest.fixture(autouse=True)
+def _instance(tmp_path):
+    ws.init(tmp_path)
 
 
 def test_password_hash_roundtrip():
@@ -43,5 +51,5 @@ def test_session_expiry(tmp_path: Path):
 def test_secret_is_stable(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("KB_SECRET", raising=False)
     t1 = auth.make_token(tmp_path, "a")
-    # a second call reuses the persisted .kb/secret, so the token still verifies
+    # the secret is persisted in the store, so the token still verifies
     assert auth.verify_token(tmp_path, t1) == "a"

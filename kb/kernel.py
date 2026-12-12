@@ -1,7 +1,7 @@
 """插件内核:只做三件事 —— 插件装载、服务注册表、同步事件分发(DESIGN-v2 §2.1)。
 
 不碰 HTTP / git / LLM / 认证;无线程、无 async、无队列。事件总线刻意同步:
-单进程 + GIT_LOCK 是全系统最硬的不变量,「派生索引与正文同 commit」靠事件时序保证。
+写入走存储库事务(kb/store.py);模型调用永远在写锁之外。
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class Kernel:
         hs.sort(key=lambda t: t[0])   # 稳定排序:同优先级按注册顺序
 
     def emit(self, event: str, ctx: Ctx) -> Ctx:
-        # ponytail: 同步总线,吞吐瓶颈出现再上队列 —— 那之前必须先把 GIT_LOCK 换成文件锁
+        # ponytail: 同步总线,吞吐瓶颈出现再上队列
         for _, h in self._handlers.get(event, []):
             h(ctx)
         return ctx

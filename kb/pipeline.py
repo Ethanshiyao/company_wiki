@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, replace
 
 from . import kernel as K
-from . import permissions, vcs
+from . import permissions, store
 
 
 @dataclass
@@ -56,8 +56,12 @@ def _secret_literals() -> list[str]:
     if k.has("model"):
         vals.append(k.get("model")._api_key())
     root = getattr(k.cfg, "workspace", None)
-    if root and (root / ".kb" / "secret").exists():
-        vals.append((root / ".kb" / "secret").read_text(encoding="utf-8").strip())
+    if root:
+        try:
+            r = store.for_root(root).one("SELECT v FROM kb_settings WHERE k = 'secret'")
+            vals.append(r[0] if r else "")
+        except Exception:  # noqa: BLE001 —— 还没建表时不阻塞模型调用
+            pass
     return [v for v in vals if len(v) >= 8]
 
 
@@ -129,8 +133,8 @@ class LLMPipeline:
             call = K.CALL_CTX.get()
         except LookupError:
             raise RuntimeError("LLM 调用缺少调用上下文(CALL_CTX 未设置):不允许匿名的模型调用") from None
-        if vcs.GIT_LOCK._is_owned():          # 「LLM 在锁外」的结构保证:慢模型绝不冻住全员保存
-            raise RuntimeError("LLM 调用禁止在 GIT_LOCK 内(先算 LLM,再锁 git 写段)")
+        if store.WRITE_LOCK._is_owned():      # 「LLM 在锁外」的结构保证:慢模型绝不冻住全员保存
+            raise RuntimeError("LLM 调用禁止在写锁内(先算 LLM,再进写事务)")
         k = self.kernel
         ctx = k.emit("llm.pre", K.Ctx("llm.pre", {"req": req, "call": call}))
         req = ctx.data["req"]

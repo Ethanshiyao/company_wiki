@@ -13,7 +13,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
 
-from . import apitool, assistant, auth, config, docs, llm, permissions, refresh, search, sqltool, vcs
+from . import apitool, assistant, auth, config, docs, llm, permissions, refresh, search, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -31,6 +31,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     w, root = workspace, workspace.root
     cfg = config.load("web", root)
     kernel = K.boot(cfg)
+    w.db.create_schema()          # 幂等:新实例自动建表
     auth.ensure_default_admin(root, password=cfg.admin_password)
 
     async def current_user(request: Request) -> str:
@@ -127,8 +128,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/version")
     def version(user: str = Depends(current_user)):
-        """新鲜度令牌:git HEAD 变了 = 有人改过东西,前端据此刷新。"""
-        return {"v": vcs.current_rev(root) if vcs.has_commits(root) else ""}
+        """新鲜度令牌:每次写入 +1,变了 = 有人改过东西,前端据此刷新。"""
+        return {"v": w.db.version()}
 
     @app.get("/api/attachment")
     def attachment(path: str, name: str, user: str = Depends(current_user)):
@@ -282,7 +283,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return {"ok": True}
 
     # --- 错误 → 干净的 4xx ---
-    for exc, code in ((ValueError, 400), (vcs.GitError, 400), (PermissionError, 403), (K.Denied, 403),
+    for exc, code in ((ValueError, 400), (PermissionError, 403), (K.Denied, 403),
                       (FileNotFoundError, 404)):
         app.add_exception_handler(exc, lambda r, e, code=code: JSONResponse({"detail": str(e)}, status_code=code))
 
@@ -317,7 +318,7 @@ def run(workspace: ws.Workspace, host: str = "127.0.0.1", port: int = 8000, relo
     import os
 
     import uvicorn
-    print(f"知识库平台启动: http://{host}:{port}\n工作区: {workspace.root}")
+    print(f"知识库平台启动: http://{host}:{port}\n存储: {workspace.db.label()}\n本地目录: {workspace.root}")
     print(f"LLM: {'可用' if llm.available() else '未接入(设 ANTHROPIC_API_KEY,或管理员在界面接入)'}")
     if reload:
         os.environ["KB_WORKSPACE"] = str(workspace.root)

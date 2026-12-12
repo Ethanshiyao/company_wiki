@@ -1,4 +1,4 @@
-"""命令行:kb init / serve / ask / users / dump-config。CLI 与 web 走同一个内核和 LLM 管线。"""
+"""命令行:kb init / migrate / serve / ask / refresh / users / dump-config。CLI 与 web 走同一个内核和 LLM 管线。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,16 @@ from . import workspace as ws
 
 def cmd_init(args) -> int:
     w = ws.init(Path(args.path or os.environ.get("KB_WORKSPACE") or "."))
-    print(f"工作区就绪: {w.root}")
+    cfg = config.load("cli", w.root)
+    auth.ensure_default_admin(w.root, password=cfg.admin_password)
+    print(f"知识库实例就绪\n  存储: {w.db.label()}\n  本地目录(附件): {w.root}")
+    return 0
+
+
+def cmd_migrate(args) -> int:
+    from . import migrate
+    n = migrate.run(ws.discover(), Path(args.old))
+    print("导入完成:" + ",".join(f"{k} {v}" for k, v in n.items()))
     return 0
 
 
@@ -37,10 +46,10 @@ def cmd_ask(args) -> int:
 def cmd_refresh(args) -> int:
     from . import refresh
     if not refresh.configured():
-        print("没有配置数据源:设 KB_MYSQL_DSN 和 / 或 KB_OPENAPI_URLS")
+        print("没有配置数据源:设 DB_HOST(或 KB_MYSQL_DSN)和 / 或 KB_OPENAPI_URLS")
         return 1
     r = refresh.run(ws.discover())
-    print(f"更新 {len(r['changed'])} 篇,删除 {len(r['removed'])} 篇" + (f",提交 {r['rev'][:8]}" if r["rev"] else ""))
+    print(f"更新 {len(r['changed'])} 篇,删除 {len(r['removed'])} 篇")
     for e in r["errors"]:
         print("  错误:", e)
     return 1 if r["errors"] else 0
@@ -77,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("init", help="初始化工作区(缺省 KB_WORKSPACE → 当前目录)")
     s.add_argument("path", nargs="?")
     s.set_defaults(func=cmd_init)
+    s = sub.add_parser("migrate", help="把旧的 git + 文件工作区导入存储库(文档、账号、对话、附件)")
+    s.add_argument("old", help="旧工作区目录")
+    s.set_defaults(func=cmd_migrate)
     s = sub.add_parser("serve", help="启动 web 服务")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
@@ -108,7 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     K.boot(config.load("cli", root))
     who = os.environ.get("KB_USER") or "local"
     # ponytail: CLI 使用者能直接改工作区文件,等同本机操作员 → 没登记的名字按 admin;登记过的按其角色
-    role = auth.get_role(root, who) if (root and auth.user_exists(root, who)) else "admin"
+    try:
+        role = auth.get_role(root, who) if (root and auth.user_exists(root, who)) else "admin"
+    except Exception:  # noqa: BLE001 —— 还没建表(init 之前)
+        role = "admin"
     K.CALL_CTX.set(K.CallCtx(user=who, role=role, origin="cli"))
     try:
         return args.func(args)

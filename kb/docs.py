@@ -1,19 +1,22 @@
 """知识文档的全部读写:文件夹 + Markdown 文档 + 附件 + 修改历史 + 回收站 + 星图数据。
 
-文档 = 一个 .md 文件,frontmatter 只放 title / owner(系统维护);正文就是 Markdown。
-每次写入 = 一个署名 git 提交(锁内只做 读-改-写-提交,不调模型)。
+文档在 kb_docs(一行一篇,path 形如「文件夹/文件名.md」,对外仍以 path 为标识);
+每次修改追加一行 kb_doc_versions(署名、说明、全文),历史/对比/还原都基于它。
+删除 = 软删(live 置空、记删除人和时间),可从回收站恢复。附件字节在 .kb/raw/doc-<id>/,随文档 id 走,移动不用搬。
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import difflib
 import hashlib
+import posixpath
 import re
-import shutil
 from pathlib import Path
 
-from . import blobstore, extract, vcs
+from . import blobstore, extract
 from . import workspace as ws
-from .frontmatter import Document, load, parse
+from .frontmatter import Document
 
 TRASH_DAYS = 30
 
@@ -31,6 +34,7 @@ def content_hash(raw: str) -> str:
 
 
 def title_of(doc: Document, p: Path) -> str:
+    """迁移旧 .md 文件时用:frontmatter title > 第一个 # 标题 > 文件名。"""
     t = str(doc.get("title") or "").strip()
     if t:
         return t
@@ -50,23 +54,16 @@ def gist(body: str, limit: int = 120) -> str:
     return ""
 
 
+def _now() -> dt.datetime:
+    return dt.datetime.now().replace(microsecond=0)
+
+
+def _ts(v) -> str:
+    return str(v or "")[:16]
+
+
 def _folder(rel: str) -> str:
     return rel.rsplit("/", 1)[0] if "/" in rel else ""
-
-
-def _commit(w: ws.Workspace, paths: list[str], msg: str, user: str) -> str:
-    if not vcs.is_repo(w.root):
-        return ""
-    return vcs.snapshot(w.root, paths, f"{msg} (by {user})", author=user)
-
-
-def _doc_path(w: ws.Workspace, rel: str) -> Path:
-    p = w.resolve(rel)
-    if p.suffix != ".md":
-        raise PermissionError(f"不是文档: {rel}")
-    if not p.exists():
-        raise FileNotFoundError(f"文档不存在: {rel}")
-    return p
 
 
 def _safe_filename(title: str) -> str:
@@ -74,79 +71,142 @@ def _safe_filename(title: str) -> str:
     return s[:80]
 
 
+def _clean(rel: str, doc: bool = False) -> str:
+    """路径校验:不许 ..、不许以 . 开头的段(.kb/.git 之类),文档必须 .md。"""
+    rel = (rel or "").strip().strip("/")
+    parts = rel.split("/") if rel else []
+    if any(p in ("", ".", "..") or p.startswith(".") for p in parts):
+        raise PermissionError(f"不允许的路径: {rel}")
+    if doc and not rel.endswith(".md"):
+        raise PermissionError(f"不是文档: {rel}")
+    return rel
+
+
+def _row(w: ws.Workspace, rel: str, lock: bool = False):
+    r = w.db.one("SELECT id, title, body, owner, rev FROM kb_docs WHERE path = ? AND live = 1"
+                 + (w.db.for_update() if lock else ""), (_clean(rel, doc=True),))
+    if not r:
+        raise FileNotFoundError(f"文档不存在: {rel}")
+    return r
+
+
+def _version(w: ws.Workspace, doc_id: int, rev: int, path: str, title: str, body: str, user: str, msg: str) -> int:
+    w.db.q("INSERT INTO kb_doc_versions (doc_id, rev, path, title, body, author, message, created_at) "
+           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (doc_id, rev, path, title, body, user, msg[:500], _now()))
+    w.db.bump()
+    return w.db.one("SELECT id FROM kb_doc_versions WHERE doc_id = ? AND rev = ?", (doc_id, rev))[0]
+
+
+def _update(w: ws.Workspace, rel: str, user: str, msg: str, *, body=None, title=None, new_path=None,
+            base_hash: str = "") -> int:
+    """改一篇文档的正文 / 标题 / 路径,记一个版本。返回版本 id。"""
+    with w.db.tx():
+        doc_id, t0, b0, _, rev = _row(w, rel, lock=True)
+        if base_hash and base_hash != content_hash(b0):
+            raise Conflict(get(w, rel))
+        path = new_path or rel
+        w.db.q("UPDATE kb_docs SET path = ?, folder = ?, title = ?, body = ?, rev = ?, updated_at = ?, updated_by = ? "
+               "WHERE id = ?", (path, _folder(path), title if title is not None else t0,
+                               body if body is not None else b0, rev + 1, _now(), user, doc_id))
+        return _version(w, doc_id, rev + 1, path, title if title is not None else t0,
+                        body if body is not None else b0, user, f"{msg} {path}")
+
+
 # --- 列表 / 读取 ---
 
 def tree(w: ws.Workspace) -> dict:
-    t = vcs.touched(w.root)
-    docs = []
-    for p in w.docs():
-        rel = w.rel(p)
-        try:
-            d = load(p)
-        except (ValueError, OSError):
-            continue
-        when, who = t.get(rel, ("", ""))
-        docs.append({"path": rel, "folder": _folder(rel), "title": title_of(d, p),
-                     "owner": str(d.get("owner") or ""), "updated": when, "updated_by": who})
-    return {"folders": w.folders(), "docs": docs}
+    rows = w.db.q("SELECT path, folder, title, owner, updated_at, updated_by FROM kb_docs WHERE live = 1 ORDER BY path")
+    return {"folders": [r[0] for r in w.db.q("SELECT path FROM kb_folders ORDER BY path")],
+            "docs": [{"path": p, "folder": f, "title": t, "owner": o, "updated": _ts(u), "updated_by": b}
+                     for p, f, t, o, u, b in rows]}
+
+
+def history(w: ws.Workspace, rel: str, limit: int = 50) -> list[dict]:
+    doc_id = _row(w, rel)[0]
+    return [{"rev": str(i), "short": f"v{n}", "author": a, "date": _ts(c), "subject": m}
+            for i, n, a, c, m in w.db.q("SELECT id, rev, author, created_at, message FROM kb_doc_versions "
+                                        "WHERE doc_id = ? ORDER BY rev DESC LIMIT ?", (doc_id, limit))]
 
 
 def get(w: ws.Workspace, rel: str) -> dict:
-    p = _doc_path(w, rel)
-    raw = p.read_text(encoding="utf-8")
-    d = parse(raw, p)
-    return {"path": rel, "folder": _folder(rel), "title": title_of(d, p), "owner": str(d.get("owner") or ""),
-            "body": d.body, "content_hash": content_hash(raw),
-            "history": [c.__dict__ for c in vcs.history(w.root, rel)] if vcs.is_repo(w.root) else [],
-            "attachments": attachments(w, rel)}
+    _, title, body, owner, _ = _row(w, rel)
+    return {"path": rel, "folder": _folder(rel), "title": title, "owner": owner, "body": body,
+            "content_hash": content_hash(body), "history": history(w, rel), "attachments": attachments(w, rel)}
+
+
+def all_docs(w: ws.Workspace, with_body: bool = True) -> list[tuple]:
+    """[(path, title, body)] —— 检索、星图用。"""
+    return w.db.q("SELECT path, title, " + ("body" if with_body else "''") + " FROM kb_docs WHERE live = 1 ORDER BY path")
 
 
 # --- 写入 ---
 
+def _ensure_folders(w: ws.Workspace, folder: str, user: str) -> None:
+    parts = folder.split("/") if folder else []
+    for i in range(1, len(parts) + 1):
+        f = "/".join(parts[:i])
+        if not w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (f,)):
+            w.db.q("INSERT INTO kb_folders (path, created_at, created_by) VALUES (?, ?, ?)", (f, _now(), user))
+
+
+def _insert(w: ws.Workspace, path: str, title: str, body: str, user: str, msg: str, owner: str = "") -> str:
+    now = _now()
+    try:
+        w.db.q("INSERT INTO kb_docs (path, live, folder, title, body, owner, rev, updated_at, updated_by) "
+               "VALUES (?, 1, ?, ?, ?, ?, 1, ?, ?)", (path, _folder(path), title, body, owner or user, now, user))
+    except Exception as e:  # noqa: BLE001
+        if w.db.is_conflict(e):
+            raise ValueError(f"已有同名文档: {path}") from e
+        raise
+    doc_id = w.db.one("SELECT id FROM kb_docs WHERE path = ? AND live = 1", (path,))[0]
+    _version(w, doc_id, 1, path, title, body, user, f"{msg} {path}")
+    return path
+
+
 def create(w: ws.Workspace, folder: str, title: str, user: str, body: str = "") -> str:
-    title = (title or "").strip()
+    title, folder = (title or "").strip(), _clean(folder)
     if not title:
         raise ValueError("标题必填")
-    d = w.resolve(folder)
-    if not d.is_dir():
-        raise FileNotFoundError(f"文件夹不存在: {folder}")
-    name, n = _safe_filename(title), 1
-    p = d / f"{name}.md"
-    while p.exists():
-        n += 1
-        p = d / f"{name}-{n}.md"
-    with vcs.GIT_LOCK:
-        Document(p, {"title": title, "owner": user}, body or f"\n# {title}\n\n").save()
-        rel = w.rel(p)
-        _commit(w, [rel], f"新建 {rel}", user)
-    return rel
+    with w.db.tx():
+        if folder and not w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (folder,)):
+            raise FileNotFoundError(f"文件夹不存在: {folder}")
+        name, n = _safe_filename(title), 1
+        path = posixpath.join(folder, f"{name}.md")
+        while w.db.one("SELECT 1 FROM kb_docs WHERE path = ? AND live = 1", (path,)):
+            n += 1
+            path = posixpath.join(folder, f"{name}-{n}.md")
+        return _insert(w, path, title, body or f"\n# {title}\n\n", user, "新建")
+
+
+def upsert(w: ws.Workspace, rel: str, title: str, body: str, user: str, msg: str, owner: str = "") -> bool:
+    """按 path 写入(没有就建,连同文件夹);内容没变返回 False。自动生成的知识(refresh)用。"""
+    rel = _clean(rel, doc=True)
+    with w.db.tx():
+        r = w.db.one("SELECT title, body FROM kb_docs WHERE path = ? AND live = 1", (rel,))
+        if r and tuple(r) == (title, body):
+            return False
+        if r:
+            _update(w, rel, user, msg, body=body, title=title)
+        else:
+            _ensure_folders(w, _folder(rel), user)
+            _insert(w, rel, title, body, user, msg, owner)
+        return True
 
 
 def save(w: ws.Workspace, rel: str, body: str, base_hash: str, user: str) -> dict:
-    """保存正文(frontmatter 原样保留)。base_hash 不是当前版本 → Conflict。"""
-    with vcs.GIT_LOCK:
-        p = _doc_path(w, rel)
-        raw = p.read_text(encoding="utf-8")
-        if base_hash and base_hash != content_hash(raw):
-            raise Conflict(get(w, rel))
-        d = parse(raw, p)
-        d.body = body
-        d.save()
-        rev = _commit(w, [rel], f"编辑 {rel}", user)
-        return {"rev": rev, "content_hash": content_hash(p.read_text(encoding="utf-8"))}
+    """保存正文。base_hash 不是当前版本 → Conflict。"""
+    rev = _update(w, rel, user, "编辑", body=body, base_hash=base_hash)
+    return {"rev": str(rev), "content_hash": content_hash(body)}
 
 
 def replace_once(w: ws.Workspace, rel: str, old: str, new: str, user: str, via: str = "对话修改") -> str:
-    """精确替换正文里恰好出现一次的 old(agent 的 edit_doc 工具用)。返回提交 sha。"""
-    with vcs.GIT_LOCK:
-        p = _doc_path(w, rel)
-        d = load(p)
-        n = d.body.count(old) if old else 0
+    """精确替换正文里恰好出现一次的 old(agent 的 edit_doc 工具用)。返回版本 id。"""
+    with w.db.tx():
+        body = _row(w, rel, lock=True)[2]
+        n = body.count(old) if old else 0
         if n != 1:
             raise ValueError(f"old 在正文里出现了 {n} 次(必须恰好 1 次),请带上更多上下文使其唯一")
-        d.body = d.body.replace(old, new)
-        d.save()
-        return _commit(w, [rel], f"{via} {rel}", user)
+        return str(_update(w, rel, user, via, body=body.replace(old, new)))
 
 
 def rename(w: ws.Workspace, rel: str, title: str, user: str) -> None:
@@ -154,122 +214,139 @@ def rename(w: ws.Workspace, rel: str, title: str, user: str) -> None:
     title = (title or "").strip()
     if not title:
         raise ValueError("标题必填")
-    with vcs.GIT_LOCK:
-        p = _doc_path(w, rel)
-        d = load(p)
-        d.frontmatter["title"] = title
-        d.save()
-        _commit(w, [rel], f"重命名 {rel} → {title}", user)
+    _update(w, rel, user, f"重命名为「{title}」", title=title)
 
 
 def move(w: ws.Workspace, rel: str, folder: str, user: str) -> str:
-    with vcs.GIT_LOCK:
-        p, d = _doc_path(w, rel), w.resolve(folder)
-        if not d.is_dir():
+    folder = _clean(folder)
+    with w.db.tx():
+        if folder and not w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (folder,)):
             raise FileNotFoundError(f"文件夹不存在: {folder}")
-        q = d / p.name
-        if q.exists():
-            raise ValueError(f"目标文件夹里已有同名文档: {p.name}")
-        new = w.rel(q)
-        vcs.move(w.root, rel, new) if vcs.is_repo(w.root) else p.rename(q)
-        _move_attachments(w, rel, new)
-        _commit(w, [rel, new], f"移动 {rel} → {new}", user)
+        new = posixpath.join(folder, rel.rsplit("/", 1)[-1])
+        if new == rel:
+            return rel
+        if w.db.one("SELECT 1 FROM kb_docs WHERE path = ? AND live = 1", (new,)):
+            raise ValueError(f"目标文件夹里已有同名文档: {new.rsplit('/', 1)[-1]}")
+        _update(w, rel, user, f"移动 {rel} →", new_path=new)
     return new
 
 
 def delete(w: ws.Workspace, rel: str, user: str) -> None:
-    """删除 = git rm(历史和附件都还在,可从回收站恢复)。"""
-    with vcs.GIT_LOCK:
-        p = _doc_path(w, rel)
-        if vcs.is_repo(w.root) and vcs.history(w.root, rel, limit=1):
-            vcs.remove(w.root, rel)
-            _commit(w, [rel], f"删除 {rel}", user)
-        else:
-            p.unlink()
+    """软删:进回收站,历史和附件都还在。"""
+    with w.db.tx():
+        doc_id = _row(w, rel, lock=True)[0]
+        w.db.q("UPDATE kb_docs SET live = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?", (_now(), user, doc_id))
+        w.db.bump()
 
 
 def trash(w: ws.Workspace) -> list[dict]:
-    import datetime as dt
-    cutoff = (dt.date.today() - dt.timedelta(days=TRASH_DAYS)).isoformat()
+    cutoff = _now() - dt.timedelta(days=TRASH_DAYS)
     out, seen = [], set()
-    for path, _rev, date in vcs.deleted_paths(w.root, limit=200) if vcs.is_repo(w.root) else []:
-        if path in seen or not path.endswith(".md") or date < cutoff or (w.root / path).exists():
-            continue
-        seen.add(path)
-        out.append({"path": path, "deleted": date, "title": Path(path).stem})
+    for path, title, when in w.db.q("SELECT path, title, deleted_at FROM kb_docs WHERE live IS NULL AND deleted_at >= ? "
+                                    "ORDER BY deleted_at DESC", (cutoff,)):
+        if path not in seen:
+            seen.add(path)
+            out.append({"path": path, "deleted": _ts(when), "title": title})
     return out
 
 
 def restore(w: ws.Workspace, rel: str, user: str) -> None:
-    with vcs.GIT_LOCK:
-        if (w.root / rel).exists():
+    rel = _clean(rel, doc=True)
+    with w.db.tx():
+        if w.db.one("SELECT 1 FROM kb_docs WHERE path = ? AND live = 1", (rel,)):
             raise ValueError(f"{rel} 已存在,不需要恢复")
-        vcs.restore(w.root, rel, author=user)
+        r = w.db.one("SELECT id FROM kb_docs WHERE path = ? AND live IS NULL ORDER BY deleted_at DESC LIMIT 1", (rel,))
+        if not r:
+            raise FileNotFoundError(f"回收站里没有 {rel}")
+        _ensure_folders(w, _folder(rel), user)
+        w.db.q("UPDATE kb_docs SET live = 1, deleted_at = NULL, deleted_by = NULL, updated_at = ?, updated_by = ? "
+               "WHERE id = ?", (_now(), user, r[0]))
+        w.db.bump()
+
+
+def _ver(w: ws.Workspace, rel: str, rev: str):
+    doc_id = _row(w, rel)[0]
+    r = w.db.one("SELECT rev, title, body FROM kb_doc_versions WHERE id = ? AND doc_id = ?", (int(rev), doc_id))
+    if not r:
+        raise FileNotFoundError(f"没有这个版本: {rev}")
+    return doc_id, r
 
 
 def diff(w: ws.Workspace, rel: str, rev: str) -> str:
-    return vcs.diff_commit(w.root, rel, rev)
+    """这个版本相对上一个版本改了什么(unified diff)。"""
+    doc_id, (n, _, body) = _ver(w, rel, rev)
+    prev = w.db.one("SELECT body FROM kb_doc_versions WHERE doc_id = ? AND rev = ?", (doc_id, n - 1))
+    return "\n".join(difflib.unified_diff((prev[0] if prev else "").splitlines(), body.splitlines(),
+                                          f"v{n - 1}", f"v{n}", lineterm=""))
 
 
 def restore_to(w: ws.Workspace, rel: str, rev: str, user: str) -> str:
-    with vcs.GIT_LOCK:
-        _doc_path(w, rel)
-        return vcs.restore_to(w.root, rel, rev, author=user)
+    _, (n, title, body) = _ver(w, rel, rev)
+    return str(_update(w, rel, user, f"还原到 v{n}", body=body, title=title))
 
 
 # --- 文件夹 ---
 
 def folder_new(w: ws.Workspace, rel: str, user: str) -> None:
-    rel = (rel or "").strip().strip("/")
+    rel = _clean(rel)
     if not rel:
         raise ValueError("文件夹名必填")
-    d = w.resolve(rel)
-    if d.exists():
-        raise ValueError(f"已存在: {rel}")
-    with vcs.GIT_LOCK:
-        d.mkdir(parents=True)
-        (d / ".gitkeep").write_text("", encoding="utf-8")   # git 不跟踪空目录
-        _commit(w, [w.rel(d / ".gitkeep")], f"新建文件夹 {rel}", user)
+    with w.db.tx():
+        if w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (rel,)):
+            raise ValueError(f"已存在: {rel}")
+        _ensure_folders(w, rel, user)
+        w.db.bump()
+
+
+def _under(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder + "/")
 
 
 def folder_rename(w: ws.Workspace, rel: str, name: str, user: str) -> str:
-    name = _safe_filename(name or "")
-    with vcs.GIT_LOCK:
-        d = w.resolve(rel)
-        if not d.is_dir() or d == w.root:
+    rel, name = _clean(rel), _safe_filename(name or "")
+    if not rel:
+        raise FileNotFoundError("根目录不能改名")
+    new = posixpath.join(_folder(rel), name)
+    with w.db.tx():
+        if not w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (rel,)):
             raise FileNotFoundError(f"文件夹不存在: {rel}")
-        q = d.parent / name
-        if q.exists():
-            raise ValueError(f"已存在: {w.rel(q)}")
-        new = w.rel(q)
-        olds = [w.rel(p) for p in d.rglob("*.md")]
-        vcs.move(w.root, rel, new) if vcs.is_repo(w.root) else d.rename(q)
-        for o in olds:
-            _move_attachments(w, o, new + o[len(rel):])
-        _commit(w, [rel, new], f"重命名文件夹 {rel} → {new}", user)
+        if w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (new,)):
+            raise ValueError(f"已存在: {new}")
+        # ponytail: 逐行改前缀;文件夹改名很少见,上万篇再改成一条 SQL
+        for (f,) in w.db.q("SELECT path FROM kb_folders"):
+            if _under(f, rel):
+                w.db.q("UPDATE kb_folders SET path = ? WHERE path = ?", (new + f[len(rel):], f))
+        for (p,) in w.db.q("SELECT path FROM kb_docs WHERE live = 1"):
+            if _under(p, rel):
+                _update(w, p, user, f"文件夹改名 {rel} → {new}:", new_path=new + p[len(rel):])
+        w.db.bump()
     return new
 
 
 def folder_delete(w: ws.Workspace, rel: str, user: str) -> None:
     """删除文件夹:其中文档进回收站(可逐篇恢复)。"""
-    with vcs.GIT_LOCK:
-        d = w.resolve(rel)
-        if not d.is_dir() or d == w.root:
+    rel = _clean(rel)
+    with w.db.tx():
+        if not rel or not w.db.one("SELECT 1 FROM kb_folders WHERE path = ?", (rel,)):
             raise FileNotFoundError(f"文件夹不存在: {rel}")
-        if vcs.is_repo(w.root) and vcs._git(w.root, "ls-files", "--", rel).strip():
-            vcs.remove(w.root, rel)
-            _commit(w, [rel], f"删除文件夹 {rel}", user)
-        shutil.rmtree(d, ignore_errors=True)
+        for (p,) in w.db.q("SELECT path FROM kb_docs WHERE live = 1"):
+            if _under(p, rel):
+                delete(w, p, user)
+        for (f,) in w.db.q("SELECT path FROM kb_folders"):
+            if _under(f, rel):
+                w.db.q("DELETE FROM kb_folders WHERE path = ?", (f,))
+        w.db.bump()
 
 
-# --- 附件(原始依据):字节在 .kb/raw/<文档路径>/ 下,不进 git ---
+# --- 附件(原始依据):字节在 .kb/raw/doc-<id>/ 下 ---
+# ponytail: 附件在本机磁盘;多台服务器共用时换成共享盘或对象存储
 
-def _ns(rel: str) -> str:
-    return rel[:-3] if rel.endswith(".md") else rel
+def _ns(w: ws.Workspace, rel: str) -> str:
+    return f"doc-{_row(w, rel)[0]}"
 
 
 def attachments(w: ws.Workspace, rel: str) -> list[dict]:
-    d = w.root / ".kb" / "raw" / _ns(rel)
+    d = w.root / ".kb" / "raw" / _ns(w, rel)
     if not d.is_dir():
         return []
     return [{"name": f.name, "size": f.stat().st_size, "type": blobstore.guess_type(f.name)}
@@ -277,31 +354,26 @@ def attachments(w: ws.Workspace, rel: str) -> list[dict]:
 
 
 def attach(w: ws.Workspace, rel: str, filename: str, data: bytes) -> dict:
-    _doc_path(w, rel)
-    return blobstore.LocalBlobStore(w.root).put(_ns(rel), filename, data)
+    out = blobstore.LocalBlobStore(w.root).put(_ns(w, rel), filename, data)
+    w.db.bump()
+    return out
 
 
 def attachment_path(w: ws.Workspace, rel: str, name: str) -> Path:
-    p = blobstore.LocalBlobStore(w.root).path(_ns(rel), name)
+    p = blobstore.LocalBlobStore(w.root).path(_ns(w, rel), name)
     if not p.exists():
         raise FileNotFoundError(name)
     return p
 
 
 def detach(w: ws.Workspace, rel: str, name: str) -> None:
-    blobstore.LocalBlobStore(w.root).delete(_ns(rel), name)
+    blobstore.LocalBlobStore(w.root).delete(_ns(w, rel), name)
+    w.db.bump()
 
 
 def attachment_text(w: ws.Workspace, rel: str, name: str) -> str:
     p = attachment_path(w, rel, name)
     return extract.extract_text(p.name, p.read_bytes())
-
-
-def _move_attachments(w: ws.Workspace, old: str, new: str) -> None:
-    src, dst = w.root / ".kb" / "raw" / _ns(old), w.root / ".kb" / "raw" / _ns(new)
-    if src.is_dir() and not dst.exists():
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        src.rename(dst)
 
 
 # --- 星图:顶层文件夹 = 大星,其下文档 = 围绕它的小星;文档间链接 = 连线 ---
@@ -311,32 +383,28 @@ _WIKI_LINK = re.compile(r"\[\[([^\]|#]+)")
 
 
 def graph(w: ws.Workspace) -> dict:
-    nodes, docs = [], {}
-    tops = sorted({f.split("/")[0] for f in w.folders()})
+    rows = all_docs(w)    # ponytail: 每次全量读正文算链接;文档上万时把链接在保存时落表
+    nodes = []
+    tops = sorted({f.split("/")[0] for f in tree(w)["folders"]})
     for f in tops:
         nodes.append({"id": f, "kind": "Folder", "title": f, "summary": ""})
-    for p in w.docs():
-        rel = w.rel(p)
-        try:
-            d = load(p)
-        except (ValueError, OSError):
-            continue
-        docs[rel] = (p, d)
-        nodes.append({"id": rel, "kind": "Doc", "title": title_of(d, p), "summary": gist(d.body),
+    for rel, title, body in rows:
+        nodes.append({"id": rel, "kind": "Doc", "title": title, "summary": gist(body),
                       "parent": rel.split("/")[0] if "/" in rel else None})
     count = {f: sum(1 for n in nodes if n.get("parent") == f) for f in tops}
     for n in nodes:
         if n["kind"] == "Folder":
             n["summary"] = f"{count[n['id']]} 篇文档"
             n["size"] = count[n["id"]]
-    by_title = {title_of(d, p): rel for rel, (p, d) in docs.items()} | {p.stem: rel for rel, (p, d) in docs.items()}
+    paths = {r[0] for r in rows}
+    by_title = {t: p for p, t, _ in rows} | {p.rsplit("/", 1)[-1][:-3]: p for p, _, _ in rows}
     edges = set()
-    for rel, (p, d) in docs.items():
-        for target in _MD_LINK.findall(d.body):
-            t = (p.parent / target).resolve()
-            if t.exists() and w.root in t.parents:
-                edges.add((rel, w.rel(t)))
-        for name in _WIKI_LINK.findall(d.body):
+    for rel, _, body in rows:
+        for target in _MD_LINK.findall(body):
+            t = posixpath.normpath(posixpath.join(_folder(rel), target))
+            if t in paths:
+                edges.add((rel, t))
+        for name in _WIKI_LINK.findall(body):
             if name.strip() in by_title:
                 edges.add((rel, by_title[name.strip()]))
     return {"nodes": nodes, "edges": [{"s": s, "d": t} for s, t in sorted(edges) if s != t]}

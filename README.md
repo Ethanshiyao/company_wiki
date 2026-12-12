@@ -1,17 +1,33 @@
 # 企业 AI-Native 知识库平台
 
-知识就是 **git 仓库里的文件夹 + Markdown 文档**,没有文档类型、没有评审流程。
-使用者查阅和提问;训练者编辑文档,或直接用对话让 AI 修改知识。每次修改都是一个署名的 git 提交,随时可还原。
+知识就是 **文件夹 + Markdown 文档**,存在一个关系库实例里(生产 MySQL,本地 SQLite),没有文档类型、没有评审流程。
+使用者查阅和提问;训练者编辑文档,或直接用对话让 AI 修改知识。每次修改都记一个署名版本,随时可还原。
+
+## 存储
+
+| 存什么 | 在哪 |
+|---|---|
+| 文件夹、文档、每个版本的全文、回收站 | `kb_folders` / `kb_docs` / `kb_doc_versions` |
+| 账号、角色 | `kb_users` |
+| 每个用户的对话、模型请求与结果、压缩摘要(记忆) | `kb_session_events` |
+| 会话签名密钥、新鲜度计数 | `kb_settings` |
+| 附件字节 | 本地目录 `<KB_WORKSPACE>/.kb/raw/doc-<文档id>/`(大文件不进库) |
+
+用哪个库:`KB_STORE`(`mysql://…` 或 `sqlite:///…`)> `.env` 的 `DB_HOST/DB_PORT/DB_USER/DB_PASSWORD` + 库名 `KB_STORE_DB`(默认 `company_wiki`)> 本地 `<KB_WORKSPACE>/.kb/kb.db`。
+`kb init` 建库建表(幂等);账号没有建库权限时会打印 DBA 需要执行的两句 SQL,或者把 `KB_STORE_DB` 设成账号能建表的现有库(表名都带 `kb_` 前缀)。
+检索:MySQL 下用全文索引(ngram,中文按二字切)挑候选,再按 `##` 段落打 BM25;SQLite 全量打分。
+旧的 git + 文件工作区用 `kb migrate <旧目录>` 一次性导入(文档当前内容、账号、对话、附件;git 历史不导入)。
 
 架构设计见 [DESIGN-v2.md](DESIGN-v2.md)。
 
 ## 安装
 
 ```bash
-pip install -e '.[server,llm]'   # Web 后端 + Claude
+pip install -e '.[server,llm,db]'   # Web 后端 + Claude + MySQL 驱动
 ```
 
 API key 写进项目根 `.env` 的 `ANTHROPIC_API_KEY=...`(或在网页右上角「LLM」徽章里接入,仅管理员可见)。
+主模型 `KB_MODEL`(默认 `claude-sonnet-5-5`);配了 `GEMINI_API_KEY` 时,主模型调用失败自动切到 `KB_FALLBACK_MODEL`(默认 `gemini-4-neon`),该次请求后续都用备用。
 不接 key 也能浏览、编辑、检索、看历史;问答会退化成"列出检索到的相关片段"。
 
 ## 快速开始(本地打开)
@@ -25,11 +41,11 @@ API key 写进项目根 `.env` 的 `ANTHROPIC_API_KEY=...`(或在网页右上角
 **或手动**:
 ```bash
 export KB_WORKSPACE="$(pwd)/kb-workspace"
-kb init "$KB_WORKSPACE"                     # 幂等:建 .kb/ + git init
+kb init "$KB_WORKSPACE"                     # 幂等:建本地目录 + 建库建表 + 默认管理员
 kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 ```
 
-> 工作区就是一个普通文件夹:里面的子文件夹和 `.md` 文件就是知识库。`.kb/` 放账号、会话、附件、配置,**不进 git**。
+> `.env` 里有 `DB_HOST` 时,本地启动也会连那个库;只想本地试用就设 `KB_STORE=sqlite:///$(pwd)/kb-workspace/.kb/kb.db`。
 > 本地务必显式设 `KB_WORKSPACE`(或用启动脚本),`.env` 里的值通常指向生产路径。
 
 ## 角色
@@ -68,16 +84,16 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 写知识时,AI 默认把新内容写进当前文档的合适小节;觉得该单独成篇时只提建议(理由、标题、文件夹),由人决定;人明确要求新文档才新建。
 两个对话框(首页星空问答、文档右栏)都有「🔍 查询 / 🎓 训练」切换,只对训练者和管理员显示;查询模式拿不到写工具,使用者请求训练模式服务端返回 403。
 
-上下文快满时自动压缩。每个用户的会话记在 `.kb/sessions/<用户>/` 下,只追加(含每次查库/调接口的语句和结果)。
+上下文快满时自动压缩。每个用户的会话记在 `kb_session_events`,只追加(含每次查库/调接口的语句和结果)。
 
 ## 实时数据源
 
 在 `.env` 里配(示例见 `.env.example`),不配就没有对应工具:
 
-- **MySQL**:`KB_MYSQL_DSN=mysql://只读账号:密码@host:3306/库名`。账号只授 SELECT —— 这是真正的闸门;平台再叠三层:只放行单条 SELECT/SHOW/DESCRIBE/EXPLAIN、会话只读 + 15 秒超时、最多 200 行且敏感列(手机号、邮箱、证件号、密码等,按列名匹配 `KB_SQL_MASK`)打码。需要 `pip install -e '.[db]'`。
+- **MySQL**:默认用 `.env` 的 `DB_*`(和知识库存储同一个账号,能看到的业务库都能查);也可用 `KB_MYSQL_DSN` 单独指定。最好给只读账号;账号有写权限时只读靠平台这几层:只放行单条 SELECT/SHOW/DESCRIBE/EXPLAIN、会话只读 + 15 秒超时、最多 200 行且敏感列(手机号、邮箱、证件号、密码等,按列名匹配 `KB_SQL_MASK`)打码。知识库自己的 `kb_` 表一律不许查。需要 `pip install -e '.[db]'`。
 - **系统接口**:`KB_OPENAPI_URLS` 填各项目的 OpenAPI/Swagger 地址(逗号分隔),`KB_API_TOKEN` 填只读 token。白名单就是规格本身:只能调规格里声明的 GET;规格随开发更新,5 分钟内自动生效。
 - **统计分析**:`run_python` 在一次性 Docker 容器里跑模型写的 Python。取数由宿主用只读账号执行(同样的语句白名单和列打码),结果作为 CSV 只读挂进容器;容器无网络、只读根文件系统、512M 内存、1 CPU、非 root、60 秒超时,拿不到连接串、token 和知识库。先构建一次镜像:`docker build -t kb-sandbox:1 -f deploy/sandbox.Dockerfile deploy`;`KB_SANDBOX=off` 关闭。
-- **自动生成知识**:服务启动时和之后每 `KB_REFRESH_HOURS` 小时(默认 6),把表结构写成「系统/数据库/<表>.md」、把接口规格写成「系统/接口/<系统>/<分组>.md」,以 `system` 身份提交;没变化不提交,表/接口没了对应文档进回收站。管理员也可以在「LLM」徽章里点「立即刷新」,或运行 `kb refresh`。
+- **自动生成知识**:服务启动时和之后每 `KB_REFRESH_HOURS` 小时(默认 6),把表结构写成「系统/数据库/<库>/<表>.md」、把接口规格写成「系统/接口/<系统>/<分组>.md」,以 `system` 身份写入;没变化不写,表/接口没了对应文档进回收站。管理员也可以在「LLM」徽章里点「立即刷新」,或运行 `kb refresh`。
 - **脱敏默认开启**:发给模型前去掉 IP、邮箱、手机号、身份证号、密钥,以及「卡号/账号」字样后的长数字(订单号这类业务 ID 不动)。`KB_REDACTION_ENFORCE=0` 改为只记录。
 
 ## 命令速查
@@ -96,9 +112,9 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 **一键脚本**(检查依赖 → 建虚拟环境 → 装依赖 → 准备工作区 → 启动):
 
 ```bash
-# 服务器上(Python>=3.10 + git 即可,脚本会检查并提示)
+# 服务器上(Python>=3.10 即可,脚本会检查并提示)
 cd /srv/kb                       # 项目目录
-cp .env.example .env && vi .env  # 配 KB_WORKSPACE / KB_HOST / KB_PORT / ANTHROPIC_API_KEY
+cp .env.example .env && vi .env  # 配 KB_WORKSPACE / KB_HOST / KB_PORT / ANTHROPIC_API_KEY / DB_*
 ./deploy.sh                      # 一键:检查+安装+准备+启动(前台)
 ```
 
@@ -121,20 +137,18 @@ journalctl -u kb -f                                     # 看日志
 
 ```bash
 docker build -t kb .
-docker run -p 8000:8000 -v /srv/kb-workspace:/data/kb-workspace \
-  -e ANTHROPIC_API_KEY=... -e KB_SECRET=... kb
+docker run -p 8000:8000 -v /srv/kb-data:/data --env-file .env kb
 ```
 
 > `kb serve` 用 FastAPI + uvicorn + 登录鉴权(需 `pip install -r requirements.txt`)。`--reload` 仅开发用。
 > 首次打开网页会引导创建管理员(或 `kb users add <名> --role admin`)。TLS 交给前置 nginx/Caddy。
 
 生产要点(都已内建/或交给宿主层):
-- **身份**:用户名+密码登录(pbkdf2 哈希)+ 签名 cookie 会话;每次提交都署登录用户的名。
-- **并发安全**:git 写操作进程内串行化(单 worker);多人改同一篇用乐观锁(保存带 base-hash,冲突报 409 不覆盖)。
-- **存储不变**:git + markdown,无数据库。
+- **身份**:用户名+密码登录(pbkdf2 哈希)+ 签名 cookie 会话;每个版本都署登录用户的名。
+- **并发安全**:写入走数据库事务 + 行锁;多人改同一篇用乐观锁(保存带 base-hash,冲突报 409 不覆盖)。多台服务器可共用一个库(附件目录需共享盘)。
 - **TLS / 反向代理**:交给前置的 nginx/Caddy 终止 HTTPS(单 worker 跑在其后);安全组只开 80/443,别直接暴露 8000。
 - **密钥 / 默认值**:生产务必设**固定的 `KB_SECRET`**(不设则每次重启会话失效、大家被登出);改掉默认管理员密码 `KB_ADMIN_PASSWORD` 与自助注册邀请码 `KB_INVITE_CODE`。
-- **备份**:`kb-workspace` 就是你的"数据库"(git 仓库),放在持久盘并定期备份;附件在 `.kb/raw`、账号和会话在 `.kb/`(都不进 git),要一起备份。
+- **备份**:备份存储库(`company_wiki`)+ 附件目录 `<KB_WORKSPACE>/.kb/raw`。
 - 仍未做(按需再加):SSO、限流、密码重置、按用户隔离的工作区、向量检索。
 
 ## 测试
@@ -145,6 +159,6 @@ python -m pytest tests/ -q
 
 ## 当前状态(v2)
 
-已实现:文件夹 + Markdown 知识模型、三级角色、统一 LLM 管线(权限 + 脱敏 + 会话日志)、agent loop(工具按角色、子 agent、上下文压缩)、知识星空 + 星空问答、附件、修改历史与还原、回收站。
+已实现:数据库存储(MySQL / SQLite)、文件夹 + Markdown 知识模型、三级角色、统一 LLM 管线(权限 + 脱敏 + 会话日志)、agent loop(工具按角色、子 agent、上下文压缩)、知识星空 + 星空问答、附件、修改历史与还原、回收站。
 实时数据源:只读查 MySQL、按 OpenAPI 调只读接口、表结构与接口清单自动生成为知识文档。
 未做:星空画面逼真化、按用户隔离工作区、沙箱里出图。见 DESIGN-v2.md 路线图。

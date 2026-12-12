@@ -1,10 +1,8 @@
-"""工作区:一个 git 仓库,里面就是「文件夹 + Markdown 文档」,没有类型之分。
+"""工作区:一个知识库实例 = 一个存储库(见 kb/store.py)+ 一个本地目录。
 
-  <root>/
-    <文件夹>/<子文件夹>/<文档>.md     知识本体(进 git)
-    .kb/                              运行数据(账号、会话日志、附件、配置;不进 git)
+  <root>/.kb/        本地运行数据:附件字节(raw/)、配置补丁;用 SQLite 时库文件 kb.db 也在这里
 
-以 `.kb/` 目录为工作区标记;或用 KB_WORKSPACE 指定。
+以 `.kb/` 目录为工作区标记;或用 KB_WORKSPACE 指定。文档、版本、账号、会话都在存储库里。
 """
 
 from __future__ import annotations
@@ -35,10 +33,6 @@ def load_dotenv() -> None:
                 os.environ[key] = val
 
 
-def _hidden(rel: Path) -> bool:
-    return any(part.startswith(".") for part in rel.parts)
-
-
 @dataclass
 class Workspace:
     root: Path
@@ -46,34 +40,19 @@ class Workspace:
     def __post_init__(self):
         self.root = Path(self.root).resolve()
 
-    def rel(self, p: Path) -> str:
-        return Path(p).resolve().relative_to(self.root).as_posix()
-
-    def resolve(self, rel: str) -> Path:
-        """相对路径 → 绝对路径;挡目录穿越和 .kb/ .git/ 等隐藏目录。"""
-        p = (self.root / (rel or "")).resolve()
-        if p != self.root and self.root not in p.parents:
-            raise PermissionError(f"路径越界: {rel}")
-        if _hidden(p.relative_to(self.root)):
-            raise PermissionError(f"不允许访问: {rel}")
-        return p
-
-    def docs(self) -> list[Path]:
-        return sorted(p for p in self.root.rglob("*.md") if not _hidden(p.relative_to(self.root)))
-
-    def folders(self) -> list[str]:
-        return sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*")
-                      if p.is_dir() and not _hidden(p.relative_to(self.root)))
+    @property
+    def db(self):
+        from . import store
+        return store.for_root(self.root)
 
 
 def init(root: Path) -> Workspace:
-    """新建/接管一个工作区(幂等):建目录、.kb/、git 仓库。"""
-    from . import vcs
+    """新建/接管一个知识库实例(幂等):建本地目录、建库建表。"""
     root = Path(root).expanduser().resolve()
     (root / ".kb").mkdir(parents=True, exist_ok=True)
-    if not vcs.is_repo(root):
-        vcs.init(root)
-    return Workspace(root)
+    w = Workspace(root)
+    w.db.create_schema()
+    return w
 
 
 def discover(start: Path | None = None) -> Workspace:

@@ -1,21 +1,22 @@
-"""文档域:文件夹 + Markdown 的读写、历史、回收站、附件、星图、检索。"""
+"""文档域:文件夹 + Markdown 的读写、历史、回收站、附件、星图、检索(存储库)。"""
 import pytest
+from conftest import seed
 
-from kb import docs, search, vcs
+from kb import docs, search
 from kb import workspace as ws
 
 
 @pytest.fixture
 def w(tmp_path):
     w = ws.init(tmp_path)
-    (tmp_path / "订单").mkdir()
-    (tmp_path / "订单/缓存策略.md").write_text(
-        "---\ntitle: 订单缓存策略\nowner: tom\n---\n# 订单缓存策略\n\n大促期间订单查询 QPS 翻倍。\n\n"
-        "## 结论\n已完结订单缓存 5 分钟,见 [[限流]]。\n", encoding="utf-8")
-    (tmp_path / "订单/限流.md").write_text("# 限流\n\n令牌桶,每秒 500。\n", encoding="utf-8")
-    (tmp_path / "说明.md").write_text("根目录文档\n", encoding="utf-8")
-    vcs.snapshot(tmp_path, [], "seed", author="seed")
+    seed(w, {"订单/缓存策略.md": "---\ntitle: 订单缓存策略\nowner: tom\n---\n# 订单缓存策略\n\n大促期间订单查询 QPS 翻倍。\n\n"
+                               "## 结论\n已完结订单缓存 5 分钟,见 [[限流]]。\n",
+             "订单/限流.md": "# 限流\n\n令牌桶,每秒 500。\n", "说明.md": "根目录文档\n"})
     return w
+
+
+def live(w, rel):
+    return any(d["path"] == rel for d in docs.tree(w)["docs"])
 
 
 def test_tree_and_get(w):
@@ -29,20 +30,18 @@ def test_tree_and_get(w):
 
 
 def test_hidden_and_traversal_blocked(w):
-    (w.root / ".kb/secret.md").write_text("x", encoding="utf-8")
-    assert all(not p["path"].startswith(".kb") for p in docs.tree(w)["docs"])
-    for bad in [".kb/secret.md", "../etc/passwd.md", ".git/HEAD"]:
+    for bad in [".kb/secret.md", "../etc/passwd.md", ".git/HEAD", "a/../b.md"]:
         with pytest.raises(PermissionError):
             docs.get(w, bad)
 
 
-def test_create_save_conflict_keeps_frontmatter(w):
+def test_create_save_conflict(w):
     rel = docs.create(w, "订单", "退款流程", "tom")
     assert rel == "订单/退款流程.md" and docs.create(w, "订单", "退款流程", "tom") == "订单/退款流程-2.md"
     d = docs.get(w, rel)
     docs.save(w, rel, "# 退款\n新正文\n", d["content_hash"], "bob")
-    assert "owner: tom" in (w.root / rel).read_text(encoding="utf-8")       # frontmatter 原样保留
-    assert vcs.history(w.root, rel)[0].author == "bob"
+    d2 = docs.get(w, rel)
+    assert d2["owner"] == "tom" and d2["history"][0]["author"] == "bob" and len(d2["history"]) == 2
     with pytest.raises(docs.Conflict):                                    # 拿旧 hash 再存 → 冲突
         docs.save(w, rel, "覆盖", d["content_hash"], "amy")
 
@@ -55,26 +54,31 @@ def test_rename_move_delete_restore(w):
     new = docs.move(w, "订单/限流.md", "网关", "tom")
     assert new == "网关/限流.md" and docs.attachments(w, new)[0]["name"] == "压测.txt"   # 附件跟着走
     docs.delete(w, new, "tom")
-    assert not (w.root / new).exists() and [t["path"] for t in docs.trash(w)] == [new]
+    assert not live(w, new) and [t["path"] for t in docs.trash(w)] == [new]
+    docs.create(w, "网关", "限流", "amy")                                   # 同名新文档和回收站里的旧文档共存
+    with pytest.raises(ValueError):
+        docs.restore(w, new, "tom")
+    docs.delete(w, new, "amy")
     docs.restore(w, new, "tom")
-    assert (w.root / new).exists() and docs.trash(w) == []
+    assert docs.get(w, new)["title"] == "限流规则" and docs.attachments(w, new)       # 恢复的是最近删的那篇
 
 
 def test_history_diff_restore_to(w):
     rel = "订单/限流.md"
-    first = vcs.history(w.root, rel)[0].rev
+    first = docs.history(w, rel)[0]["rev"]
     docs.save(w, rel, "# 限流\n改成 600\n", "", "tom")
-    assert "+改成 600" in docs.diff(w, rel, vcs.history(w.root, rel)[0].rev)
+    assert "+改成 600" in docs.diff(w, rel, docs.history(w, rel)[0]["rev"])
     docs.restore_to(w, rel, first, "amy")
-    assert "500" in (w.root / rel).read_text(encoding="utf-8")
+    assert "500" in docs.get(w, rel)["body"] and docs.history(w, rel)[0]["subject"].startswith("还原到 v1")
 
 
 def test_folder_rename_and_delete(w):
     docs.attach(w, "订单/限流.md", "a.txt", b"x")
     new = docs.folder_rename(w, "订单", "交易", "tom")
-    assert new == "交易" and (w.root / "交易/限流.md").exists() and docs.attachments(w, "交易/限流.md")
+    assert new == "交易" and live(w, "交易/限流.md") and docs.attachments(w, "交易/限流.md")
+    assert docs.tree(w)["folders"] == ["交易"]
     docs.folder_delete(w, "交易", "tom")
-    assert not (w.root / "交易").exists()
+    assert docs.tree(w)["folders"] == []
     assert {t["path"] for t in docs.trash(w)} == {"交易/限流.md", "交易/缓存策略.md"}
 
 

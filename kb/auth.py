@@ -1,16 +1,12 @@
-"""Minimal, dependency-free auth for the team deployment.
+"""账号与会话:标准库 pbkdf2 存密码、hmac 签 cookie,零额外依赖。
 
-Real identity matters here: the whole governance model (owner, lazy approval,
-署名溯源) only works if "who did this" is trustworthy rather than a self-typed
-name. So we add username/password login + signed-cookie sessions.
-
-No external crypto deps — stdlib pbkdf2 for password hashing, hmac for session
-signing. Users live in <workspace>/.kb/users.yaml (gitignored); the signing
-secret in <workspace>/.kb/secret.
+账号在存储库 kb_users;cookie 签名密钥在 kb_settings('secret')(多台服务器共用),KB_SECRET 环境变量优先。
+函数仍收工作区 root,由它找到存储库。
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import hmac
 import os
@@ -18,20 +14,14 @@ import secrets
 import time
 from pathlib import Path
 
-import yaml
+from . import store
 
 PBKDF2_ITERS = 200_000
 SESSION_TTL = 7 * 24 * 3600  # 7 days
 
 
-def _kb_dir(root: Path) -> Path:
-    d = root / ".kb"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _users_file(root: Path) -> Path:
-    return _kb_dir(root) / "users.yaml"
+def _db(root: Path):
+    return store.for_root(root)
 
 
 # --- password hashing -------------------------------------------------------
@@ -54,31 +44,22 @@ def verify_password(password: str, stored: str) -> bool:
 # --- user store -------------------------------------------------------------
 
 def load_users(root: Path) -> dict:
-    f = _users_file(root)
-    if not f.exists():
-        return {}
-    data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-    return data.get("users", {})
-
-
-def save_users(root: Path, users: dict) -> None:
-    _users_file(root).write_text(
-        yaml.safe_dump({"users": users}, allow_unicode=True, sort_keys=True), encoding="utf-8"
-    )
+    return {u: {"hash": h, "role": r} for u, h, r in _db(root).q("SELECT username, password_hash, role FROM kb_users")}
 
 
 def add_user(root: Path, username: str, password: str, role: str = "viewer") -> None:
-    users = load_users(root)
-    users[username] = {"hash": hash_password(password), "role": role}
-    save_users(root, users)
+    """新建账号;同名已存在则重设密码和角色。"""
+    db = _db(root)
+    with db.tx():
+        db.q("DELETE FROM kb_users WHERE username = ?", (username,))
+        db.q("INSERT INTO kb_users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+             (username, hash_password(password), role, dt.datetime.now().replace(microsecond=0)))
 
 
 def verify_login(root: Path, username: str, password: str) -> str | None:
     """Return the role on success, else None."""
-    u = load_users(root).get(username)
-    if u and verify_password(password, u.get("hash", "")):
-        return norm_role(u.get("role"))
-    return None
+    r = _db(root).one("SELECT password_hash, role FROM kb_users WHERE username = ?", (username,))
+    return norm_role(r[1]) if r and verify_password(password, r[0]) else None
 
 
 def norm_role(role: str | None) -> str:
@@ -89,39 +70,45 @@ def norm_role(role: str | None) -> str:
 
 
 def get_role(root: Path, username: str) -> str:
-    """每次从盘上读 → 改角色即时生效。不存在的用户按最低权限。"""
-    return norm_role(load_users(root).get(username, {}).get("role"))
+    """每次从库里读 → 改角色即时生效。不存在的用户按最低权限。"""
+    r = _db(root).one("SELECT role FROM kb_users WHERE username = ?", (username,))
+    return norm_role(r[0] if r else None)
+
+
+def _admins(db) -> int:
+    return db.one("SELECT COUNT(*) FROM kb_users WHERE role = 'admin'")[0]
 
 
 def set_role(root: Path, username: str, role: str) -> None:
-    users = load_users(root)
-    if username not in users:
-        raise FileNotFoundError(f"没有用户『{username}』")
     if role not in ("viewer", "trainer", "admin"):
         raise ValueError(f"未知角色: {role}")
-    if users[username].get("role") == "admin" and role != "admin" and \
-            sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
-        raise ValueError("不能降级最后一个管理员")
-    users[username]["role"] = role
-    save_users(root, users)
+    db = _db(root)
+    with db.tx():
+        r = db.one("SELECT role FROM kb_users WHERE username = ?" + db.for_update(), (username,))
+        if not r:
+            raise FileNotFoundError(f"没有用户『{username}』")
+        if r[0] == "admin" and role != "admin" and _admins(db) <= 1:
+            raise ValueError("不能降级最后一个管理员")
+        db.q("UPDATE kb_users SET role = ? WHERE username = ?", (role, username))
 
 
 def delete_user(root: Path, username: str) -> None:
-    users = load_users(root)
-    if username not in users:
-        raise FileNotFoundError(f"没有用户『{username}』")
-    if users[username].get("role") == "admin" and sum(1 for u in users.values() if u.get("role") == "admin") <= 1:
-        raise ValueError("不能删除最后一个管理员")
-    del users[username]
-    save_users(root, users)
+    db = _db(root)
+    with db.tx():
+        r = db.one("SELECT role FROM kb_users WHERE username = ?" + db.for_update(), (username,))
+        if not r:
+            raise FileNotFoundError(f"没有用户『{username}』")
+        if r[0] == "admin" and _admins(db) <= 1:
+            raise ValueError("不能删除最后一个管理员")
+        db.q("DELETE FROM kb_users WHERE username = ?", (username,))
 
 
 def has_users(root: Path) -> bool:
-    return bool(load_users(root))
+    return bool(_db(root).one("SELECT 1 FROM kb_users LIMIT 1"))
 
 
 def user_exists(root: Path, username: str) -> bool:
-    return username in load_users(root)
+    return bool(_db(root).one("SELECT 1 FROM kb_users WHERE username = ?", (username,)))
 
 
 def ensure_default_admin(root: Path, username: str = "admin", password: str = "0086") -> None:
@@ -137,14 +124,14 @@ def _secret(root: Path) -> bytes:
     env = os.environ.get("KB_SECRET")
     if env:
         return env.encode("utf-8")
-    f = _kb_dir(root) / "secret"
-    if not f.exists():
-        f.write_text(secrets.token_hex(32), encoding="utf-8")
-        try:
-            f.chmod(0o600)
-        except OSError:
-            pass
-    return f.read_text(encoding="utf-8").strip().encode("utf-8")
+    db = _db(root)
+    r = db.one("SELECT v FROM kb_settings WHERE k = 'secret'")
+    if not r:
+        with db.tx():
+            if not db.one("SELECT 1 FROM kb_settings WHERE k = 'secret'"):
+                db.q("INSERT INTO kb_settings (k, v) VALUES ('secret', ?)", (secrets.token_hex(32),))
+        r = db.one("SELECT v FROM kb_settings WHERE k = 'secret'")
+    return r[0].encode("utf-8")
 
 
 def make_token(root: Path, username: str, ttl: int = SESSION_TTL) -> str:

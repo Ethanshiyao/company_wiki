@@ -583,7 +583,7 @@ function setView(m){ if(viewMode!=="read" && m==="read" && editBuf!==cur.body &&
   if(m!=="read" && viewMode==="read") editBuf=cur.body; viewMode=m; render(); const e=$("#ed"); if(e) e.focus(); }
 function editorBox(){ return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value;syncPreview()" spellcheck="false">${esc(editBuf)}</textarea>
   <div class="row edfoot"><button class="primary" onclick="saveDoc()">保存</button><button onclick="editBuf=cur.body;viewMode='read';render()">取消</button>
-  <span class="hint">保存 = 一次署名提交,可在「修改历史」还原。</span></div></div>`; }
+  <span class="hint">保存 = 一个署名版本,可在「修改历史」还原。</span></div></div>`; }
 function syncPreview(){ const p=$("#splitPreview"); if(p) p.innerHTML=mdToHtml(editBuf); }
 async function saveDoc(){
   try{ await post("/api/save",{path:cur.path, body:editBuf, base_hash:cur.content_hash});
@@ -611,7 +611,7 @@ async function uploadFiles(input){
 async function detach(name){ if(!await uiConfirm(`删除附件「${name}」?`, {okText:"删除", danger:true})) return;
   try{ await post("/api/attachment/delete",{path:cur.path, name}); await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
 function histView(d){
-  const hs=d.history||[]; if(!hs.length) return `<p class="muted">还没有提交历史。</p>`;
+  const hs=d.history||[]; if(!hs.length) return `<p class="muted">还没有修改记录。</p>`;
   return `<p class="hint">每次保存都是一个署名版本。点一条看这一版改了什么;训练者可以把文档还原到任一版(还原本身也是一个新版本)。</p>`
     + hs.map((c,i)=>`<div class="card" style="cursor:pointer" onclick="showCommit('${c.rev}','${sq(c.short)}')"><b>${esc(c.subject)}</b>
       <div class="hint">${esc(c.author)} · ${esc(c.date)} · <code>${esc(c.short)}</code>${i===0?' · 当前版本':''}</div></div>`).join(""); }

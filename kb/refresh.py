@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 import time
 
-from . import apitool, docs, sqltool, vcs
+from . import apitool, docs, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -25,32 +25,45 @@ def _cell(v) -> str:
     return ("" if v is None else str(v)).replace("|", "\\|").replace("\n", " ")
 
 
-def _page(title: str, src: str, body: str) -> str:
-    return f"---\ntitle: {title}\nowner: {AUTHOR}\n---\n# {title}\n\n{NOTE.format(src=src, title=title)}\n{body.rstrip()}\n"
+def _page(title: str, src: str, body: str) -> tuple[str, str]:
+    return title, f"# {title}\n\n{NOTE.format(src=src, title=title)}\n{body.rstrip()}\n"
 
 
-def schema_docs(conn) -> dict[str, str]:
+_SYSTEM_SCHEMAS = ("information_schema", "performance_schema", "mysql", "sys")
+
+
+def schema_docs(conn) -> dict[str, tuple[str, str]]:
+    """连接指定了库 → 只写这个库(系统/数据库/<表>.md);没指定 → 账号看得到的所有业务库(系统/数据库/<库>/<表>.md)。
+    知识库自己的 kb_ 表不写。"""
     cur = conn.cursor()
-    cur.execute("SELECT TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES "
-                "WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME")
+    cur.execute("SELECT DATABASE()")
+    current = cur.fetchone()[0]
+    if current:
+        where, args = "TABLE_SCHEMA = %s", (current,)
+    else:
+        where, args = "TABLE_SCHEMA NOT IN (" + ",".join(["%s"] * len(_SYSTEM_SCHEMAS)) + ")", _SYSTEM_SCHEMAS
+    cur.execute(f"SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES WHERE {where} "
+                "AND TABLE_NAME NOT LIKE 'kb\\_%%' ORDER BY TABLE_SCHEMA, TABLE_NAME", args)
     tables = cur.fetchall()
-    cur.execute("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, COLUMN_COMMENT "
-                "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION")
-    cols: dict[str, list] = {}
+    cur.execute("SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, "
+                f"COLUMN_COMMENT FROM information_schema.COLUMNS WHERE {where} ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION", args)
+    cols: dict[tuple, list] = {}
     for r in cur.fetchall():
-        cols.setdefault(r[0], []).append(r[1:])
+        cols.setdefault((r[0], r[1]), []).append(r[2:])
     out = {}
-    for name, comment in tables:
+    for schema, name, comment in tables:
+        folder = DB_FOLDER if current else f"{DB_FOLDER}/{docs._safe_filename(schema)}"
+        full = name if current else f"`{schema}`.`{name}`"
         rows = "\n".join(f"| `{_cell(c)}` | {_cell(t)} | {'是' if n == 'YES' else ''} | {_cell(k)} | {_cell(d)} | {_cell(cm)} |"
-                         for c, t, n, k, d, cm in cols.get(name, []))
+                         for c, t, n, k, d, cm in cols.get((schema, name), []))
         body = (f"{_cell(comment)}\n\n" if comment else "") + \
             f"| 列 | 类型 | 可空 | 键 | 默认 | 说明 |\n|---|---|---|---|---|---|\n{rows}\n\n" \
-            f"查询示例:`SELECT * FROM {name} LIMIT 10`\n"
-        out[f"{DB_FOLDER}/{docs._safe_filename(name)}.md"] = _page(f"表 {name}", "数据库表结构", body)
+            f"查询示例:`SELECT * FROM {full} LIMIT 10`\n"
+        out[f"{folder}/{docs._safe_filename(name)}.md"] = _page(f"表 {name}" if current else f"表 {schema}.{name}", "数据库表结构", body)
     return out
 
 
-def api_docs(eps: list[dict]) -> tuple[dict[str, str], set[str]]:
+def api_docs(eps: list[dict]) -> tuple[dict[str, tuple[str, str]], set[str]]:
     groups: dict[tuple, list] = {}
     for e in eps:
         if "error" not in e:
@@ -89,28 +102,14 @@ def run(w: ws.Workspace) -> dict:
         wanted.update(pages)
         managed += sorted(folders)
     changed, removed = [], []
-    with vcs.GIT_LOCK:
-        for rel, text in wanted.items():
-            p = w.resolve(rel)
-            if not p.exists() or p.read_text(encoding="utf-8") != text:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(text, encoding="utf-8")
-                changed.append(rel)
-        for folder in managed:
-            d = w.resolve(folder)
-            for p in (d.rglob("*.md") if d.is_dir() else []):
-                rel = w.rel(p)
-                if rel not in wanted:
-                    if vcs.is_repo(w.root):
-                        vcs.remove(w.root, rel)
-                    else:
-                        p.unlink()
-                    removed.append(rel)
-        rev = ""
-        if (changed or removed) and vcs.is_repo(w.root):
-            rev = vcs.snapshot(w.root, changed + removed,
-                               f"自动刷新数据源文档:更新 {len(changed)} 篇,删除 {len(removed)} 篇 (by {AUTHOR})", author=AUTHOR)
-    return {"changed": changed, "removed": removed, "errors": errors, "rev": rev}
+    for rel, (title, body) in wanted.items():
+        if docs.upsert(w, rel, title, body, AUTHOR, "自动刷新数据源文档"):
+            changed.append(rel)
+    for rel, _, _ in docs.all_docs(w, with_body=False):
+        if rel not in wanted and any(rel.startswith(f + "/") for f in managed):
+            docs.delete(w, rel, AUTHOR)
+            removed.append(rel)
+    return {"changed": changed, "removed": removed, "errors": errors, "rev": w.db.version() if changed or removed else ""}
 
 
 def configured() -> bool:

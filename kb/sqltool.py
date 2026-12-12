@@ -1,13 +1,16 @@
 """只读 SQL 查询(MySQL)。
 
-真正的闸门是数据库只读账号(KB_MYSQL_DSN 里那个账号只该有 SELECT 权限)。这里再叠三层:
+连接:KB_MYSQL_DSN,没有就用 .env 的 DB_HOST/DB_PORT/DB_USER/DB_PASSWORD(和知识库存储同一个账号,不指定库)。
+最好的闸门是只读账号;账号有写权限时,只读全靠下面几层:
   1. 语句白名单:单条 SELECT / WITH / SHOW / DESCRIBE / EXPLAIN,拒绝写和危险函数;
   2. 会话只读 + 执行超时;
-  3. 结果最多 MAX_ROWS 行、敏感列(按列名匹配 sql_mask)打码。之后整段结果还会再过一遍管线脱敏。
+  3. 结果最多 MAX_ROWS 行、敏感列(按列名匹配 sql_mask)打码。之后整段结果还会再过一遍管线脱敏;
+  4. 知识库自己的 kb_ 表(账号、密钥、对话)一律不许查。
 """
 
 from __future__ import annotations
 
+import os
 import re
 from urllib.parse import unquote, urlsplit
 
@@ -22,6 +25,7 @@ _COMMENTS = re.compile(r"/\*.*?\*/|--[^\n]*|#[^\n]*", re.S)
 _ALLOWED = re.compile(r"^(select|with|show|describe|desc|explain)\b", re.I)
 _BANNED = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|rename|grant|revoke|set|call|do|handler|"
                      r"lock|unlock|load_file|outfile|dumpfile|sleep|benchmark|get_lock|for\s+update)\b", re.I)
+_KB_TABLES = re.compile(r"\bkb_(docs|doc_versions|folders|users|settings|session_events)\b", re.I)
 
 
 def check(sql: str) -> str:
@@ -37,19 +41,26 @@ def check(sql: str) -> str:
     m = _BANNED.search(s)
     if m:
         raise ValueError(f"查询里不能出现 {m.group(0)}(只读)")
+    if _KB_TABLES.search(s):
+        raise ValueError("知识库自己的数据表不开放查询")
     return s
 
 
 def configured() -> bool:
-    return bool(getattr(K.current().cfg, "mysql_dsn", ""))
+    return bool(getattr(K.current().cfg, "mysql_dsn", "") or os.environ.get("DB_HOST"))
 
 
 def connect():
     import pymysql
-    u = urlsplit(K.current().cfg.mysql_dsn)
-    conn = pymysql.connect(host=u.hostname, port=u.port or 3306, user=unquote(u.username or ""),
-                           password=unquote(u.password or ""), database=u.path.lstrip("/") or None,
-                           charset="utf8mb4", connect_timeout=5, read_timeout=TIMEOUT_S + 5, autocommit=True)
+    dsn, e = K.current().cfg.mysql_dsn, os.environ
+    if dsn:
+        u = urlsplit(dsn)
+        args = dict(host=u.hostname, port=u.port or 3306, user=unquote(u.username or ""),
+                    password=unquote(u.password or ""), database=u.path.lstrip("/") or None)
+    else:
+        args = dict(host=e["DB_HOST"], port=int(e.get("DB_PORT") or 3306), user=e.get("DB_USER", ""),
+                    password=e.get("DB_PASSWORD", ""), database=e.get("DB_NAME") or None)
+    conn = pymysql.connect(**args, charset="utf8mb4", connect_timeout=5, read_timeout=TIMEOUT_S + 5, autocommit=True)
     with conn.cursor() as cur:
         cur.execute("SET SESSION TRANSACTION READ ONLY")
         try:

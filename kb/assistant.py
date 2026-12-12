@@ -57,8 +57,8 @@ DOC_INLINE_LIMIT = 12000     # 正文不超过这么长就整篇放进上下文;
 HIST_TURNS = 16
 
 
-def _log(w: ws.Workspace) -> sessionlog.JsonlSessionLog:
-    return sessionlog.JsonlSessionLog(w.root)
+def _log(w: ws.Workspace) -> sessionlog.SessionLog:
+    return sessionlog.SessionLog(w.root)
 
 
 def session_id(path: str) -> str:

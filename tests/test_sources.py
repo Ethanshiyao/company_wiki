@@ -6,14 +6,14 @@ import threading
 
 import pytest
 
-from kb import agent, apitool, config, refresh, sqltool, vcs
+from kb import agent, apitool, config, docs, refresh, sqltool
 from kb import kernel as K
 from kb import workspace as ws
 
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    vcs.init(tmp_path); vcs.snapshot(tmp_path, [], "init", author="seed")
+    ws.init(tmp_path)
     monkeypatch.setenv("KB_MYSQL_DSN", "mysql://ro:pw@db.local:3306/shop")
     K.boot(config.load("headless", tmp_path))
     apitool._cache.clear()
@@ -78,8 +78,11 @@ class FakeSchemaConn:
         self.tables, self.cols, self.n = tables, cols, 0
     def cursor(self):
         return self
-    def execute(self, sql):
-        self.rows = self.tables if "TABLES" in sql else self.cols
+    def execute(self, sql, args=()):
+        self.rows = [(None,)] if "DATABASE()" in sql else \
+            [("shop", *t) for t in self.tables] if "TABLES" in sql else [("shop", *c) for c in self.cols]
+    def fetchone(self):
+        return self.rows[0]
     def fetchall(self):
         return self.rows
     def close(self):
@@ -94,18 +97,19 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
     monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
     w = ws.Workspace(root)
     r = refresh.run(w)
-    assert sorted(r["changed"]) == ["系统/接口/订单服务/订单.md", "系统/数据库/orders.md", "系统/数据库/users.md"] and r["rev"]
-    body = (root / "系统/数据库/orders.md").read_text(encoding="utf-8")
-    assert "title: 表 orders" in body and "| `id` | bigint |" in body and "订单表" in body
-    api_doc = (root / "系统/接口/订单服务/订单.md").read_text(encoding="utf-8")
+    assert sorted(r["changed"]) == ["系统/接口/订单服务/订单.md", "系统/数据库/shop/orders.md", "系统/数据库/shop/users.md"] and r["rev"]
+    d = docs.get(w, "系统/数据库/shop/orders.md")
+    assert d["title"] == "表 shop.orders" and "| `id` | bigint |" in d["body"] and "订单表" in d["body"]
+    assert d["owner"] == "system" and "`shop`.`orders`" in d["body"]
+    api_doc = docs.get(w, "系统/接口/订单服务/订单.md")["body"]
     assert "## GET `/orders/{id}`" in api_doc and "AI 可直接调用" in api_doc and "## POST `/orders`" in api_doc
     assert refresh.run(w)["rev"] == ""                                   # 没变化 → 不提交
     monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables[:1], cols[:1]))
     r = refresh.run(w)
-    assert r["removed"] == ["系统/数据库/users.md"] and not (root / "系统/数据库/users.md").exists()
+    assert r["removed"] == ["系统/数据库/shop/users.md"] and [t["path"] for t in docs.trash(w)] == ["系统/数据库/shop/users.md"]
     monkeypatch.setattr(sqltool, "connect", lambda: (_ for _ in ()).throw(OSError("连不上")))
     r = refresh.run(w)                                                    # 数据源挂了:报错,但不删已有文档
-    assert r["errors"] and (root / "系统/数据库/orders.md").exists() and not r["removed"]
+    assert r["errors"] and docs.get(w, "系统/数据库/shop/orders.md") and not r["removed"]
 
 
 def test_live_data_tools_offered_by_config_and_role(root, monkeypatch):

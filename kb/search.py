@@ -1,4 +1,6 @@
-"""全库检索:BM25 打分到每个 ## 段落,零 token、无向量库。中文装了 jieba 用真词切分,否则二元组。"""
+"""全库检索:BM25 打分到每个 ## 段落,零 token、无向量库。中文装了 jieba 用真词切分,否则二元组。
+
+MySQL 下先用全文索引(ngram)挑出候选文档,再在候选里按段落打 BM25;SQLite(本地)直接全量。"""
 
 from __future__ import annotations
 
@@ -6,9 +8,8 @@ import math
 import re
 from collections import Counter
 
+from . import docs
 from . import workspace as ws
-from .docs import title_of
-from .frontmatter import load
 
 try:
     import logging as _logging
@@ -74,15 +75,21 @@ def _snippet(text: str, n: int = 160) -> str:
     return s[:n] + ("…" if len(s) > n else "")
 
 
-def _corpus(w: ws.Workspace) -> list[tuple[str, str, str, str]]:
+CANDIDATES = 200
+
+
+def _rows(w: ws.Workspace, q: str) -> list[tuple]:
+    if w.db.dialect != "mysql":
+        return docs.all_docs(w)
+    rows = w.db.q("SELECT path, title, body FROM kb_docs WHERE live = 1 AND MATCH(title, body) AGAINST (?) "
+                  "ORDER BY MATCH(title, body) AGAINST (?) DESC LIMIT ?", (q, q, CANDIDATES))
+    return rows
+
+
+def _corpus(w: ws.Workspace, q: str) -> list[tuple[str, str, str, str]]:
     out = []
-    for p in w.docs():
-        try:
-            d = load(p)
-        except (ValueError, OSError):
-            continue
-        title, rel = title_of(d, p), w.rel(p)
-        out.extend((rel, title, h, text) for h, text in sections(d.body) or [("(开头)", "")])
+    for rel, title, body in _rows(w, q):
+        out.extend((rel, title, h, text) for h, text in sections(body) or [("(开头)", "")])
     return out
 
 
@@ -99,7 +106,10 @@ def _fuzzy(a: str, b: str) -> float:
 def search(w: ws.Workspace, query: str, k: int = 8, per_doc: bool = False) -> list[dict]:
     """per_doc=False:段落级命中(给 AI 当上下文);True:每篇只出一行(给检索框),并加标题模糊匹配。"""
     q = (query or "").strip()
-    corpus = _corpus(w) if q else []
+    corpus = _corpus(w, q) if q else []
+    if per_doc and w.db.dialect == "mysql":       # 标题模糊匹配要覆盖全库(只读标题,不读正文)
+        have = {c[0] for c in corpus}
+        corpus += [(p, t, "(开头)", "") for p, t, _ in docs.all_docs(w, with_body=False) if p not in have and _fuzzy(q, t) > 0.3]
     if not corpus:
         return []
     scores = bm25([tokens(f"{t} {h} {x}") for (_, t, h, x) in corpus], tokens(q))

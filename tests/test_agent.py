@@ -1,9 +1,11 @@
 """agent loop 的上下文压缩与子 agent(对齐 deepseek-harness compaction / subagent seam)。"""
-import json
 
 import pytest
 
-from kb import agent, auth, compaction as C, kernel as K, vcs
+from conftest import events, seed
+
+from kb.sessionlog import SessionLog
+from kb import agent, auth, compaction as C, docs, kernel as K
 from kb import workspace as ws
 
 
@@ -44,9 +46,7 @@ def test_summary_checkpoint_at_head_and_must_shrink(monkeypatch):
 
 @pytest.fixture
 def kbroot(tmp_path):
-    (tmp_path / "经验/订单缓存").mkdir(parents=True)
-    (tmp_path / "经验/订单缓存/经验.md").write_text("---\ntitle: 订单缓存\nstatus: Draft\n---\n# 订单缓存\n正文\n", encoding="utf-8")
-    vcs.init(tmp_path); vcs.snapshot(tmp_path, [], "init", author="seed")
+    seed(ws.init(tmp_path), {"经验/订单缓存/经验.md": "---\ntitle: 订单缓存\n---\n# 订单缓存\n正文\n"})
     auth.add_user(tmp_path, "bob", "pw", role="trainer")
     from kb import config
     K.boot(config.load("headless", tmp_path))
@@ -78,7 +78,7 @@ def test_overflow_compacts_then_retries_once(kbroot, monkeypatch):
     hist = [{"role": "user", "content": "旧" * 800}, {"role": "assistant", "content": "答" * 800}, {"role": "user", "content": "新问题"}]
     r = _as("bob", "trainer", lambda: agent.run(ws.Workspace(kbroot), "s", hist, purpose="ask", session="ask"))
     assert r["text"] == "答" and calls == [3, 2]          # 第二次请求是压缩后的(检查点 + 最新问题)
-    ev = [json.loads(x) for x in (kbroot / ".kb/sessions/bob/ask.jsonl").read_text(encoding="utf-8").splitlines()]
+    ev = events(kbroot, "bob", "ask")
     comp = [e for e in ev if e["type"] == "session.compaction"]
     assert comp and comp[0]["data"]["trigger"] == "context-overflow" and comp[0]["data"]["scope"] == "agent"
 
@@ -108,10 +108,10 @@ def test_subagent_fresh_context_readonly_and_reports_back(kbroot):
     r = _as("bob", "trainer", lambda: agent.run(ws.Workspace(kbroot), "父", [{"role": "user", "content": "q"}],
                                                  purpose="ask", session="ask"))
     assert r["text"] == "汇总完成" and r["edits"] == []
-    assert "正文" in (kbroot / "经验/订单缓存/经验.md").read_text(encoding="utf-8")
+    assert "正文" in docs.get(ws.Workspace(kbroot), "经验/订单缓存/经验.md")["body"]
     parent_tools, child_tools = seen[0][1], seen[1][1]
     assert "delegate" in parent_tools and "edit_doc" in parent_tools
     assert {"search_kb", "read_doc"} <= set(child_tools) <= agent.SUB_TOOLS and seen[1][2] == 1     # 全新上下文,只读
     assert not set(child_tools) & (agent.WRITE_TOOLS | {"delegate"})                                 # 不能写,不能再派
-    subs = list((kbroot / ".kb/sessions/bob").glob("ask.sub-*.jsonl"))
-    assert len(subs) == 1 and "session.subagent_start" in subs[0].read_text(encoding="utf-8")
+    subs = SessionLog(kbroot).sessions("bob", prefix="ask.sub-")
+    assert len(subs) == 1 and "session.subagent_start" in [e["type"] for e in events(kbroot, "bob", subs[0])]

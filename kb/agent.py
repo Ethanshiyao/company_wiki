@@ -91,7 +91,7 @@ def _read_attachment(env: Env, path: str, name: str) -> str:
 def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
     rev = docs.replace_once(env.workspace, path, old, new, env.user)[:8]
     env.edits.append({"path": path, "rev": rev})
-    return f"已修改并提交 {path}" + (f"(commit {rev})" if rev else "")
+    return f"已修改并提交 {path}" + (f"(版本 {rev})" if rev else "")
 
 
 @tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。只在用户明确要求单独成篇时使用;"
@@ -186,7 +186,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
         only: set[str] | None = None) -> dict:
     """turn → step 循环。only:把可用工具再收窄到这个集合(子 agent 用),永远不会超出角色允许的范围。"""
     call = K.CALL_CTX.get()                  # 未设置 → LookupError:不存在匿名的 agent 运行
-    k, log = K.current(), sessionlog.JsonlSessionLog(workspace.root)
+    k, log = K.current(), sessionlog.SessionLog(workspace.root)
     env = env or Env(workspace, call.user)
     allowed = {n: t for n, t in TOOLS.items() if permissions.at_least(call.role, t.min_role)
                and (only is None or n in only) and not (n == "delegate" and call.depth >= MAX_DEPTH)
@@ -245,7 +245,7 @@ def _delegate(env: Env, task: str) -> str:
     父日志里只有这次 tool_call / tool_result;子过程在自己的会话文件里,带 parent 关联。"""
     parent = K.CALL_CTX.get()
     sub = f"{parent.session or 'ops'}.sub-{len(env.sources)}-{abs(hash(task)) % 10 ** 6}"
-    log = sessionlog.JsonlSessionLog(env.workspace.root)
+    log = sessionlog.SessionLog(env.workspace.root)
     log.append(parent.user, "session.subagent_start", {"task": task, "parent": parent.session}, session=sub, origin=parent.origin)
     tok = K.CALL_CTX.set(K.CallCtx(user=parent.user, role=parent.role, origin=parent.origin,
                                    session=sub, doc=parent.doc, depth=parent.depth + 1))

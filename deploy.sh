@@ -52,12 +52,6 @@ check_deps() {
     err "未找到 $PYTHON,请先安装 Python >= 3.10"; fail=1
   fi
 
-  if command -v git >/dev/null 2>&1; then
-    ok "git $(git --version | awk '{print $3}')(版本引擎依赖,纯本地)"
-  else
-    err "未找到 git。git 是版本/diff/冻结的引擎,必须安装(apt install git / yum install git)"; fail=1
-  fi
-
   if "$PYTHON" -m pip --version >/dev/null 2>&1; then
     ok "pip 可用"
   else
@@ -107,24 +101,9 @@ install_deps() {
 
 # --- 工作区准备 ---
 prepare_workspace() {
-  step "准备工作区 $KB_WORKSPACE"
-  if [ ! -f "$KB_WORKSPACE/constraints.md" ] || [ ! -d "$KB_WORKSPACE/memory" ]; then
-    warn "工作区不存在或结构不全 → kb init"
-    "$PYTHON" -m kb.cli init "$KB_WORKSPACE"
-  else
-    ok "工作区结构就绪"
-  fi
-  if ! git -C "$KB_WORKSPACE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    warn "工作区不是 git 仓库 → git init + 初始提交"
-    git -C "$KB_WORKSPACE" init -q
-    git -C "$KB_WORKSPACE" symbolic-ref HEAD refs/heads/main 2>/dev/null || true
-    printf '.kb/\nreport.md\n' > "$KB_WORKSPACE/.gitignore"
-    git -C "$KB_WORKSPACE" -c user.name=deploy -c user.email=deploy@kb.local add -A
-    git -C "$KB_WORKSPACE" -c user.name=deploy -c user.email=deploy@kb.local commit -q -m "init workspace" || true
-    ok "已初始化 git 仓库"
-  else
-    ok "工作区已是 git 仓库"
-  fi
+  step "准备知识库实例 $KB_WORKSPACE"
+  mkdir -p "$KB_WORKSPACE"
+  "$PYTHON" -m kb.cli init "$KB_WORKSPACE" && ok "存储库与本地目录就绪(幂等)" || { err "kb init 失败(看上面的提示,常见是数据库账号没有建库权限)"; exit 1; }
 }
 
 verify() {

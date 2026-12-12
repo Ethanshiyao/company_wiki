@@ -2,7 +2,7 @@
 # 双击启动「企业知识库平台」(macOS)。
 #  - 用本地 kb-workspace(不被 .env 里生产用的 KB_WORKSPACE=/srv/... 覆盖)
 #  - 自动挑一个装了依赖的 Python(项目 .venv → conda ai → python3)
-#  - .env 里的 ANTHROPIC_API_KEY 会自动加载(LLM 可用)
+#  - .env 会自动加载:模型 key、DB_*(知识库存储 + AI 只读查库)、接口文档地址
 set -e
 cd "$(cd "$(dirname "$0")" && pwd)"                 # 项目根(脚本所在目录)
 export KB_WORKSPACE="${KB_WORKSPACE:-$PWD/kb-workspace}"
@@ -17,19 +17,9 @@ if [ -z "$PY" ]; then
   read -r -p "按回车关闭…"; exit 1
 fi
 
-# 工作区不存在 → 先初始化(kb init 认 KB_WORKSPACE,落到同一个空间);已存在则跳过(幂等)
-if [ ! -f "$KB_WORKSPACE/constraints.md" ]; then
-  echo "· 初始化工作区: $KB_WORKSPACE"
-  "$PY" -m kb.cli init
-fi
-# 工作区不是 git 仓库 → git init(版本/diff/冻结需要);顺带补个本地 git 身份,免得首次提交失败
-if [ ! -d "$KB_WORKSPACE/.git" ] && command -v git >/dev/null 2>&1; then
-  echo "· 初始化 git 版本引擎"
-  git -C "$KB_WORKSPACE" init -q
-  git -C "$KB_WORKSPACE" config user.email >/dev/null 2>&1 || git -C "$KB_WORKSPACE" config user.email "kb@local"
-  git -C "$KB_WORKSPACE" config user.name  >/dev/null 2>&1 || git -C "$KB_WORKSPACE" config user.name  "kb-local"
-  git -C "$KB_WORKSPACE" add -A >/dev/null 2>&1 && git -C "$KB_WORKSPACE" commit -qm "init kb workspace" >/dev/null 2>&1 || true
-fi
+# 初始化知识库实例(幂等):建本地目录、建库建表、种默认管理员。存储库按 .env 的 DB_* 选(没有就用本地 SQLite)
+mkdir -p "$KB_WORKSPACE"
+"$PY" -m kb.cli init "$KB_WORKSPACE" || { read -r -p "初始化失败,按回车关闭…"; exit 1; }
 
 echo "▶ 启动知识库平台   Python: $PY"
 echo "  工作区: $KB_WORKSPACE"

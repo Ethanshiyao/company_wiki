@@ -4,8 +4,10 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import events, seed
+
 from kb import app as kbapp
-from kb import auth, vcs
+from kb import auth, docs
 from kb import kernel as K
 from kb import workspace as ws
 
@@ -16,9 +18,7 @@ DOC = "订单/限流.md"
 def setup(tmp_path, monkeypatch):
     monkeypatch.delenv("KB_SECRET", raising=False)
     w = ws.init(tmp_path)
-    (tmp_path / "订单").mkdir()
-    (tmp_path / DOC).write_text("---\ntitle: 限流\nowner: tom\n---\n# 限流\n\n令牌桶,每秒 500。\n", encoding="utf-8")
-    vcs.snapshot(tmp_path, [], "seed", author="seed")
+    seed(w, {DOC: "---\ntitle: 限流\nowner: tom\n---\n# 限流\n\n令牌桶,每秒 500。\n"})
     for name, role in [("vic", "viewer"), ("tom", "trainer"), ("boss", "admin")]:
         auth.add_user(tmp_path, name, "pw12", role=role)
     return w
@@ -101,11 +101,9 @@ def test_ask_is_redacted_and_logged(setup, monkeypatch):
     prompt = seen[0]["messages"][0]["content"]
     assert "10.20.30.40" not in prompt and "a.b@corp.com" not in prompt and "1410934254313483" not in prompt
     assert "edit_doc" not in seen[0]["tools"]                              # 使用者看不到改文档工具
-    lines = [json.loads(x) for x in (setup.root / ".kb/sessions/vic/ask.jsonl").read_text(encoding="utf-8").splitlines()]
+    lines = events(setup.root, "vic", "ask")
     assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"]
     assert lines[0]["data"]["redaction_hits"]["ip"] == 1 and "10.20.30.40" not in json.dumps(lines, ensure_ascii=False)
-    vcs.snapshot(setup.root, [], "everything", author="x")
-    assert not vcs._git(setup.root, "ls-files", ".kb", check=False).strip()   # 会话/账号/密钥永不进 git
 
 
 def test_chat_edit_by_trainer(setup):
@@ -116,8 +114,8 @@ def test_chat_edit_by_trainer(setup):
         done("已把限流改为每秒 800"),
     ])
     r = c.post("/api/chat", json={"path": DOC, "text": "把限流改成 800", "mode": "edit"}).json()
-    assert r["edited"] == 1 and "800" in (setup.root / DOC).read_text(encoding="utf-8")
-    assert vcs.history(setup.root, DOC)[0].author == "tom"
+    assert r["edited"] == 1 and "800" in docs.get(setup, DOC)["body"]
+    assert docs.history(setup, DOC)[0]["author"] == "tom"
     assert "edit_doc" in seen[0]["tools"] and "每秒 500" in seen[0]["system"]        # 文档正文进了上下文
     hist = c.get("/api/doc", params={"path": DOC}).json()["chat_history"]
     assert [m["role"] for m in hist] == ["user", "assistant"] and hist[1]["edited"] == 1
@@ -141,6 +139,6 @@ def test_home_board_query_vs_train(setup):
         done("已改"),
     ])
     r = c.post("/api/ask", json={"q": "限流调到 900", "mode": "edit"}).json()
-    assert r["edits"] and "900" in (setup.root / DOC).read_text(encoding="utf-8")
+    assert r["edits"] and "900" in docs.get(setup, DOC)["body"]
     assert "edit_doc" in seen[0]["tools"] and "训练" in seen[0]["system"]
-    assert vcs.history(setup.root, DOC)[0].author == "boss"
+    assert docs.history(setup, DOC)[0]["author"] == "boss"
