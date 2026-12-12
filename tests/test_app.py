@@ -63,6 +63,7 @@ def test_viewer_reads_but_cannot_write(setup):
         assert c.post(url, json=body).status_code == 403, url
     assert c.get("/api/deleted").status_code == 403 and c.get("/api/users").status_code == 403
     assert c.post("/api/chat", json={"path": DOC, "text": "改", "mode": "edit"}).status_code == 403
+    assert c.post("/api/ask", json={"q": "改", "mode": "edit"}).status_code == 403          # 首页问答同样没有训练模式
 
 
 def test_trainer_writes_and_admin_manages_users(setup):
@@ -127,3 +128,19 @@ def test_chat_ask_mode_never_edits(setup):
     seen = fake_model([done("限流是每秒 500")])
     c.post("/api/chat", json={"path": DOC, "text": "限流多少?"})
     assert "edit_doc" not in seen[0]["tools"]                              # 训练者在问答模式也拿不到
+
+
+def test_home_board_query_vs_train(setup):
+    c = client(setup, "boss")                                              # 管理员也有训练模式
+    seen = fake_model([done("限流是每秒 500")])
+    c.post("/api/ask", json={"q": "限流多少?"})
+    assert "edit_doc" not in seen[0]["tools"]                              # 查询模式:只读
+    seen = fake_model([
+        {"text": "", "content": [], "tool_calls": [{"id": "t1", "name": "edit_doc",
+                                                     "input": {"path": DOC, "old": "每秒 500", "new": "每秒 900"}}]},
+        done("已改"),
+    ])
+    r = c.post("/api/ask", json={"q": "限流调到 900", "mode": "edit"}).json()
+    assert r["edits"] and "900" in (setup.root / DOC).read_text(encoding="utf-8")
+    assert "edit_doc" in seen[0]["tools"] and "训练" in seen[0]["system"]
+    assert vcs.history(setup.root, DOC)[0].author == "boss"

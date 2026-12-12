@@ -1,4 +1,4 @@
-"""AI 助手:星图问答(全库)与文档对话(问答 / 修改两种模式)。都跑 agent loop,都走统一管线。"""
+"""AI 助手:星图问答(全库)与文档对话,都分「查询 / 训练」两种模式(训练只给训练者和管理员)。都跑 agent loop,都走统一管线。"""
 
 from __future__ import annotations
 
@@ -21,6 +21,14 @@ ASK_SYSTEM = """\
 - 简洁、直接、可核实。最后一行可给一句「想更准可以打开:<最相关的来源标题>」。
 """
 
+ASK_TRAIN = """
+现在是「训练」模式:用户会让你把知识写进知识库,或修改已有知识。
+- 先 search_kb 找最相关的现有文档,用 edit_doc 把内容写进它合适的小节(没有就加一个小节);
+  只做用户要求的修改,不编造没有依据的事实(缺信息先查库/调接口核实,还缺就问用户)。
+- 你觉得应该单独成篇时,不要直接新建:说明理由、建议标题和文件夹,让用户决定。只有用户明确要一篇新文档时才用 create_doc。
+- 「系统/数据库」「系统/接口」下是自动生成的文档,不要改它们。用户只是提问时就正常回答,不要改文档。
+- 改完用一两句话说明改了哪篇、改了什么。"""
+
 ASK_USER = "<检索到的库内片段>\n{context}\n</检索到的库内片段>\n\n用户问题:{question}"
 
 DOC_SYSTEM = """\
@@ -35,9 +43,9 @@ DOC_SYSTEM = """\
 </当前文档>
 """
 
-ASK_MODE = "- 现在是「问答」模式:你不能修改任何文档;用户要求改动时,给出具体建议,并提醒他切到「修改」模式。"
+ASK_MODE = "- 现在是「查询」模式:你不能修改任何文档;用户要求改动时,给出具体建议,并提醒他切到「训练」模式(只有训练者和管理员有)。"
 EDIT_MODE = """\
-- 现在是「修改」模式:用户会让你修改这篇文档。用 edit_doc 做精确替换(old 必须是正文里原样、只出现一次的片段),
+- 现在是「训练」模式:用户会让你修改这篇文档。用 edit_doc 做精确替换(old 必须是正文里原样、只出现一次的片段),
   只做用户要求的修改,不顺手改别处,不编造没有依据的事实(缺信息先查库/调接口核实,还缺就问用户)。
 - 新内容默认写进当前文档,放进合适的小节(没有就加一个小节)。
 - 你觉得某块内容更适合单独成篇时,不要直接新建:在回复里说明理由、建议标题和文件夹,让用户决定。
@@ -57,7 +65,8 @@ def session_id(path: str) -> str:
     return "doc-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
 
 
-def ask(w: ws.Workspace, question: str, user: str) -> dict:
+def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask") -> dict:
+    """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。"""
     q = (question or "").strip()
     if not q:
         return {"available": True, "answer": "(请输入问题)", "sources": []}
@@ -66,11 +75,14 @@ def ask(w: ws.Workspace, question: str, user: str) -> dict:
         return {"available": False, "answer": "", "sources": hits}      # 没接模型:退化成检索结果
     env = agent.Env(w, user)
     try:
-        r = agent.run(w, ASK_SYSTEM, [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
-                      purpose="ask", session="ask", env=env, only=agent.read_tools())   # 星空问答永远只读
+        train = mode == "edit"
+        r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN if train else ""),
+                      [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
+                      purpose="chat_edit" if train else "ask", session="ask", env=env,
+                      only=None if train else agent.read_tools())
     except (llm.LLMUnavailable, RuntimeError):
         return {"available": False, "answer": "", "sources": hits}      # 模型调用失败(key 无效/网络):同样退化,错误已记进会话日志
-    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"]}
+    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"]}
 
 
 def history(w: ws.Workspace, user: str, path: str) -> list[dict]:

@@ -139,13 +139,19 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     # --- AI ---
     @app.post("/api/ask")
     def ask(body: dict = Body(...), user: str = Depends(current_user)):
-        return assistant.ask(w, body.get("q", ""), user)
+        return assistant.ask(w, body.get("q", ""), user, _mode(body, user))
+
+    def _mode(body: dict, user: str) -> str:
+        """训练模式只给训练者和管理员;使用者传 edit 直接 403(前端也不显示这个按钮)。"""
+        if body.get("mode") != "edit":
+            return "ask"
+        if not permissions.check_purpose(auth.get_role(root, user), "chat_edit").allow:
+            raise HTTPException(403, "训练模式只对训练者和管理员开放")
+        return "edit"
 
     @app.post("/api/chat")
     def chat(body: dict = Body(...), user: str = Depends(current_user)):
-        mode = "edit" if body.get("mode") == "edit" else "ask"
-        if mode == "edit" and not permissions.check_purpose(auth.get_role(root, user), "chat_edit").allow:
-            raise HTTPException(403, "只有训练者能通过对话修改知识")
+        mode = _mode(body, user)
         return assistant.chat(w, body.get("path", ""), body.get("text", ""), user, mode)
 
     @app.post("/api/chat/clear")

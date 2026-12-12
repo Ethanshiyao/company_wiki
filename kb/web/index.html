@@ -204,6 +204,8 @@
   .askbar { left:var(--ax); bottom:16px; transform:translateX(-50%); width:var(--aw); display:flex; gap:8px; align-items:center; padding:7px 7px 7px 18px; border-radius:999px; }
   .askbar input { flex:1; min-width:0; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:14px; }
   .askbar button { width:34px; height:34px; border-radius:50%; padding:0; flex:0 0 auto; }
+  .askbar .seg { border-radius:999px; margin-left:-11px; }
+  .askbar.train { box-shadow:0 0 0 1px color-mix(in srgb, var(--acc) 60%, transparent), 0 0 24px color-mix(in srgb, var(--acc) 25%, transparent); }
   .askans { left:var(--ax); bottom:74px; transform:translateX(-50%); width:var(--aw); max-height:min(60%, 520px); overflow:auto; padding:14px 18px 16px; border-radius:16px; }
   .askans .aq { display:flex; gap:10px; align-items:center; color:var(--mut); font-size:13px; margin-bottom:8px; }
   .askans .aq span { flex:1; min-width:0; }
@@ -371,7 +373,7 @@
 <script>
 const $ = s => document.querySelector(s);
 let state = {}, tree = {folders:[], docs:[]}, cur = null, tab = "内容", viewMode = "read", editBuf = "";
-let chatMsgs = [], chatMode = "ask", filter = "", collapsed = JSON.parse(localStorage.getItem("kb_collapsed")||"{}");
+let chatMsgs = [], chatMode = localStorage.getItem("kb_chat_mode")==="edit" ? "edit" : "ask", filter = "", collapsed = JSON.parse(localStorage.getItem("kb_collapsed")||"{}");
 const can = c => ((state && state.caps) || []).includes(c);
 const ROLE_LABEL = {viewer:"使用者", trainer:"训练者", admin:"管理员"};
 
@@ -631,31 +633,38 @@ function renderDiff(raw){
   }
   return `<p class="diffsum">这一版:<span class="plus">＋${add} 行</span> · <span class="minus">－${del} 行</span></p><div class="diff">${rows.join("")}</div>`; }
 
-// ---------- 文档对话(右栏):问答 / 修改 ----------
+// ---------- 对话模式:查询 / 训练(训练只给训练者和管理员;两个对话框共用一个开关) ----------
+const training = () => chatMode==="edit" && can("write");
+function modeSeg(){ if(!can("write")) return "";
+  const t=training(); return `<span class="seg" title="查询:只回答,不改知识 · 训练:AI 会按你的话修改知识库并提交"><span class="${t?'':'sel'}" onclick="setChatMode('ask')">🔍 查询</span><span class="${t?'sel':''}" onclick="setChatMode('edit')">🎓 训练</span></span>`; }
+function setChatMode(m){ chatMode=m; localStorage.setItem("kb_chat_mode", m);
+  const el=$("#chatInput")||$("#askq"), v=el?el.value:""; if(cur) renderRail(); else renderAsk();
+  const n=$("#chatInput")||$("#askq"); if(n){ n.value=v; n.focus(); } }
+
+// ---------- 文档对话(右栏) ----------
 function citeChips(text, sources){
   return mdToHtml(text||"").replace(/\[来源\s*(\d+)\]/g,(m,n)=>{ const s=(sources||[])[n-1];
     return s ? `<span class="cite" title="${escA(s.title+' · '+(s.heading||''))}" onclick="openDoc('${sq(s.path)}')"><i class="anum">${n}</i>${esc(s.title)}</span>` : m; }); }
 function renderRail(){
-  const edit = chatMode==="edit" && can("write");
+  const edit = training();
   let h = `<h4 style="display:flex;align-items:center;gap:8px">🤖 AI 助手<span style="flex:1"></span>${chatMsgs.length?'<button class="mini" onclick="clearChat()">清空</button>':''}</h4>
     <div class="hint" style="flex:0 0 auto;margin:0 0 8px">${edit
-      ? '✏️ 修改模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」还原。'
-      : '💬 问答模式:只回答,不改文档。'+(can("write")?'要让 AI 动手改,切到「✏️ 修改」。':'')}</div>
+      ? '🎓 训练模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」还原。'
+      : '🔍 查询模式:只回答,不改文档。'+(can("write")?'要让 AI 动手改,切到「🎓 训练」。':'')}</div>
     <div class="railscroll" id="chatScroll" style="display:flex;flex-direction:column;gap:8px">`;
-  if(!chatMsgs.length) h += `<p class="muted">问点什么,比如「这篇的结论是什么?」${can("write")?'或在修改模式下说「把限流改成每秒 800」。':''}</p>`;
+  if(!chatMsgs.length) h += `<p class="muted">问点什么,比如「这篇的结论是什么?」${can("write")?'或在训练模式下说「把限流改成每秒 800」。':''}</p>`;
   chatMsgs.forEach(m=>{ const me=m.role==="user";
     h += `<div class="chatmsg ${me?'me':'ai'}" style="${m._pending?'opacity:.6':''}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
       <div class="cbubble ${me?'':'mdbody'}">${me?esc(m.content):citeChips(m.content, m.sources)}</div></div>`; });
   h += `</div><div class="row" style="flex:0 0 auto;margin-top:10px;flex-wrap:nowrap">
     <input class="txt" id="chatInput" autocomplete="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…':'问点什么…'):'未接入模型'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
-    ${can("write")?`<span class="seg"><span class="${edit?'':'sel'}" onclick="setChatMode('ask')">💬 问答</span><span class="${edit?'sel':''}" onclick="setChatMode('edit')">✏️ 修改</span></span>`:''}
+    ${modeSeg()}
     <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div>`;
   const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
-function setChatMode(m){ const v=($("#chatInput")||{}).value||""; chatMode=m; renderRail(); const i=$("#chatInput"); if(i){ i.value=v; i.focus(); } }
 async function sendChat(){
   const inp=$("#chatInput"), text=(inp.value||"").trim(); if(!text) return;
-  const mode = chatMode==="edit" && can("write") ? "edit" : "ask", path=cur.path;
+  const mode = training() ? "edit" : "ask", path=cur.path;
   chatMsgs.push({role:"user", content:text}, {role:"assistant", content: mode==="edit"?"…修改中":"…思考中", _pending:true}); renderRail();
   try{ const j = await post("/api/chat",{path, text, mode}, mode==="edit"?"AI 修改文档中":"AI 思考中");
     if(j.edited){ toast(`已修改 ${j.edited} 处并提交 ✓`); await openDoc(path); loadTree(); _lastVersion = await _fetchVersion(); return; }
@@ -696,7 +705,7 @@ let askState=null;
 function askLayerHtml(){
   const a=askState, src=(a&&a.sources)||[]; let h="";
   if(a && !a.hide){
-    const body = a.pending ? `<p class="muted">AI 正在查阅知识库…</p>` : a.err ? `<p class="err">${esc(a.err)}</p>`
+    const body = a.pending ? `<p class="muted">${a.mode==="edit"?'AI 正在修改知识库…':'AI 正在查阅知识库…'}</p>` : a.err ? `<p class="err">${esc(a.err)}</p>`
       : !a.available ? `<p class="hint">模型未接入,右侧是检索到的相关片段。</p>`
       : `<div class="mdbody">${citeChips(a.answer||"(空)", src).replace(/class="cite"/g,'class="cite" onmouseleave="askPeek(0)"').replace(/<i class="anum">(\d+)<\/i>/g,(m,n)=>`<i class="anum" onmouseenter="askPeek(${n})">${n}</i>`)}</div>`;
     h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
@@ -705,8 +714,9 @@ function askLayerHtml(){
     + src.map((s,i)=>`<div class="asrc" id="asrc${i+1}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek(${i+1})" onmouseleave="askPeek(0)">
         <i class="anum">${i+1}</i><div><b>${esc(s.title)}</b><small>${esc(s.heading||"")}</small><small>${esc((s.snippet||"").slice(0,90))}</small><code>${esc(s.path)}</code></div></div>`).join("")
     + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
-  h+=`<form class="askbar" onsubmit="event.preventDefault();askOnMap($('#askq').value)">
-      <input id="askq" autocomplete="off" placeholder="${a?'继续追问…':'问知识库任何问题…(Enter 发送)'}"><button class="primary" title="发送">↑</button></form>`;
+  const t=training();
+  h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)">${modeSeg()}
+      <input id="askq" autocomplete="off" placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送)'}"><button class="primary" title="发送">↑</button></form>`;
   return h; }
 function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], ids=src.length?src.map(s=>s.path):null;
@@ -718,9 +728,10 @@ function askPeek(n){ const s=n && askState && askState.sources[n-1];
 function clearAsk(){ askState=null; renderAsk(); }
 async function askOnMap(q){
   q=(q||"").trim(); if(!q){ toast("先输入问题",false); return; }
-  const st=askState={q, pending:true, sources:[]}; closeModal();
+  const mode = training() ? "edit" : "ask", st=askState={q, mode, pending:true, sources:[]}; closeModal();
   if(cur || !$("#askLayer")){ cur=null; document.body.classList.remove("has-doc"); renderTreeList(); await showHome(); } else renderAsk();
-  try{ const j=await post("/api/ask", {q}); Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available}); }
+  try{ const j=await post("/api/ask", {q, mode}); Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available});
+    if((j.edits||[]).length){ toast(`已修改 ${j.edits.length} 处并提交 ✓`); loadTree(); _lastVersion = await _fetchVersion(); } }
   catch(e){ Object.assign(st, {pending:false, err:e.message}); }
   if(askState===st) renderAsk(); }
 
