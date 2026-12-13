@@ -161,11 +161,6 @@
     border:1px solid var(--yellow); color:var(--fg); box-shadow:0 8px 28px rgba(0,0,0,.35); }
   #freshHint:hover { background:color-mix(in srgb, var(--yellow) 14%, transparent); }
   /* 顶栏检索框:输入即全库词法检索(下拉),回车让 AI 跨文档作答 */
-  .navsearch-wrap { position:relative; }
-  .navsearch { width:230px; padding:6px 11px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); color:var(--fg); font-size:13px; font-family:inherit; }
-  .navsearch:focus { outline:none; border-color:var(--acc); }
-  #navsearchDrop { position:absolute; top:calc(100% + 5px); right:0; width:440px; max-width:70vw; max-height:64vh; overflow:auto; z-index:70; display:none;
-    background:var(--panel2); border:1px solid var(--line2); border-radius:12px; box-shadow:0 16px 48px rgba(0,0,0,.42); padding:6px; }
   .navhit { padding:8px 10px; border-radius:8px; cursor:pointer; font-size:13px; }
   .navhit:hover { background:color-mix(in srgb, var(--fg) 7%, transparent); }
   .navhit .hint { display:block; margin-top:2px; }
@@ -191,6 +186,11 @@
   .chatmsg.me .cbubble { border-color:color-mix(in srgb, var(--acc) 55%, transparent); background:color-mix(in srgb, var(--acc) 14%, transparent); border-bottom-right-radius:4px; }
   .chatmsg.ai .cbubble { border-bottom-left-radius:4px; }
   /* 首页星图着陆页 */
+  .chatcompose { flex:0 0 auto; margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+  .composebox { display:flex; align-items:flex-end; gap:6px; border:1px solid var(--line2); border-radius:12px; padding:4px 4px 4px 12px; background:var(--panel2); }
+  .composebox:focus-within { border-color:var(--acc); }
+  .composebox.train { box-shadow:0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent); }
+  .composebox button { flex:0 0 auto; }
   .streaming:empty { display:none; } .streaming::after { content:"▍"; margin-left:2px; animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity:0; } }
   .homewrap { flex:1; min-height:0; display:flex; flex-direction:column; }
@@ -199,16 +199,18 @@
   .homesky { flex:1; min-height:0; margin-top:6px; position:relative; }
   #galaxyHost { position:absolute; inset:0; }
   /* 问知识库答案板:回答浮在星图上,星图只点亮涉及的文档(交互参考 floorplan 的 Ask) */
-  #askLayer { position:absolute; inset:0; z-index:40; pointer-events:none; --aw:min(660px, calc(100% - 190px)); --ax:50%; }
-  #askLayer.has-side { --aw:min(660px, calc(100% - 420px)); --ax:calc((100% - 308px) / 2 + 36px); }   /* 让开右侧出处栏与左下工具坞 */
+  #askLayer { position:absolute; inset:0; z-index:40; pointer-events:none; --aw:min(980px, calc(100% - 190px)); --ax:50%; }
+  #askLayer.has-side { --aw:min(980px, calc(100% - 420px)); --ax:calc((100% - 308px) / 2 + 36px); }   /* 让开右侧出处栏与左下工具坞 */
   #askLayer > * { pointer-events:auto; position:absolute; border:1px solid var(--line2); box-shadow:0 12px 44px rgba(0,0,0,.38);
     background:color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); }
-  .askbar { left:var(--ax); bottom:16px; transform:translateX(-50%); width:var(--aw); display:flex; gap:8px; align-items:center; padding:7px 7px 7px 18px; border-radius:999px; }
-  .askbar input { flex:1; min-width:0; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:14px; }
+  .askbar { left:var(--ax); bottom:16px; transform:translateX(-50%); width:var(--aw); display:flex; gap:8px; align-items:flex-end; padding:7px 7px 7px 18px; border-radius:22px; }
+  .askbar textarea, .composebox textarea { flex:1; min-width:0; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:14px;
+    line-height:1.5; resize:none; padding:6px 0; max-height:160px; overflow-y:auto; white-space:pre-wrap; word-break:break-word; min-height:0; width:auto; border-radius:0; }
+  .askbar textarea:focus, .composebox textarea:focus { border:0; box-shadow:none; }
   .askbar button { width:34px; height:34px; border-radius:50%; padding:0; flex:0 0 auto; }
-  .askbar .seg { border-radius:999px; margin-left:-11px; }
+  .askbar .seg { border-radius:999px; margin-left:-11px; align-self:flex-end; margin-bottom:2px; }
   .askbar.train { box-shadow:0 0 0 1px color-mix(in srgb, var(--acc) 60%, transparent), 0 0 24px color-mix(in srgb, var(--acc) 25%, transparent); }
-  .askans { left:var(--ax); bottom:74px; transform:translateX(-50%); width:var(--aw); max-height:min(60%, 520px); overflow:auto; padding:14px 18px 16px; border-radius:16px; }
+  .askans { left:var(--ax); bottom:calc(var(--abh, 50px) + 24px); transform:translateX(-50%); width:var(--aw); max-height:min(60%, 520px); overflow:auto; padding:14px 18px 16px; border-radius:16px; }
   .askans .aq { display:flex; gap:10px; align-items:center; color:var(--mut); font-size:13px; margin-bottom:8px; }
   .askans .aq span { flex:1; min-width:0; }
   .askside { top:10px; right:10px; bottom:10px; width:290px; overflow:auto; padding:14px 14px 10px; border-radius:16px; }
@@ -221,7 +223,7 @@
   .cite { display:inline-flex; align-items:center; gap:5px; padding:1px 8px 1px 3px; margin:0 2px; border-radius:999px; cursor:pointer; font-size:12.5px; white-space:nowrap;
     max-width:220px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; background:color-mix(in srgb, var(--fg) 9%, transparent); border:1px solid var(--line); }
   .cite:hover { border-color:var(--acc); }
-  @media (max-width:900px){ .askside { display:none; } #askLayer.has-side { --aw:min(660px, calc(100% - 190px)); --ax:50%; } }
+  @media (max-width:900px){ .askside { display:none; } #askLayer.has-side { --aw:min(980px, calc(100% - 190px)); --ax:50%; } }
   .homeempty { margin:auto; text-align:center; max-width:440px; }
   .homeempty h2 { font-size:20px; margin-bottom:8px; }
   /* 星图 hover 悬浮卡 */
@@ -335,10 +337,6 @@
 <header>
   <h1 onclick="goHome()" style="cursor:pointer" title="回到知识星空">企业知识库平台</h1>
   <span class="spacer"></span>
-  <div class="navsearch-wrap" id="navSearchWrap" style="display:none">
-    <input class="navsearch" id="navsearch" autocomplete="off" placeholder="检索文档…(Enter 问 AI)" oninput="navSearch()" onkeydown="navKey(event)">
-    <div id="navsearchDrop"></div>
-  </div>
   <span class="pill" id="llmPill" style="display:none;cursor:pointer" onclick="openKey()" title="模型与数据源">LLM</span>
 </header>
 <div id="toolDock"><div class="dockbar">
@@ -426,7 +424,7 @@ async function boot(){
   $("#whoami").textContent = "👤 "+state.user+" ("+(ROLE_LABEL[state.role]||state.role)+")";
   document.body.classList.toggle("no-write", !can("write"));
   document.body.classList.add("authed"); restorePanels();
-  $("#logoutBtn").style.display=""; $("#navSearchWrap").style.display="";
+  $("#logoutBtn").style.display="";
   const admin = can("admin");
   $("#usersBtn").style.display = admin ? "" : "none";
   const pill=$("#llmPill"); pill.style.display = admin ? "" : "none";
@@ -452,7 +450,7 @@ function renderLogin(){
     <button class="primary" style="width:100%;margin-top:10px;padding:11px" onclick="${reg?'doRegister':'doLogin'}()">${reg?'注册并进入':'登 录'}</button>
     <p class="hint" style="margin-top:16px;text-align:center">${reg?'注册后是「使用者」:可查阅和提问;要修改知识,请管理员升为「训练者」。':'没有账号?切到「注册」,用邀请码自助开通。'}</p>
   </div></div>`;
-  $("#whoami").textContent=""; $("#logoutBtn").style.display="none"; $("#navSearchWrap").style.display="none";
+  $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
   $("#usersBtn").style.display="none"; $("#llmPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
 }
@@ -485,7 +483,7 @@ document.addEventListener("mousedown", e=>{
 // ---------- 文件夹树 ----------
 async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
 function renderSidebar(){
-  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" placeholder="🔎 筛选文档(标题 / 作者)…" oninput="filter=this.value.trim().toLowerCase();renderTreeList()"></div><div id="treeList"></div>`;
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value)" onkeydown="if(event.key==='Escape'){this.value='';onSideFilter('')}"></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
 function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   const get = path => { let n=root; if(!path) return n; let acc="";
@@ -494,6 +492,14 @@ function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   tree.docs.filter(d=>!filter || (d.title+" "+d.owner+" "+d.path).toLowerCase().includes(filter)).forEach(d=>get(d.folder).docs.push(d));
   return root; }
 function _count(n){ return n.docs.length + Object.values(n.kids).reduce((a,k)=>a+_count(k),0); }
+// 侧栏一个框两件事:即时按标题/作者筛目录树;停手 250ms 后再全文检索正文,命中列在树上方
+let _sfT=null;
+function onSideFilter(v){ filter=v.trim().toLowerCase(); renderTreeList(); clearTimeout(_sfT);
+  const q=v.trim(), box=$("#bodyHits"); if(q.length<2){ box.innerHTML=""; return; }
+  _sfT=setTimeout(async ()=>{ let j; try{ j=await api("/api/search?q="+encodeURIComponent(q)); }catch(e){ return; }
+    if($("#sideFilter").value.trim()!==q) return;
+    box.innerHTML = j.hits.length ? `<div class="navsec">正文命中 ${j.hits.length}</div>` + j.hits.map(h=>`<div class="navhit" onclick="openDoc('${sq(h.path)}')"><b>${esc(h.title)}</b>
+      <span class="hint">${esc(h.heading||"")}${h.heading?' · ':''}${esc((h.snippet||"").slice(0,80))}</span></div>`).join("") + `<div class="navsec">目录</div>` : ""; }, 250); }
 function renderTreeList(){
   const root=_node();
   let h = `<div class="tree-root"><span>知识库 · ${tree.docs.length} 篇</span>
@@ -650,11 +656,15 @@ function renderDiff(raw){
 
 // ---------- 对话模式:查询 / 训练(训练只给训练者和管理员;两个对话框共用一个开关) ----------
 const training = () => chatMode==="edit" && can("write");
+// 输入框:Enter 发送,Shift+Enter 换行;输入法选词时的回车不发送;高度随内容自动长,超过 160px 滚动
+function composeKey(e, send){ if(e.key==="Enter" && !e.shiftKey && !e.isComposing && e.keyCode!==229){ e.preventDefault(); send(); } }
+function autoGrow(el){ el.style.height="auto"; el.style.height=Math.min(el.scrollHeight, 160)+"px";
+  const L=$("#askLayer"), bar=el.closest(".askbar"); if(L && bar) L.style.setProperty("--abh", bar.offsetHeight+"px"); }
 function modeSeg(){ if(!can("write")) return "";
   const t=training(); return `<span class="seg" title="查询:只回答,不改知识 · 训练:AI 会按你的话修改知识库并提交"><span class="${t?'':'sel'}" onclick="setChatMode('ask')">🔍 查询</span><span class="${t?'sel':''}" onclick="setChatMode('edit')">🎓 训练</span></span>`; }
 function setChatMode(m){ chatMode=m; localStorage.setItem("kb_chat_mode", m);
   const el=$("#chatInput")||$("#askq"), v=el?el.value:""; if(cur) renderRail(); else renderAsk();
-  const n=$("#chatInput")||$("#askq"); if(n){ n.value=v; n.focus(); } }
+  const n=$("#chatInput")||$("#askq"); if(n){ n.value=v; autoGrow(n); n.focus(); } }
 
 // ---------- 文档对话(右栏) ----------
 function citeChips(text, sources){
@@ -671,11 +681,11 @@ function renderRail(){
   chatMsgs.forEach(m=>{ const me=m.role==="user";
     h += `<div class="chatmsg ${me?'me':'ai'}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
       <div class="cbubble ${me?'':'mdbody'}" ${m._pending?'id="chatPending"':''}>${me?esc(m.content):m._pending?pendingHtml(m):citeChips(m.content, m.sources)}</div></div>`; });
-  h += `</div><div class="row" style="flex:0 0 auto;margin-top:10px;flex-wrap:nowrap">
-    <input class="txt" id="chatInput" autocomplete="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…':'问点什么…'):'未接入模型'}"
-      ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
-    ${modeSeg()}
-    <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div>`;
+  const seg = modeSeg();
+  h += `</div><div class="chatcompose">${seg?`<div>${seg}</div>`:''}
+    <div class="composebox${edit?' train':''}"><textarea id="chatInput" rows="1" spellcheck="false" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…(Shift+Enter 换行)':'问点什么…(Shift+Enter 换行)'):'未接入模型'}"
+      ${state.llm_available?'':'disabled'} oninput="autoGrow(this)" onkeydown="composeKey(event, sendChat)"></textarea>
+    <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div></div>`;
   const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
 function pendingHtml(o){ return (o.partial?mdToHtml(o.partial):"") + `<p class="muted streaming">${esc(o.status || (o.partial?"":o.content))}</p>`; }
 async function sendChat(){
@@ -735,7 +745,8 @@ function askLayerHtml(){
     + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
   const t=training();
   h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)">${modeSeg()}
-      <input id="askq" autocomplete="off" placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送)'}"><button class="primary" title="发送">↑</button></form>`;
+      <textarea id="askq" rows="1" spellcheck="false" oninput="autoGrow(this)" onkeydown="composeKey(event, ()=>askOnMap(this.value))"
+        placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送,Shift+Enter 换行)'}"></textarea><button class="primary" title="发送">↑</button></form>`;
   return h; }
 function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], ids=src.length?src.map(s=>s.path):null;
@@ -756,20 +767,6 @@ async function askOnMap(q){
     if((j.edits||[]).length){ toast(`已修改 ${j.edits.length} 处并提交 ✓`); loadTree(); _lastVersion = await _fetchVersion(); } }
   catch(e){ Object.assign(st, {pending:false, err:e.message}); }
   if(askState===st) renderAsk(); }
-
-// ---------- 顶栏检索 ----------
-let _navT=null;
-function navSearch(){ clearTimeout(_navT); _navT=setTimeout(async ()=>{
-  const q=$("#navsearch").value.trim(), d=$("#navsearchDrop"); if(!q){ d.style.display="none"; return; }
-  const j=await api("/api/search?q="+encodeURIComponent(q));
-  d.innerHTML = (j.hits.length ? j.hits.map(h=>`<div class="navhit" onclick="navOpen('${sq(h.path)}')"><b>${esc(h.title)}</b>
-      <span class="hint">${esc(h.heading)} · ${esc(h.snippet)}</span></div>`).join("") : `<div class="navsec">没有匹配的文档</div>`)
-    + `<div class="navhit navask" onclick="navAsk()">🤖 让 AI 回答「${esc(q)}」(Enter)</div>`;
-  d.style.display="block"; }, 220); }
-function navKey(e){ if(e.key==="Enter"){ e.preventDefault(); navAsk(); } else if(e.key==="Escape"){ $("#navsearchDrop").style.display="none"; } }
-function navOpen(p){ $("#navsearchDrop").style.display="none"; openDoc(p); }
-function navAsk(){ const q=$("#navsearch").value.trim(); if(!q) return; $("#navsearchDrop").style.display="none"; askOnMap(q); }
-document.addEventListener("click", e=>{ if(!e.target.closest("#navSearchWrap")) { const d=$("#navsearchDrop"); if(d) d.style.display="none"; } });
 
 // ---------- 回收站 / 账号 / 模型接入 ----------
 async function openTrash(){

@@ -3796,16 +3796,26 @@ void main() {
       float ring = exp(-pow((r - shadow * 1.04) / (uRs * 0.09), 2.0));             // \u5149\u5B50\u73AF:\u8D34\u7740\u9634\u5F71\u7684\u4E00\u5708\u7EC6\u4EAE\u73AF
       col += vec3(1.0, 0.86, 0.66) * ring * 0.55;
       gl_FragColor = vec4(col, 1.0);
-    }`};function dc(i){return new mt({uniforms:{uTime:{value:0},uGain:{value:i}},transparent:!0,blending:rn,depthWrite:!1,side:en,vertexShader:"varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",fragmentShader:`varying vec2 vUv; uniform float uTime; uniform float uGain;
+    }`};function dc(i){return new mt({uniforms:{uTime:{value:0},uGain:{value:i}},transparent:!0,blending:rn,depthWrite:!1,side:en,vertexShader:"varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",extensions:{derivatives:!0},fragmentShader:`varying vec2 vUv; uniform float uTime; uniform float uGain;
       float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-      float nz(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),u.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),u.x),u.y);}
-      float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*nz(p);p*=2.07;a*=.5;}return v;}
+      float hp(vec2 i,float per){ i.x=mod(i.x,per); return h(i); }        // x \u65B9\u5411\u6309 per \u5468\u671F:\u7ED5\u4E00\u5708\u9996\u5C3E\u76F8\u63A5,\u6CA1\u6709\u63A5\u7F1D
+      float nzp(vec2 p,float per){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
+        return mix(mix(hp(i,per),hp(i+vec2(1.,0.),per),u.x),mix(hp(i+vec2(0.,1.),per),hp(i+vec2(1.,1.),per),u.x),u.y);}
+      float fbmp(vec2 p,float per,float fw){ float v=0.,a=.5;                // fw:\u4E00\u4E2A\u50CF\u7D20\u8DE8\u591A\u5C11\u566A\u58F0\u5355\u4F4D;\u6BD4\u50CF\u7D20\u8FD8\u7EC6\u7684\u500D\u9891\u6362\u6210\u5747\u503C,\u4E0D\u51FA\u6469\u5C14\u7EB9
+        for(int i=0;i<5;i++){ float k=smoothstep(0.9,0.3,fw); v+=a*mix(0.5,nzp(p,per),k); p*=2.; per*=2.; fw*=2.; a*=.5; } return v; }
       void main(){
         vec2 c=(vUv-0.5)*2.0; float r=length(c); float ang=atan(c.y,c.x);
         float inner=0.24, edge=smoothstep(inner, inner+0.04, r)*smoothstep(1.0, 0.55, r);
         if(edge<=0.001) discard;
-        float swirl = ang + 2.2/max(r,0.2) - uTime*0.35/max(r*r,0.06);           // \u5F00\u666E\u52D2\u5DEE\u901F:\u5185\u5708\u8F6C\u5F97\u5FEB
-        float streak = fbm(vec2(swirl*3.0, r*14.0));                               // \u6CBF\u8F68\u9053\u62C9\u957F\u7684\u6E4D\u6D41\u4E1D\u5E26
+        // \u5F00\u666E\u52D2\u5DEE\u901F(\u5185\u5708\u8F6C\u5F97\u5FEB)\u3002\u539F\u6765\u76F4\u63A5\u7528 uTime \u7D2F\u52A0,\u6761\u7EB9\u968F\u65F6\u95F4\u8D8A\u5377\u8D8A\u5BC6,\u5F00\u4E45\u4E86\u7EC6\u5230\u4E9A\u50CF\u7D20 \u2192 \u50CF\u7535\u78C1\u5E72\u6270\u7684\u6469\u5C14\u7EB9\u3002
+        // \u6539\u6210\u4E24\u76F8\u6D41\u52A8:\u6BCF\u76F8\u53EA\u5377 T \u79D2\u5C31\u91CD\u7F6E,\u4E24\u76F8\u4EA4\u53C9\u6DE1\u5165\u6DE1\u51FA,\u5377\u7ED5\u7A0B\u5EA6\u6709\u4E0A\u9650\u3002
+        const float N=18.0, T=3.0, TAU=6.2831853;
+        float om=0.35/max(r*r,0.06), base=ang+2.2/max(r,0.2);
+        float p0=fract(uTime/T), p1=fract(uTime/T+0.5), w0=1.0-abs(2.0*p0-1.0);
+        vec2 q0=vec2((base-om*p0*T)*N/TAU, r*14.0), q1=vec2((base-om*p1*T)*N/TAU, r*14.0+31.0);
+        float fr=fwidth(r), fwx=(length(fwidth(c))/max(r,1e-3) + (2.2/(r*r) + 0.7*T/(r*r*r))*fr)*N/TAU;   // \u89E3\u6790\u6C42\u5BFC,\u907F\u5F00 atan \u7684 \xB1\u03C0 \u8DF3\u53D8
+        float fw=max(fwx, fr*14.0);
+        float streak = w0*fbmp(q0,N,fw) + (1.0-w0)*fbmp(q1,N,fw);                // \u6CBF\u8F68\u9053\u62C9\u957F\u7684\u6E4D\u6D41\u4E1D\u5E26
         float dens = edge * (0.45 + 0.75*streak) * pow(inner/max(r,inner), 1.1);   // \u8D8A\u9760\u5185\u8D8A\u4EAE
         float beam = pow(clamp(0.5 + 0.5*cos(ang - 0.4), 0.0, 1.0), 2.2);          // \u591A\u666E\u52D2\u589E\u4EAE
         dens *= mix(0.35, 1.25, beam);

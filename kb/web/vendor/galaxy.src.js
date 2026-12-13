@@ -63,16 +63,27 @@ function diskMaterial(gain) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uGain: { value: gain } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    extensions: { derivatives: true },
     fragmentShader: `varying vec2 vUv; uniform float uTime; uniform float uGain;
       float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-      float nz(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),u.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),u.x),u.y);}
-      float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*nz(p);p*=2.07;a*=.5;}return v;}
+      float hp(vec2 i,float per){ i.x=mod(i.x,per); return h(i); }        // x 方向按 per 周期:绕一圈首尾相接,没有接缝
+      float nzp(vec2 p,float per){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
+        return mix(mix(hp(i,per),hp(i+vec2(1.,0.),per),u.x),mix(hp(i+vec2(0.,1.),per),hp(i+vec2(1.,1.),per),u.x),u.y);}
+      float fbmp(vec2 p,float per,float fw){ float v=0.,a=.5;                // fw:一个像素跨多少噪声单位;比像素还细的倍频换成均值,不出摩尔纹
+        for(int i=0;i<5;i++){ float k=smoothstep(0.9,0.3,fw); v+=a*mix(0.5,nzp(p,per),k); p*=2.; per*=2.; fw*=2.; a*=.5; } return v; }
       void main(){
         vec2 c=(vUv-0.5)*2.0; float r=length(c); float ang=atan(c.y,c.x);
         float inner=0.24, edge=smoothstep(inner, inner+0.04, r)*smoothstep(1.0, 0.55, r);
         if(edge<=0.001) discard;
-        float swirl = ang + 2.2/max(r,0.2) - uTime*0.35/max(r*r,0.06);           // 开普勒差速:内圈转得快
-        float streak = fbm(vec2(swirl*3.0, r*14.0));                               // 沿轨道拉长的湍流丝带
+        // 开普勒差速(内圈转得快)。原来直接用 uTime 累加,条纹随时间越卷越密,开久了细到亚像素 → 像电磁干扰的摩尔纹。
+        // 改成两相流动:每相只卷 T 秒就重置,两相交叉淡入淡出,卷绕程度有上限。
+        const float N=18.0, T=3.0, TAU=6.2831853;
+        float om=0.35/max(r*r,0.06), base=ang+2.2/max(r,0.2);
+        float p0=fract(uTime/T), p1=fract(uTime/T+0.5), w0=1.0-abs(2.0*p0-1.0);
+        vec2 q0=vec2((base-om*p0*T)*N/TAU, r*14.0), q1=vec2((base-om*p1*T)*N/TAU, r*14.0+31.0);
+        float fr=fwidth(r), fwx=(length(fwidth(c))/max(r,1e-3) + (2.2/(r*r) + 0.7*T/(r*r*r))*fr)*N/TAU;   // 解析求导,避开 atan 的 ±π 跳变
+        float fw=max(fwx, fr*14.0);
+        float streak = w0*fbmp(q0,N,fw) + (1.0-w0)*fbmp(q1,N,fw);                // 沿轨道拉长的湍流丝带
         float dens = edge * (0.45 + 0.75*streak) * pow(inner/max(r,inner), 1.1);   // 越靠内越亮
         float beam = pow(clamp(0.5 + 0.5*cos(ang - 0.4), 0.0, 1.0), 2.2);          // 多普勒增亮
         dens *= mix(0.35, 1.25, beam);
