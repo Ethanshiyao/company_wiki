@@ -59,7 +59,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         p = (vdir / name).resolve()
         if p.parent != vdir or not p.exists():
             raise HTTPException(404, "not found")
-        return FileResponse(p, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+        return FileResponse(p, headers={"Cache-Control": "no-cache"})   # 按扩展名推断类型(js / jpg)
 
     # --- 账号 ---
     def _login(response: Response, user: str) -> None:
