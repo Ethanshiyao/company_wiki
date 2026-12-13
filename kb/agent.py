@@ -16,7 +16,7 @@ from . import apitool, docs, llm, permissions, sandbox, search, sessionlog, sqlt
 from . import kernel as K
 from . import workspace as ws
 
-MAX_STEPS = 50           # 兜底防死循环;正常跑到模型不再调工具为止。部署可用 KB_MAX_STEPS 调
+MAX_STEPS = 20           # 兜底防死循环;正常跑到模型不再调工具为止。部署可用 KB_MAX_STEPS 调
 READ_LIMIT = 12000       # 单次读文档回给模型的字符上限
 
 
@@ -243,7 +243,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
 
 # --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
 MAX_DEPTH = 1            # 子 agent 不能再派子 agent
-SUB_STEPS = 25
+SUB_STEPS = 12
 SUB_TOOLS = {"search_kb", "grep_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get", "run_python"}
 # ponytail: 子 agent 只做只读调研(查库/调接口/读文档);需要并行改文档时再开放写工具
 

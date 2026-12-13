@@ -43,8 +43,9 @@ def schema_docs(conn) -> dict[str, tuple[str, str]]:
     else:
         where, args = "TABLE_SCHEMA NOT IN (" + ",".join(["%s"] * len(_SYSTEM_SCHEMAS)) + ")", _SYSTEM_SCHEMAS
     cur.execute(f"SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_COMMENT FROM information_schema.TABLES WHERE {where} "
-                "AND TABLE_NAME NOT LIKE 'kb\\_%%' ORDER BY TABLE_SCHEMA, TABLE_NAME", args)
-    tables = cur.fetchall()
+                "ORDER BY TABLE_SCHEMA, TABLE_NAME", args)
+    # 只跳过知识库自己的表;业务库里别的 kb_ 开头的表(如 import_office.kb_backlog)照常出文档
+    tables = [t for t in cur.fetchall() if not sqltool._KB_TABLES.fullmatch(t[1])]
     cur.execute("SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT, "
                 f"COLUMN_COMMENT FROM information_schema.COLUMNS WHERE {where} ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION", args)
     cols: dict[tuple, list] = {}

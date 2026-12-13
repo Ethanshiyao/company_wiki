@@ -9,6 +9,7 @@ SQL 统一用 ? 占位,MySQL 下自动换成 %s;两种方言只有建表语句�
 
 from __future__ import annotations
 
+import atexit
 import os
 import re
 import sqlite3
@@ -85,7 +86,8 @@ def resolve_url(root: Path) -> str:
 
 class Store:
     def __init__(self, url: str) -> None:
-        self.url, self._local = url, threading.local()
+        self.url, self._local, self._open = url, threading.local(), []
+        atexit.register(self._close_all)   # 进程退出前关掉连接,免得解释器清理阶段报 socket 错
         u = urllib.parse.urlsplit(url)
         self.dialect = "mysql" if u.scheme.startswith("mysql") else "sqlite"
         if self.dialect == "mysql":
@@ -106,14 +108,24 @@ class Store:
             import pymysql
             if c is None:
                 c = pymysql.connect(**self._args, database=self.db, autocommit=True)
+                self._open.append(c)
             else:
                 c.ping(reconnect=True)
         elif c is None:
             c = sqlite3.connect(self.db, timeout=30, isolation_level=None, check_same_thread=False)
             c.execute("PRAGMA journal_mode=WAL")
             c.create_function("REGEXP", 2, lambda p, s: s is not None and re.search(p, s) is not None, deterministic=True)
+            self._open.append(c)
         self._local.c = c
         return c
+
+    def _close_all(self) -> None:
+        for c in self._open:
+            try:
+                c.close()
+            except Exception:
+                pass
+        self._open.clear()
 
     def _sql(self, sql: str) -> str:
         return sql.replace("?", "%s") if self.dialect == "mysql" else sql

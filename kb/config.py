@@ -26,7 +26,7 @@ DEFAULTS = {
     "fallback_model": "gemini-4-neon",   # 主模型调用失败时的备用(需 GEMINI_API_KEY);空 = 不用备用
     "plugins": PLUGINS,
     "context_budget": 150000,         # 一次 agent 运行的上下文预算(token);占用到 80% 开始压缩
-    "max_steps": 50,                  # 一次 agent 运行最多几步(一步 = 一次模型调用 + 它要的工具);只为防死循环
+    "max_steps": 20,                  # 一次 agent 运行最多几步(一步 = 一次模型调用 + 它要的工具);只为防死循环
     "redaction_enforce": True,        # 发给模型前脱敏;False = dry-run(只记命中,不改发送内容)
     "mysql_dsn": "",                  # mysql://只读账号:密码@host:3306/库名;空 = 不提供 sql_query
     "openapi_urls": "",               # 逗号分隔的 OpenAPI/Swagger 规格地址或文件;空 = 不提供接口工具
