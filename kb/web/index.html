@@ -71,7 +71,7 @@
            border:1px solid var(--line); color:var(--mut); border-radius:5px; width:16px; height:30px; cursor:pointer;
            font-size:8px; line-height:1; display:flex; align-items:center; justify-content:center; box-shadow:0 1px 4px rgba(0,0,0,.22); }
   .rzbtn:hover { color:var(--fg); border-color:var(--acc); }
-  .side-resizer .rzbtn { right:6px; left:auto; }   /* 缩进到目录栏内,不越界到正文 */
+  .side-resizer .rzbtn { left:5px; right:auto; }   /* 放在目录栏边线外侧,不压目录的滚动条 */
   .rail-resizer .rzbtn { left:8px; right:auto; }   /* 缩进到面板栏内 */
   body.authed .side-resizer { display:block; left:calc(var(--side-w) - 4px); }
   body.authed.has-doc .rail-resizer { display:block; right:calc(var(--rail-w) - 4px); }
