@@ -100,7 +100,8 @@ function unmount() {
   window.removeEventListener('mouseup', R.onUp); R.c3d.removeEventListener('mouseleave', R.onLeave); R.c3d.removeEventListener('wheel', R.onWheel);
   [R.back, R.front].forEach(sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const m = o.material; (Array.isArray(m) ? m : [m]).forEach(mm => { mm.map && mm.map.dispose(); mm.dispose(); }); } }));
   try { R.composer.dispose && R.composer.dispose(); R.renderer.dispose(); } catch (e) {}
-  [R.c3d, R.overlay, R.credit].forEach(el => { if (el && el.parentNode) el.parentNode.removeChild(el); });
+  window.removeEventListener('keydown', R.onKey);
+  [R.c3d, R.overlay, R.credit, R.backBtn].forEach(el => { if (el && el.parentNode) el.parentNode.removeChild(el); });
   R = null;
 }
 
@@ -151,12 +152,17 @@ function mount(container, data, cb) {
   credit.style.cssText = 'position:absolute;right:14px;bottom:10px;z-index:30;pointer-events:none;font:10px/1 -apple-system,system-ui,sans-serif;color:rgba(148,163,184,0.55);';
   credit.textContent = '银河背景 © ESO/S. Brunier · CC BY 4.0';
   container.appendChild(credit);
+  const backBtn = document.createElement('button');
+  backBtn.style.cssText = 'position:absolute;left:14px;top:12px;z-index:30;display:none;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(8,12,24,0.6);color:#e2e8f0;font:12px -apple-system,system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(6px);';
+  backBtn.textContent = '← 返回星系  Esc';
+  container.appendChild(backBtn);
 
   const back = new THREE.Scene(), front = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, width / height, 1, 5000);
   camera.position.set(0, 270, 690); camera.lookAt(0, -10, 0);
   const renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // 1.5 倍封顶:2 倍高分屏上单帧约 16ms,降一档给低配机留余量 renderer.setSize(width, height); renderer.setClearColor(0x000000, 1);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // 1.5 倍封顶:2 倍高分屏上单帧约 16ms,降一档给低配机留余量
+  renderer.setSize(width, height); renderer.setClearColor(0x000000, 1);
   const dotScale = { value: 1500 * renderer.getPixelRatio() };
 
   // 天球:实拍银河全景贴在大球内壁(scale.x=-1 消除内壁镜像),倾斜让银河带斜穿画面,银心落在黑洞后方
@@ -243,15 +249,15 @@ function mount(container, data, cb) {
   }
   const ro = new ResizeObserver(resize); ro.observe(container); resize();
 
-  // 交互:拖空白旋转、拖大星换轨、滚轮缩放、点击打开
+  // 交互:拖空白旋转、拖大星换轨、滚轮缩放;星系尺度只能点大星(和没有文件夹的散星),点大星镜头飞进它的星团后才能点小星
   const mouse = { x: 0, y: 0 }, prev = { x: 0, y: 0 };
-  let orbiting = false, dragId = null, downId = null;
+  let orbiting = false, dragId = null, downId = null, downX = 0, downY = 0, zoomId = null;
   const target = { x: 0.32, y: -0.15 }, cur = { x: 0.32, y: -0.15 };
   const raycaster = new THREE.Raycaster(), nm = new THREE.Vector2(), tmp = new THREE.Vector3();
   function hitTest(px, py) {
     const rect = c3d.getBoundingClientRect(); nm.x = (px / rect.width) * 2 - 1; nm.y = -(py / rect.height) * 2 + 1;
     raycaster.setFromCamera(nm, camera); let hit = null, min = Infinity;
-    for (const n of nodes) { tmp.set(n.x, n.y, n.z).applyMatrix4(galaxy.matrixWorld);
+    for (const n of nodes) { if (n.parent && n.parent !== zoomId && !(R.focus && R.focus.has(n.id))) continue; tmp.set(n.x, n.y, n.z).applyMatrix4(galaxy.matrixWorld);
       if (raycaster.ray.distanceToPoint(tmp) < Math.max(n.radius * 1.3, 4.5)) { const dcam = raycaster.ray.origin.distanceTo(tmp); if (dcam < min) { min = dcam; hit = n; } } }
     return hit;
   }
@@ -264,10 +270,20 @@ function mount(container, data, cb) {
     cb.onHover && cb.onHover(hit || null, e.clientX, e.clientY);
   };
   const onDown = (e) => {
-    const rect = c3d.getBoundingClientRect(); const x = e.clientX - rect.left, y = e.clientY - rect.top; mouse.x = x; mouse.y = y; prev.x = x; prev.y = y;
+    const rect = c3d.getBoundingClientRect(); const x = e.clientX - rect.left, y = e.clientY - rect.top; mouse.x = x; mouse.y = y; prev.x = x; prev.y = y; downX = x; downY = y;
     const hit = hitTest(x, y); if (hit) { downId = hit.id; if (!hit.parent) dragId = hit.id; R.hoverId = null; cb.onHover && cb.onHover(null, 0, 0); } else { orbiting = true; }
   };
-  const onUp = () => { if (downId) { const n = byId[downId]; if (n) cb.onSelect && cb.onSelect(downId, n.kind); downId = dragId = null; } orbiting = false; c3d.style.cursor = 'grab'; };
+  const onUp = () => {
+    if (downId) { const n = byId[downId], click = Math.hypot(mouse.x - downX, mouse.y - downY) < 5;   // 拖大星换轨不算点击
+      if (n && click) { if (n.big && n.id !== zoomId) zoomTo(n.id); cb.onSelect && cb.onSelect(downId, n.kind); }
+      downId = dragId = null; }
+    orbiting = false; c3d.style.cursor = 'grab';
+  };
+  function zoomTo(id) { zoomId = id; const M = kids[id] || 1; zoomDist = Math.max(70, Math.min(62, 14 + 3.2 * Math.sqrt(M)) * 3.4); backBtn.style.display = 'block'; }
+  function exitZoom() { zoomId = null; backBtn.style.display = 'none'; }
+  backBtn.onclick = exitZoom;
+  const onKey = (e) => { if (e.key === 'Escape' && zoomId) exitZoom(); };
+  window.addEventListener('keydown', onKey);
   const onLeave = () => { dragId = downId = null; orbiting = false; R.hoverId = null; cb.onHover && cb.onHover(null, 0, 0); };
   const camTarget = new THREE.Vector3(0, -10, 0), camDir = camera.position.clone().sub(camTarget).normalize();
   {   // 天球定向:把(银心方向, 银河北极)对到(初始视线, 视线的"上"转 28°),换到 skyHolder 本地坐标里
@@ -278,11 +294,12 @@ function mount(container, data, cb) {
     const m = basis(v, up).multiply(basis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0)).transpose());
     skyTilt.quaternion.setFromRotationMatrix(m);
   }
-  let camDist = camera.position.distanceTo(camTarget);
-  const onWheel = (e) => {
-    e.preventDefault();
-    camDist = Math.max(70, Math.min(1800, camDist * Math.exp(e.deltaY * 0.0015)));
-    camera.position.copy(camTarget).addScaledVector(camDir, camDist); camera.lookAt(camTarget);
+  const home = camTarget.clone(), goal = new THREE.Vector3();
+  let camDist = camera.position.distanceTo(camTarget), userDist = camDist, zoomDist = 160;
+  const onWheel = (e) => {   // 星团里滚远到一定程度自动退回星系
+    e.preventDefault(); const k = Math.exp(e.deltaY * 0.0015);
+    if (zoomId) { zoomDist = Math.max(20, zoomDist * k); if (zoomDist > 650) exitZoom(); }
+    else userDist = Math.max(70, Math.min(1800, userDist * k));
   };
   c3d.addEventListener('wheel', onWheel, { passive: false });
   c3d.addEventListener('mousemove', onMove); c3d.addEventListener('mousedown', onDown); c3d.addEventListener('mouseleave', onLeave); window.addEventListener('mouseup', onUp);
@@ -316,13 +333,13 @@ function mount(container, data, cb) {
     });
     bigs.forEach(n => {
       const s = sprites[n.id], inF = F && F.has(n.id); s.position.set(n.x, n.y, n.z);
-      s.material.opacity = F && !inF ? 0.15 : 1;
-      const sc = n.radius * 2.4 * (n.id === hoverId ? 1.2 : 1) * (inF ? 1.3 : 1); s.scale.set(sc, sc, 1);
+      s.material.opacity = F ? (inF ? 1 : 0.15) : (zoomId && n.id !== zoomId ? 0.5 : 1);
+      const sc = n.radius * 2.4 * (n.id === hoverId ? 1.2 : 1) * (inF ? 1.3 : 1) * (n.id === zoomId ? 0.55 : 1); s.scale.set(sc, sc, 1);   // 飞进星团后大星缩小,别让光晕糊住小星
     });
     dots.forEach((n, i) => {
       dp[i * 3] = n.x; dp[i * 3 + 1] = n.y; dp[i * 3 + 2] = n.z;
       const inF = F && F.has(n.id), hov = n.id === hoverId;
-      ds[i] = n.radius * (hov ? 2.2 : 1) * (inF ? 2.4 : 1); da[i] = F && !inF && !hov ? 0.12 : 1;
+      ds[i] = n.radius * (hov ? 2.2 : 1) * (inF ? 2.4 : 1); da[i] = hov ? 1 : F ? (inF ? 1 : 0.12) : (zoomId && n.parent !== zoomId ? 0.3 : 1);
     });
     aPos.needsUpdate = aSize.needsUpdate = aAlpha.needsUpdate = true;
 
@@ -335,6 +352,11 @@ function mount(container, data, cb) {
     }));
     linksGeo.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
     linksGeo.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
+
+    const zb = zoomId && byId[zoomId];
+    if (zb) goal.set(zb.x, zb.y, zb.z).applyMatrix4(galaxy.matrixWorld); else goal.copy(home);
+    camTarget.lerp(goal, 0.1); camDist += ((zb ? zoomDist : userDist) - camDist) * 0.1;
+    camera.position.copy(camTarget).addScaledVector(camDir, camDist); camera.lookAt(camTarget);
 
     // 透镜参数:黑洞的屏幕位置和屏幕尺度(史瓦西半径 / 视场高度)
     bhW.setFromMatrixPosition(galaxy.matrixWorld); const dist = camera.position.distanceTo(bhW); bhW.project(camera);
@@ -349,7 +371,7 @@ function mount(container, data, cb) {
       tmp.set(n.x, n.y, n.z).applyMatrix4(galaxy.matrixWorld).project(camera); if (tmp.z > 1) return;
       const x = (tmp.x * 0.5 + 0.5) * width, y = (-(tmp.y * 0.5) + 0.5) * height, isH = hoverId === n.id, num = F && F.get(n.id);
       if (F && !num && !isH) return;
-      if (!F && !n.big && !isH && !(camDist < 360 && (kids[n.parent] || 0) <= 40)) return;
+      if (!F && !n.big && !isH && !(n.parent && n.parent === zoomId && (kids[zoomId] || 0) <= 60)) return;
       const off = n.big ? n.radius * 0.9 + 8 : 9;
       if (num) { octx.save(); octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x, y - off - 18, 9, 0, Math.PI * 2); octx.fill();
         octx.fillStyle = '#0b0e18'; octx.font = '700 11px Inter,sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillText(String(num), x, y - off - 17.5); octx.restore(); }
@@ -358,12 +380,12 @@ function mount(container, data, cb) {
       octx.shadowColor = 'rgba(0,0,0,0.95)'; octx.shadowBlur = 6; octx.fillText(n.title, x, y - off); octx.restore();
     });
   }
-  R = { renderer, composer, back, front, c3d, overlay, credit, raf: 0, ro, onMove, onDown, onUp, onLeave, onWheel, hoverId: null, focus: null };
+  R = { renderer, composer, back, front, c3d, overlay, credit, backBtn, raf: 0, ro, onMove, onDown, onUp, onLeave, onWheel, onKey, exitZoom, hoverId: null, focus: null };
   R.raf = requestAnimationFrame(render);
   return true;
 }
 
 // focus(ids): 只点亮这些节点并按顺序编号(传空恢复全图);peek(id): 从外部面板悬停时高亮某颗星
-function focus(ids) { if (!R) return; const m = new Map(); (ids || []).forEach((id, i) => { if (!m.has(id)) m.set(id, i + 1); }); R.focus = m.size ? m : null; }
+function focus(ids) { if (!R) return; const m = new Map(); (ids || []).forEach((id, i) => { if (!m.has(id)) m.set(id, i + 1); }); R.focus = m.size ? m : null; if (m.size) R.exitZoom(); }
 function peek(id) { if (R) R.hoverId = id || null; }
 window.__galaxy = { mount, unmount, focus, peek };
