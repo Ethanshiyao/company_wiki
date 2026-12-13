@@ -7,10 +7,14 @@
 
 from __future__ import annotations
 
+import contextvars
+import json
+import queue
+import threading
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
 from . import apitool, assistant, auth, config, docs, llm, permissions, refresh, search, sqltool
@@ -33,6 +37,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     kernel = K.boot(cfg)
     w.db.create_schema()          # 幂等:新实例自动建表
     auth.ensure_default_admin(root, password=cfg.admin_password)
+    threading.Thread(target=search.tokens, args=("预热分词词典",), daemon=True).start()   # 首次提问省掉 ~0.5s 词典加载
 
     async def current_user(request: Request) -> str:
         """必须是 async:contextvar 设在请求任务里,之后在线程池跑的同步端点才看得到。"""
@@ -138,9 +143,36 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                             filename=p.name, content_disposition_type="inline")
 
     # --- AI ---
+    def _maybe_stream(body: dict, fn):
+        """body.stream=true → NDJSON 流:{"t":"step"|"tool"|"delta",...} 若干行,最后一行 {"t":"done","data":结果} 或 {"t":"error"}。
+        工作在后台线程里跑(带着本请求的调用上下文),事件经队列交给响应生成器。"""
+        if not body.get("stream"):
+            return fn()
+        q: queue.Queue = queue.Queue()
+
+        def work():
+            K.STREAM.set(q.put)
+            try:
+                q.put({"t": "done", "data": fn()})
+            except HTTPException as e:
+                q.put({"t": "error", "status": e.status_code, "detail": e.detail})
+            except Exception as e:  # noqa: BLE001 — 流已经开始,错误只能作为一行事件交给前端
+                q.put({"t": "error", "status": 500, "detail": f"{type(e).__name__}: {e}"})
+
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
+
+        def lines():
+            while True:
+                ev = q.get()
+                yield json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+                if ev["t"] in ("done", "error"):
+                    return
+        return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     @app.post("/api/ask")
     def ask(body: dict = Body(...), user: str = Depends(current_user)):
-        return assistant.ask(w, body.get("q", ""), user, _mode(body, user))
+        mode = _mode(body, user)
+        return _maybe_stream(body, lambda: assistant.ask(w, body.get("q", ""), user, mode, history=body.get("history")))
 
     def _mode(body: dict, user: str) -> str:
         """训练模式只给训练者和管理员;使用者传 edit 直接 403(前端也不显示这个按钮)。"""
@@ -153,7 +185,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.post("/api/chat")
     def chat(body: dict = Body(...), user: str = Depends(current_user)):
         mode = _mode(body, user)
-        return assistant.chat(w, body.get("path", ""), body.get("text", ""), user, mode)
+        return _maybe_stream(body, lambda: assistant.chat(w, body.get("path", ""), body.get("text", ""), user, mode))
 
     @app.post("/api/chat/clear")
     def chat_clear(body: dict = Body(...), user: str = Depends(current_user)):

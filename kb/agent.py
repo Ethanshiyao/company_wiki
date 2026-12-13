@@ -211,6 +211,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
     msgs, text, used = list(messages), "", 0
     max_steps = max_steps or int(getattr(K.current().cfg, "max_steps", MAX_STEPS) or MAX_STEPS)
     for step in range(1, max_steps + 1):
+        K.stream({"t": "step", "n": step})   # 浏览器据此清掉上一步的过程文字
         r, msgs, used = _step(system, msgs, specs, purpose=purpose, session=session, doc=doc,
                               budget=budget, used=used, log=log, call=call)
         text = r.get("text", "")
@@ -221,6 +222,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
         for c in r["tool_calls"]:
             log.append(call.user, "session.tool_call", {"name": c["name"], "input": c["input"], "doc": doc},
                        session=session, origin=call.origin)
+            K.stream({"t": "tool", "name": c["name"]})
             try:
                 t = allowed.get(c["name"]) or TOOLS.get(c["name"])
                 if t is None:
@@ -265,10 +267,12 @@ def _delegate(env: Env, task: str) -> str:
     log.append(parent.user, "session.subagent_start", {"task": task, "parent": parent.session}, session=sub, origin=parent.origin)
     tok = K.CALL_CTX.set(K.CallCtx(user=parent.user, role=parent.role, origin=parent.origin,
                                    session=sub, doc=parent.doc, depth=parent.depth + 1))
+    quiet = K.STREAM.set(None)               # 子 agent 的过程文字不推给浏览器,父对话只看报告
     try:
         r = run(env.workspace, SUB_SYSTEM, [{"role": "user", "content": task}], purpose="ask", session=sub,
                 env=env, max_steps=SUB_STEPS, only=SUB_TOOLS)
     finally:
+        K.STREAM.reset(quiet)
         K.CALL_CTX.reset(tok)
     log.append(parent.user, "session.subagent_end", {"steps": r["steps"]}, session=sub, origin=parent.origin)
     return r["text"] or "(子 agent 没有给出结论)"

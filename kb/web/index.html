@@ -191,6 +191,8 @@
   .chatmsg.me .cbubble { border-color:color-mix(in srgb, var(--acc) 55%, transparent); background:color-mix(in srgb, var(--acc) 14%, transparent); border-bottom-right-radius:4px; }
   .chatmsg.ai .cbubble { border-bottom-left-radius:4px; }
   /* 首页星图着陆页 */
+  .streaming:empty { display:none; } .streaming::after { content:"▍"; margin-left:2px; animation:blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
   .homewrap { flex:1; min-height:0; display:flex; flex-direction:column; }
   .homehead { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
   .homehead h2 { margin:0; font-size:17px; }
@@ -394,6 +396,25 @@ async function post(path, body, label){
   label = label || AI_LABELS[path]; if(label) aiBusy(label);
   try{ return await api(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}); }
   finally{ if(label) aiDone(); } }
+// 流式请求:服务端逐行推 {"t":"step"|"tool"|"delta"},最后一行 done 带完整结果
+const TOOL_LABEL = {search_kb:"正在检索知识库", grep_kb:"正在按原文查找", read_doc:"正在阅读文档", read_attachment:"正在读附件",
+  sql_query:"正在查数据库", api_find:"正在查接口清单", api_get:"正在调用接口", run_python:"正在做统计分析",
+  delegate:"子任务调研中", edit_doc:"正在修改文档", create_doc:"正在新建文档"};
+async function streamPost(path, body, onEv){
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({...body, stream:true})});
+  if(!r.ok){ let j={}; try{ j=await r.json(); }catch(e){} if(r.status===401) boot();
+    const err=new Error(j.detail || ("HTTP "+r.status)); err.status=r.status; throw err; }
+  const rd=r.body.getReader(), dec=new TextDecoder(); let buf="";
+  for(;;){ const {done, value} = await rd.read(); if(done) break; buf += dec.decode(value, {stream:true}); let i;
+    while((i=buf.indexOf("\n"))>=0){ const line=buf.slice(0,i); buf=buf.slice(i+1); if(!line.trim()) continue;
+      const ev=JSON.parse(line); if(ev.t==="done") return ev.data;
+      if(ev.t==="error"){ const err=new Error(ev.detail || "出错了"); err.status=ev.status; throw err; }
+      onEv(ev); } }
+  throw new Error("连接中断,请重试"); }
+function streamAcc(o, ev, paint){   // 累积一次回答的过程:新一步清空过程文字,工具调用换状态
+  if(ev.t==="step"){ o.partial=""; } else if(ev.t==="delta"){ o.partial=(o.partial||"")+ev.text; o.status=""; }
+  else if(ev.t==="tool"){ o.status=TOOL_LABEL[ev.name] || ("正在调用 "+ev.name); }
+  paint(); }
 function shortTime(s){ if(!s) return ""; const [d,t]=s.split(" "), today=new Date().toISOString().slice(0,10);
   return d===today ? t : d.slice(5).replace("-","/"); }
 
@@ -648,19 +669,21 @@ function renderRail(){
     <div class="railscroll" id="chatScroll" style="display:flex;flex-direction:column;gap:8px">`;
   if(!chatMsgs.length) h += `<p class="muted">问点什么,比如「这篇的结论是什么?」${can("write")?'或在训练模式下说「把限流改成每秒 800」。':''}</p>`;
   chatMsgs.forEach(m=>{ const me=m.role==="user";
-    h += `<div class="chatmsg ${me?'me':'ai'}" style="${m._pending?'opacity:.6':''}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
-      <div class="cbubble ${me?'':'mdbody'}">${me?esc(m.content):citeChips(m.content, m.sources)}</div></div>`; });
+    h += `<div class="chatmsg ${me?'me':'ai'}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
+      <div class="cbubble ${me?'':'mdbody'}" ${m._pending?'id="chatPending"':''}>${me?esc(m.content):m._pending?pendingHtml(m):citeChips(m.content, m.sources)}</div></div>`; });
   h += `</div><div class="row" style="flex:0 0 auto;margin-top:10px;flex-wrap:nowrap">
     <input class="txt" id="chatInput" autocomplete="off" spellcheck="false" style="flex:1;margin:0" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…':'问点什么…'):'未接入模型'}"
       ${state.llm_available?'':'disabled'} onkeydown="if(event.key==='Enter')sendChat()">
     ${modeSeg()}
     <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div>`;
   const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
+function pendingHtml(o){ return (o.partial?mdToHtml(o.partial):"") + `<p class="muted streaming">${esc(o.status || (o.partial?"":o.content))}</p>`; }
 async function sendChat(){
   const inp=$("#chatInput"), text=(inp.value||"").trim(); if(!text) return;
-  const mode = training() ? "edit" : "ask", path=cur.path;
-  chatMsgs.push({role:"user", content:text}, {role:"assistant", content: mode==="edit"?"…修改中":"…思考中", _pending:true}); renderRail();
-  try{ const j = await post("/api/chat",{path, text, mode}, mode==="edit"?"AI 修改文档中":"AI 思考中");
+  const mode = training() ? "edit" : "ask", path=cur.path, pend={role:"assistant", content: mode==="edit"?"修改中…":"思考中…", _pending:true};
+  chatMsgs.push({role:"user", content:text}, pend); renderRail();
+  const paint=()=>{ const el=$("#chatPending"), sc=$("#chatScroll"); if(el) el.innerHTML=pendingHtml(pend); if(sc) sc.scrollTop=sc.scrollHeight; };
+  try{ const j = await streamPost("/api/chat", {path, text, mode}, ev=>streamAcc(pend, ev, paint));
     if(j.edited){ toast(`已修改 ${j.edited} 处并提交 ✓`); await openDoc(path); loadTree(); _lastVersion = await _fetchVersion(); return; }
     chatMsgs = chatMsgs.filter(m=>!m._pending); chatMsgs.push({role:"assistant", content:j.reply, sources:j.sources}); renderRail(); }
   catch(e){ chatMsgs = chatMsgs.filter(m=>!m._pending); renderRail(); toast(e.message,false); } }
@@ -695,11 +718,13 @@ function hideStarTip(){ const t=$("#starTip"); if(t) t.style.display="none"; }
 function positionTip(e,t){ const pad=14, w=t.offsetWidth, h=t.offsetHeight; let x=e.clientX+16, y=e.clientY+16;
   if(x+w+pad>innerWidth) x=e.clientX-w-16; if(y+h+pad>innerHeight) y=innerHeight-h-pad; if(y<pad) y=pad;
   t.style.left=x+"px"; t.style.top=y+"px"; }
-let askState=null;
+let askState=null, askThread=[];   // askThread:同一串追问的前几轮,发给后端做上下文;「返回星空」清空
+function askPendingHtml(a){ return (a.partial?`<div class="mdbody">${mdToHtml(a.partial)}</div>`:"")
+  + `<p class="muted streaming">${esc(a.status || (a.partial?"":(a.mode==="edit"?'AI 正在修改知识库…':'AI 正在查阅知识库…')))}</p>`; }
 function askLayerHtml(){
   const a=askState, src=(a&&a.sources)||[]; let h="";
   if(a && !a.hide){
-    const body = a.pending ? `<p class="muted">${a.mode==="edit"?'AI 正在修改知识库…':'AI 正在查阅知识库…'}</p>` : a.err ? `<p class="err">${esc(a.err)}</p>`
+    const body = a.pending ? `<div id="askBody">${askPendingHtml(a)}</div>` : a.err ? `<p class="err">${esc(a.err)}</p>`
       : !a.available ? `<p class="hint">模型未接入,右侧是检索到的相关片段。</p>`
       : `<div class="mdbody">${citeChips(a.answer||"(空)", src).replace(/class="cite"/g,'class="cite" onmouseleave="askPeek(0)"').replace(/<i class="anum">(\d+)<\/i>/g,(m,n)=>`<i class="anum" onmouseenter="askPeek(${n})">${n}</i>`)}</div>`;
     h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
@@ -719,12 +744,15 @@ function renderAsk(){ const L=$("#askLayer"); if(!L) return;
 function askPeek(n){ const s=n && askState && askState.sources[n-1];
   if(window.__galaxy && window.__galaxy.peek) window.__galaxy.peek(s?s.path:null);
   document.querySelectorAll(".asrc.on").forEach(e=>e.classList.remove("on")); const el=n && $("#asrc"+n); if(el) el.classList.add("on"); }
-function clearAsk(){ askState=null; renderAsk(); }
+function clearAsk(){ askState=null; askThread=[]; renderAsk(); }
 async function askOnMap(q){
   q=(q||"").trim(); if(!q){ toast("先输入问题",false); return; }
   const mode = training() ? "edit" : "ask", st=askState={q, mode, pending:true, sources:[]}; closeModal();
   if(cur || !$("#askLayer")){ cur=null; document.body.classList.remove("has-doc"); renderTreeList(); await showHome(); } else renderAsk();
-  try{ const j=await post("/api/ask", {q, mode}); Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available});
+  const paint=()=>{ const el=$("#askBody"); if(el && askState===st) el.innerHTML=askPendingHtml(st); };
+  try{ const j=await streamPost("/api/ask", {q, mode, history:askThread}, ev=>streamAcc(st, ev, paint));
+    Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available});
+    if(j.available && j.answer) askThread = askThread.concat([{q, a:j.answer}]).slice(-3);
     if((j.edits||[]).length){ toast(`已修改 ${j.edits.length} 处并提交 ✓`); loadTree(); _lastVersion = await _fetchVersion(); } }
   catch(e){ Object.assign(st, {pending:false, err:e.message}); }
   if(askState===st) renderAsk(); }

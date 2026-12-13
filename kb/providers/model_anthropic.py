@@ -17,6 +17,27 @@ class LLMUnavailable(RuntimeError):
     """Raised when the Anthropic SDK or API key is not available."""
 
 
+_EPHEMERAL = {"type": "ephemeral"}
+
+
+def _cached_system(system: str) -> list:
+    """提示词缓存断点 1:工具定义 + 系统提示词(缓存前缀顺序是 tools → system → messages),整轮 agent 循环都复用。"""
+    return [{"type": "text", "text": system, "cache_control": _EPHEMERAL}]
+
+
+def _cache_tail(messages: list) -> list:
+    """断点 2:打在最后一条消息的最后一块上 —— agent 下一步只多出新的工具结果,前面整段都命中缓存。不改调用方的列表。"""
+    if not messages:
+        return messages
+    last = dict(messages[-1])
+    c = last.get("content")
+    if isinstance(c, str):
+        last["content"] = [{"type": "text", "text": c, "cache_control": _EPHEMERAL}]
+    elif isinstance(c, list) and c and isinstance(c[-1], dict):
+        last["content"] = c[:-1] + [{**c[-1], "cache_control": _EPHEMERAL}]
+    return messages[:-1] + [last]
+
+
 def _llm_error(model: str, e: Exception) -> RuntimeError:
     m = str(e).lower()
     if "prompt is too long" in m or "context window" in m or "context length" in m:   # 归一化在适配器做,上层不解析厂商措辞
@@ -177,8 +198,11 @@ class AnthropicAdapter:
         try:
             with client.messages.stream(
                 model=model, max_tokens=max_tokens, thinking={"type": "adaptive"},
-                output_config={"effort": effort}, system=system, messages=messages, tools=tools,
+                output_config={"effort": effort}, system=_cached_system(system), messages=_cache_tail(messages), tools=tools,
             ) as stream:
+                for ev in stream:             # 文字增量实时推给浏览器(思考块不推)
+                    if ev.type == "content_block_delta" and getattr(ev.delta, "type", "") == "text_delta":
+                        K.stream({"t": "delta", "text": ev.delta.text})
                 msg = stream.get_final_message()
         except Exception as e:  # noqa: BLE001
             raise _llm_error(model, e) from e

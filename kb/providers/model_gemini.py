@@ -121,6 +121,8 @@ class GeminiAdapter:
 
     def tool_turn(self, system, messages, tools, *, effort="medium", max_tokens=16000):
         r = self._gen(system, _to_contents(messages), max_tokens=max_tokens, tools=tools)
+        if r["text"]:
+            K.stream({"t": "delta", "text": r["text"]})   # ponytail: 备用模型不流式,整段一次推;要逐字时改用 streamGenerateContent
         content, calls = [], []
         for i, p in enumerate(r["parts"]):
             if p.get("functionCall"):

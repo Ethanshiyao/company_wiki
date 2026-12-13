@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 from . import agent, docs, llm, search, sessionlog
 from . import kernel as K
@@ -66,19 +67,34 @@ def session_id(path: str) -> str:
     return "doc-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
 
 
-def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask") -> dict:
-    """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。"""
+ASK_FOLLOW_TURNS, ASK_FOLLOW_CHARS = 3, 2000
+
+
+def _follow_up(history) -> list[dict]:
+    """首页追问:带上这一串里最近几轮问答(浏览器回传,只是用户自己的上下文;截断防撑爆)。"""
+    out = []
+    for t in (history or [])[-ASK_FOLLOW_TURNS:]:
+        q = str(t.get("q") or "").strip()
+        a = re.sub(r"\[来源\s*\d+\]", "", str(t.get("a") or "")).strip()   # 上一轮的出处编号这轮已失效,留着会让模型对错号
+        if q and a:
+            out += [{"role": "user", "content": q[:ASK_FOLLOW_CHARS]}, {"role": "assistant", "content": a[:ASK_FOLLOW_CHARS]}]
+    return out
+
+
+def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None) -> dict:
+    """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。history:同一串追问的前几轮。"""
     q = (question or "").strip()
     if not q:
         return {"available": True, "answer": "(请输入问题)", "sources": []}
-    hits = search.search(w, q, k=6) or search.search(w, q, k=6, per_doc=True)
+    sq = " ".join([str((history or [{}])[-1].get("q") or ""), q]).strip() if history else q   # 追问常省略主语,带上一问一起检索
+    hits = search.search(w, sq, k=6) or search.search(w, sq, k=6, per_doc=True)
     if not llm.available():
         return {"available": False, "answer": "", "sources": hits}      # 没接模型:退化成检索结果
     env = agent.Env(w, user)
     try:
         train = mode == "edit"
         r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN if train else ""),
-                      [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
+                      _follow_up(history) + [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
                       purpose="chat_edit" if train else "ask", session="ask", env=env,
                       only=None if train else agent.read_tools())
     except (llm.LLMUnavailable, RuntimeError):

@@ -41,6 +41,15 @@ class CallCtx:
 # 读取方在未设置时 LookupError → 立刻炸,不悄悄产生无主的模型调用。
 CALL_CTX: contextvars.ContextVar[CallCtx] = contextvars.ContextVar("kb_call_ctx")
 
+# 流式输出:web 端点把一个回调放进来,模型的文字增量和 agent 的进度事件经它推给浏览器;没设就什么都不发。
+STREAM: contextvars.ContextVar = contextvars.ContextVar("kb_stream", default=None)
+
+
+def stream(ev: dict) -> None:
+    cb = STREAM.get()
+    if cb:
+        cb(ev)
+
 
 class Kernel:
     def __init__(self) -> None:

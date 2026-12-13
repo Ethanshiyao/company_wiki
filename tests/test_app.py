@@ -142,3 +142,32 @@ def test_home_board_query_vs_train(setup):
     assert r["edits"] and "900" in docs.get(setup, DOC)["body"]
     assert "edit_doc" in seen[0]["tools"] and "训练" in seen[0]["system"]
     assert docs.history(setup, DOC)[0]["author"] == "boss"
+
+
+def test_ask_stream_and_follow_up(setup):
+    c = client(setup, "vic")
+    seen = fake_model([
+        {"text": "", "tool_calls": [{"id": "t1", "name": "search_kb", "input": {"query": "令牌桶"}}],
+         "content": [{"type": "tool_use", "id": "t1", "name": "search_kb", "input": {"query": "令牌桶"}}], "usage_tokens": 10},
+        done("每秒 500 [来源 1]")])
+    r = c.post("/api/ask", json={"q": "限流多少?", "stream": True,
+                                 "history": [{"q": "令牌桶是什么", "a": "一种限流算法"}]})
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    evs = [json.loads(x) for x in r.text.splitlines()]
+    assert [e["t"] for e in evs] == ["step", "tool", "step", "done"] and evs[1]["name"] == "search_kb"
+    assert evs[-1]["data"]["answer"].startswith("每秒 500")
+    first = seen[0]["messages"]                      # 追问:前一轮问答在当前问题之前
+    assert [m["role"] for m in first] == ["user", "assistant", "user"] and first[1]["content"] == "一种限流算法"
+    # 使用者在流里请求训练模式:流开始前就 403
+    assert c.post("/api/ask", json={"q": "x", "mode": "edit", "stream": True}).status_code == 403
+
+
+def test_prompt_cache_breakpoints():
+    from kb.providers.model_anthropic import _cache_tail, _cached_system
+    assert _cached_system("S")[0]["cache_control"] == {"type": "ephemeral"}
+    msgs = [{"role": "user", "content": "q"}, {"role": "assistant", "content": [{"type": "text", "text": "a"}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}]}]
+    out = _cache_tail(msgs)
+    assert out[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in msgs[-1]["content"][-1]          # 不改调用方的列表
+    assert _cache_tail([{"role": "user", "content": "q"}])[0]["content"][0]["cache_control"]
