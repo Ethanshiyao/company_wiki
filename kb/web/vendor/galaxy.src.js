@@ -158,7 +158,7 @@ function mount(container, data, cb) {
   container.appendChild(backBtn);
 
   const back = new THREE.Scene(), front = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(45, width / height, 1, 5000);
+  const camera = new THREE.PerspectiveCamera(45, width / height, 1, 12000);   // 远平面要盖住天球(半径 4000)+ 最远镜头距离 1800,否则拉远时天球远端被裁成一块黑圆
   camera.position.set(0, 270, 690); camera.lookAt(0, -10, 0);
   const renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // 1.5 倍封顶:2 倍高分屏上单帧约 16ms,降一档给低配机留余量
