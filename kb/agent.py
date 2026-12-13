@@ -16,7 +16,7 @@ from . import apitool, docs, llm, permissions, sandbox, search, sessionlog, sqlt
 from . import kernel as K
 from . import workspace as ws
 
-MAX_STEPS = 8            # ponytail: 固定步数上限,出现真需要长链路的任务再做预算/续跑
+MAX_STEPS = 50           # 兜底防死循环;正常跑到模型不再调工具为止。部署可用 KB_MAX_STEPS 调
 READ_LIMIT = 12000       # 单次读文档回给模型的字符上限
 
 
@@ -66,6 +66,21 @@ def add_sources(env: Env, hits: list[dict]) -> str:
       {"query": {"type": "string", "description": "检索关键词或问题"}})
 def _search_kb(env: Env, query: str) -> str:
     return add_sources(env, search.search(env.workspace, query, k=5) or search.search(env.workspace, query, k=5, per_doc=True))
+
+
+@tool("grep_kb", "按原文逐行查找(像 grep):订单号、错误码、接口路径、配置项、英文专有名词等需要精确匹配的内容用它;"
+                 "按意思找用 search_kb。返回命中的文档、行号和那一行。",
+      {"pattern": {"type": "string", "description": "要找的原文;regex=true 时是正则"},
+       "regex": {"type": "boolean", "description": "按正则匹配,默认 false"},
+       "ignore_case": {"type": "boolean", "description": "忽略大小写,默认 true"},
+       "folder": {"type": "string", "description": "只在这个文件夹下找,可省略"}})
+def _grep_kb(env: Env, pattern: str, regex: bool = False, ignore_case: bool = True, folder: str = "") -> str:
+    r = search.grep(env.workspace, pattern, regex, ignore_case, folder)
+    if not r["docs"]:
+        return f"没有文档包含「{pattern}」。"
+    parts = [f"{d['title']} ({d['path']}) 共 {d['total']} 处:\n" + "\n".join(f"  {i}: {ln}" for i, ln in d["lines"])
+             for d in r["docs"]]
+    return "\n".join(parts) + ("\n…(命中太多只列了一部分,缩小范围或加 folder)" if r["truncated"] else "")
 
 
 @tool("read_doc", "读取一篇知识文档的完整正文(片段不够时用)。path 用检索结果里括号内的路径。结尾会列出这篇文档的附件。",
@@ -182,7 +197,7 @@ def comp_estimate(msgs, system):
 
 
 def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: str, session: str,
-        doc: str | None = None, env: Env | None = None, max_steps: int = MAX_STEPS,
+        doc: str | None = None, env: Env | None = None, max_steps: int | None = None,
         only: set[str] | None = None) -> dict:
     """turn → step 循环。only:把可用工具再收窄到这个集合(子 agent 用),永远不会超出角色允许的范围。"""
     call = K.CALL_CTX.get()                  # 未设置 → LookupError:不存在匿名的 agent 运行
@@ -194,6 +209,7 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
     specs = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in allowed.values()]
     budget = int(getattr(k.cfg, "context_budget", 150000))
     msgs, text, used = list(messages), "", 0
+    max_steps = max_steps or int(getattr(K.current().cfg, "max_steps", MAX_STEPS) or MAX_STEPS)
     for step in range(1, max_steps + 1):
         r, msgs, used = _step(system, msgs, specs, purpose=purpose, session=session, doc=doc,
                               budget=budget, used=used, log=log, call=call)
@@ -227,8 +243,8 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
 
 # --- 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)---
 MAX_DEPTH = 1            # 子 agent 不能再派子 agent
-SUB_STEPS = 6
-SUB_TOOLS = {"search_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get", "run_python"}
+SUB_STEPS = 25
+SUB_TOOLS = {"search_kb", "grep_kb", "read_doc", "read_attachment", "sql_query", "api_find", "api_get", "run_python"}
 # ponytail: 子 agent 只做只读调研(查库/调接口/读文档);需要并行改文档时再开放写工具
 
 SUB_SYSTEM = """\

@@ -27,7 +27,22 @@ _KEEP = re.compile(r"[a-z0-9一-鿿]")
 K1, B = 1.5, 0.75
 
 
+def _en(t: str) -> str:
+    """英文复数归一(查询和正文用同一规则,所以 orders 能命中 order)。
+    ponytail: 只处理复数;要 cancel/cancellation 这种词干归并再上真正的 stemmer。"""
+    if len(t) > 3 and t.isascii() and t.isalpha():
+        if t.endswith("ies"):
+            return t[:-3] + "y"
+        if t.endswith("s") and not t.endswith(("ss", "us", "is")):
+            return t[:-1]
+    return t
+
+
 def tokens(text: str) -> list[str]:
+    return [_en(t) for t in _tokens(text)]
+
+
+def _tokens(text: str) -> list[str]:
     text = (text or "").lower()
     if _HAS_JIEBA:
         return [t for t in jieba.cut(text, cut_all=False) if _KEEP.search(t)]
@@ -81,9 +96,15 @@ CANDIDATES = 200
 def _rows(w: ws.Workspace, q: str) -> list[tuple]:
     if w.db.dialect != "mysql":
         return docs.all_docs(w)
-    rows = w.db.q("SELECT path, title, body FROM kb_docs WHERE live = 1 AND MATCH(title, body) AGAINST (?) "
-                  "ORDER BY MATCH(title, body) AGAINST (?) DESC LIMIT ?", (q, q, CANDIDATES))
-    return rows
+    # 两路候选:ngram(中文,按字对)+ 按单词切的正文索引(英文;ngram 下英文常见字母对会命中几乎所有英文文档)。
+    # 两个索引的列不同,MySQL 才能按 MATCH 的列找到对应索引。
+    seen, out = set(), []
+    for cols in ("title, body", "body"):
+        for r in w.db.q(f"SELECT path, title, body FROM kb_docs WHERE live = 1 AND MATCH({cols}) AGAINST (?) "
+                        f"ORDER BY MATCH({cols}) AGAINST (?) DESC LIMIT ?", (q, q, CANDIDATES)):
+            if r[0] not in seen:
+                seen.add(r[0]); out.append(r)
+    return out
 
 
 def _corpus(w: ws.Workspace, q: str) -> list[tuple[str, str, str, str]]:
@@ -101,6 +122,43 @@ def _bigrams(s: str) -> set:
 def _fuzzy(a: str, b: str) -> float:
     A, Bs = _bigrams(a), _bigrams(b)
     return len(A & Bs) / (min(len(A), len(Bs)) or 1) if A and Bs else 0.0
+
+
+GREP_DOCS, GREP_LINES, LINE_CAP = 30, 80, 300
+
+
+def grep(w: ws.Workspace, pattern: str, regex: bool = False, ignore_case: bool = True, folder: str = "") -> dict:
+    """按原文(或正则)逐行查找:订单号、错误码、接口路径、配置项这类分词会切坏的字符串用它。
+    库里先筛出包含它的文档(INSTR / REGEXP 两种库都支持),再在 Python 里取命中行和行号。"""
+    pattern = pattern or ""
+    if not pattern.strip() or len(pattern) > 200:
+        raise ValueError("pattern 必填,且不超过 200 个字符")
+    if regex:
+        try:
+            rx = re.compile(pattern, re.I if ignore_case else 0)
+        except re.error as e:
+            raise ValueError(f"正则写错了: {e}") from None
+        cond, arg = ("REGEXP_LIKE(body, ?, 'i')" if ignore_case else "REGEXP_LIKE(body, ?, 'c')") \
+            if w.db.dialect == "mysql" else "body REGEXP ?", (f"(?i){pattern}" if ignore_case and w.db.dialect != "mysql" else pattern)
+        hit = lambda line: rx.search(line[:LINE_CAP * 4])   # noqa: E731  ponytail: Python re 无超时,行截断限制最坏情况
+    else:
+        cond, arg = ("INSTR(LOWER(body), LOWER(?)) > 0", pattern) if ignore_case else ("INSTR(body, ?) > 0", pattern)
+        needle = pattern.lower() if ignore_case else pattern
+        hit = lambda line: needle in (line.lower() if ignore_case else line)   # noqa: E731
+    rows = w.db.q(f"SELECT path, title, body FROM kb_docs WHERE live = 1 AND {cond} ORDER BY path LIMIT ?",
+                  (arg, GREP_DOCS * 4))
+    out, lines = [], 0
+    for path, title, body in rows:
+        if folder and not path.startswith(folder.strip("/") + "/"):
+            continue
+        found = [(i, ln) for i, ln in enumerate(body.splitlines(), 1) if hit(ln)]
+        if found:
+            out.append({"path": path, "title": title,
+                        "lines": [(i, ln.strip()[:LINE_CAP]) for i, ln in found[:max(1, GREP_LINES - lines)]], "total": len(found)})
+            lines += len(out[-1]["lines"])
+        if len(out) >= GREP_DOCS or lines >= GREP_LINES:
+            break
+    return {"docs": out, "truncated": len(out) >= GREP_DOCS or lines >= GREP_LINES}
 
 
 def search(w: ws.Workspace, query: str, k: int = 8, per_doc: bool = False) -> list[dict]:

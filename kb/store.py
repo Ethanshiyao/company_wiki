@@ -33,7 +33,7 @@ _MYSQL_DDL = [
         updated_at DATETIME NOT NULL, updated_by VARCHAR(64) NOT NULL DEFAULT '',
         deleted_at DATETIME NULL, deleted_by VARCHAR(64) NULL,
         UNIQUE KEY uk_path_live (path, live), KEY k_folder (folder(191)), KEY k_deleted (deleted_at),
-        FULLTEXT KEY ft_text (title, body) WITH PARSER ngram
+        FULLTEXT KEY ft_text (title, body) WITH PARSER ngram, FULLTEXT KEY ft_word (body)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
     """CREATE TABLE IF NOT EXISTS kb_doc_versions (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -111,6 +111,7 @@ class Store:
         elif c is None:
             c = sqlite3.connect(self.db, timeout=30, isolation_level=None, check_same_thread=False)
             c.execute("PRAGMA journal_mode=WAL")
+            c.create_function("REGEXP", 2, lambda p, s: s is not None and re.search(p, s) is not None, deterministic=True)
         self._local.c = c
         return c
 

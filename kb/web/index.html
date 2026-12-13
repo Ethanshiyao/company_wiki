@@ -114,7 +114,7 @@
   .docclose:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 10%, transparent); }
   .doctabbody { flex:1; min-height:0; display:flex; flex-direction:column; }   /* tab 内容区:列布局,占满剩余高度 */
   .doctabbody > * { flex:0 0 auto; min-height:0; }                             /* 默认子项:自然高度 */
-  .doctabbody > .docscroll, .doctabbody > .splitview, .doctabbody > .editbox { flex:1 1 auto; }  /* 只有正文区吃满剩余高度、置底 */
+  .doctabbody > .docscroll, .doctabbody > .editbox { flex:1 1 auto; }  /* 只有正文区吃满剩余高度、置底 */
   .docscroll { overflow:auto; }
   .editbox { display:flex; flex-direction:column; min-height:0; }
   .editbox textarea { flex:1 1 auto; min-height:120px; resize:none; }
@@ -268,18 +268,14 @@
     #sideBody { overflow:visible; }
     #rail.qside { border-left:none; border-top:1px solid var(--line); }
     .doctabbody { display:block; overflow:visible; }
-    .docscroll, .splitview, .splitview .read-pane, .editbox { overflow:visible; min-height:0; }
+    .docscroll, .editbox { overflow:visible; min-height:0; }
     .editbox textarea { min-height:40vh; }
   }
-  /* 视图模式切换(阅读/分栏/编辑) */
+  /* 视图模式切换(阅读/编辑) */
   .vmtabs { display:inline-flex; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:2px; gap:2px; }
   .vmtab { padding:4px 12px; border-radius:7px; cursor:pointer; color:var(--mut); font-size:13px; transition:.12s; }
   .vmtab:hover { color:var(--fg); }
   .vmtab.sel { background:linear-gradient(135deg,var(--acc),var(--acc2)); color:#fff; }
-  .splitview { display:grid; grid-template-columns:1fr 1fr; gap:14px; min-height:0; }
-  .splitview .editpane { min-height:0; display:flex; flex-direction:column; }   /* 左:编辑器,textarea 吃满、保存/取消置底 */
-  .splitview .editpane > .editbox { flex:1 1 auto; }
-  .splitview .read-pane { min-height:0; overflow:auto; }                        /* 右:预览,自己滚 */
   /* 渲染后的 markdown 正文 */
   .mdbody { line-height:1.75; }
   .mdbody h1 { font-size:24px; margin:2px 0 12px; } .mdbody h2 { font-size:19px; margin:20px 0 8px; padding-bottom:5px; border-bottom:1px solid var(--line); }
@@ -521,7 +517,7 @@ async function dropDoc(e, folder){ e.preventDefault(); e.currentTarget.classList
   catch(e){ toast(e.message,false); } }
 async function newDoc(folder){
   const t = await uiPrompt(`在「${folder||'根目录'}」新建文档,标题:`, {placeholder:"例如:订单查询缓存策略", okText:"创建"}); if(!t) return;
-  try{ const j=await post("/api/doc/new",{folder, title:t}); await loadTree(); await openDoc(j.path); setView("split"); }
+  try{ const j=await post("/api/doc/new",{folder, title:t}); await loadTree(); await openDoc(j.path); setView("edit"); }
   catch(e){ toast(e.message,false); } }
 async function newFolder(parent){
   const n = await uiPrompt(`在「${parent||'根目录'}」新建文件夹:`, {placeholder:"文件夹名", okText:"创建"}); if(!n) return;
@@ -568,11 +564,9 @@ function render(){
     const vm = can("write") ? viewMode : "read";
     h += `<div class="row" style="margin:0 0 12px">
       <div class="vmtabs w"><span class="vmtab ${vm==='read'?'sel':''}" onclick="setView('read')">📖 阅读</span>
-        <span class="vmtab ${vm==='split'?'sel':''}" onclick="setView('split')">🔀 分栏</span>
         <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span></div>
       <span style="flex:1"></span><button class="mini" onclick="downloadMd()">⬇ 导出 .md</button></div>`;
     if(vm==="edit") h += editorBox();
-    else if(vm==="split") h += `<div class="splitview"><div class="editpane">${editorBox()}</div><div class="mdbody read-pane" id="splitPreview">${mdToHtml(editBuf)}</div></div>`;
     else h += `<div class="mdbody read-pane docscroll">${mdToHtml(d.body)}</div>`;
   } else if(tab==="附件") h += attachView(d);
   else h += `<div class="docscroll" id="histArea">${histView(d)}</div>`;
@@ -581,10 +575,9 @@ function render(){
 function setTab(t){ tab=t; render(); }
 function setView(m){ if(viewMode!=="read" && m==="read" && editBuf!==cur.body && !confirm("有未保存的修改,放弃吗?")) return;
   if(m!=="read" && viewMode==="read") editBuf=cur.body; viewMode=m; render(); const e=$("#ed"); if(e) e.focus(); }
-function editorBox(){ return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value;syncPreview()" spellcheck="false">${esc(editBuf)}</textarea>
+function editorBox(){ return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value" spellcheck="false">${esc(editBuf)}</textarea>
   <div class="row edfoot"><button class="primary" onclick="saveDoc()">保存</button><button onclick="editBuf=cur.body;viewMode='read';render()">取消</button>
   <span class="hint">保存 = 一个署名版本,可在「修改历史」还原。</span></div></div>`; }
-function syncPreview(){ const p=$("#splitPreview"); if(p) p.innerHTML=mdToHtml(editBuf); }
 async function saveDoc(){
   try{ await post("/api/save",{path:cur.path, body:editBuf, base_hash:cur.content_hash});
     toast("已保存 ✓"); viewMode="read"; await openDoc(cur.path); loadTree(); _lastVersion = await _fetchVersion(); }

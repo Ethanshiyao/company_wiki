@@ -26,6 +26,7 @@ DEFAULTS = {
     "fallback_model": "gemini-4-neon",   # 主模型调用失败时的备用(需 GEMINI_API_KEY);空 = 不用备用
     "plugins": PLUGINS,
     "context_budget": 150000,         # 一次 agent 运行的上下文预算(token);占用到 80% 开始压缩
+    "max_steps": 50,                  # 一次 agent 运行最多几步(一步 = 一次模型调用 + 它要的工具);只为防死循环
     "redaction_enforce": True,        # 发给模型前脱敏;False = dry-run(只记命中,不改发送内容)
     "mysql_dsn": "",                  # mysql://只读账号:密码@host:3306/库名;空 = 不提供 sql_query
     "openapi_urls": "",               # 逗号分隔的 OpenAPI/Swagger 规格地址或文件;空 = 不提供接口工具
@@ -39,7 +40,7 @@ DEFAULTS = {
     "api_key": "",                    # 仅 patch 层/环境变量;空 = 调用时读 ANTHROPIC_API_KEY
 }
 ENV = {   # 环境变量 → 配置键
-    "KB_MODEL": "model", "KB_FALLBACK_MODEL": "fallback_model", "KB_CONTEXT_BUDGET": "context_budget", "KB_REDACTION_ENFORCE": "redaction_enforce",
+    "KB_MODEL": "model", "KB_FALLBACK_MODEL": "fallback_model", "KB_CONTEXT_BUDGET": "context_budget", "KB_MAX_STEPS": "max_steps", "KB_REDACTION_ENFORCE": "redaction_enforce",
     "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
     "KB_MYSQL_DSN": "mysql_dsn", "KB_OPENAPI_URLS": "openapi_urls", "KB_API_TOKEN": "api_token",
     "KB_REFRESH_HOURS": "refresh_hours", "KB_SQL_MASK": "sql_mask",
@@ -54,6 +55,7 @@ class Config:
     profile: str                      # 'web' | 'cli' | 'headless'
     model: str
     fallback_model: str
+    max_steps: int
     plugins: list
     context_budget: int
     redaction_enforce: bool
@@ -101,6 +103,7 @@ def load(profile: str = "web", workspace: Path | None = None) -> Config:
             vals[k] = os.environ[env]; src[k] = f"env:{env}"
     vals["redaction_enforce"] = _bool(vals["redaction_enforce"])
     vals["context_budget"] = int(vals["context_budget"])
+    vals["max_steps"] = int(vals["max_steps"])
     vals["refresh_hours"] = float(vals["refresh_hours"])
     return Config(workspace=workspace, profile=profile, sources=src, **vals)
 

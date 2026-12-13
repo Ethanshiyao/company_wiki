@@ -102,3 +102,22 @@ def test_search(w):
     assert hits[0]["path"] == "订单/限流.md"
     assert search.search(w, "订单缓存", per_doc=True)[0]["path"] == "订单/缓存策略.md"
     assert search.search(w, "") == []
+
+
+def test_grep_exact_regex_and_case(w):
+    seed(w, {"接口/错误码.md": "# Error codes\n\nE1042 order not found\nSee GET /v2/orders/{id}\nretry e1042 later\n"})
+    r = search.grep(w, "E1042", ignore_case=False)
+    assert [d["path"] for d in r["docs"]] == ["接口/错误码.md"] and r["docs"][0]["lines"] == [(3, "E1042 order not found")]
+    assert search.grep(w, "e1042")["docs"][0]["total"] == 2                     # 默认忽略大小写
+    assert search.grep(w, "/v2/orders/{id}")["docs"]                            # 特殊字符按原文
+    assert search.grep(w, r"E\d{4}", regex=True)["docs"][0]["total"] == 2
+    assert search.grep(w, "E1042", folder="订单")["docs"] == []
+    with pytest.raises(ValueError):
+        search.grep(w, "(", regex=True)
+
+
+def test_english_search(w):
+    seed(w, {"guides/refund.md": "# Refund policy\n\n## Cancellation\nOrders can be cancelled within 7 days.\n",
+             "guides/shipping.md": "# Shipping\n\nLabels are printed at the warehouse.\n"})
+    assert search.search(w, "order cancellation")[0]["path"] == "guides/refund.md"   # orders ↔ order
+    assert search.search(w, "label printing", per_doc=True)[0]["path"] == "guides/shipping.md"

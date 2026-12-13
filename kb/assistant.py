@@ -11,6 +11,7 @@ from . import workspace as ws
 ASK_SYSTEM = """\
 你是企业知识库的问答助手。依据知识库和(如果提供了工具)实时数据回答:
 - 先看给你的<检索到的库内片段>;不够就用 search_kb 换关键词再检索,或用 read_doc / read_attachment 读全文。
+  订单号、错误码、接口路径、配置项、英文专有名词这类要原样匹配的,用 grep_kb。
   需要翻很多文档的独立子问题,可以用 delegate 交给子 agent。
 - 问的是具体数据(某笔订单、某个数量、最近的记录)时,用 sql_query 查数据库;问系统接口的行为或实时状态时,
   用 api_find 找接口、api_get 调用。需要统计分析(分布、趋势、同比环比、相关性、分组汇总)时用 run_python:
@@ -33,7 +34,7 @@ ASK_USER = "<检索到的库内片段>\n{context}\n</检索到的库内片段>\n
 
 DOC_SYSTEM = """\
 你在帮助团队就一篇知识文档答疑、讨论。当前文档:{path}(标题:{title})
-- 基于文档内容回答;文档里没有的可以用 search_kb / read_doc 查知识库其他文档,引用时标 [来源 N];
+- 基于文档内容回答;文档里没有的可以用 search_kb(按意思)/ grep_kb(按原文)/ read_doc 查知识库其他文档,引用时标 [来源 N];
   需要实时数据时可以用 sql_query(只读查库)、api_find / api_get(只读调接口)、run_python(沙箱里做统计分析),
   并写明数据来自实时查询。
 - 不确定就直说,别编。中文,简洁。
