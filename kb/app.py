@@ -102,7 +102,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                         f"你的验证码是 {code},{auth.CODE_TTL // 60} 分钟内有效。\n如果不是你本人操作,请忽略这封邮件。")
         except Exception as e:  # noqa: BLE001 —— 发信失败不能留下一个用户收不到的码
             auth.drop_code(root, email)
-            raise HTTPException(502, f"验证码发送失败:{type(e).__name__}") from e
+            raise HTTPException(502, f"验证码发送失败:{type(e).__name__} {str(e)[:200]}".strip()) from e
         return {"ok": True, "ttl": auth.CODE_TTL, "cooldown": auth.CODE_COOLDOWN}
 
     @app.post("/api/register")

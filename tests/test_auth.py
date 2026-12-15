@@ -94,3 +94,25 @@ def test_email_code(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(auth.time, "time", lambda: now + 200 + auth.CODE_TTL + 1)
     with pytest.raises(ValueError, match="过期"):
         auth.check_code(tmp_path, e, code)
+
+
+def test_mailer_falls_back_when_port_and_encryption_mismatch(monkeypatch):
+    import smtplib
+    from types import SimpleNamespace
+    from kb import mailer
+    used = []
+
+    class Conn:
+        def __init__(self, kind, *a, **k): self.kind = kind
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self, **k):
+            if self.kind == "plain":             # 这台服务器其实只认 SSL:明文连上就被踢
+                raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+        def login(self, *a): pass
+        def send_message(self, m): used.append(self.kind)
+    monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: Conn("plain"))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: Conn("ssl"))
+    cfg = SimpleNamespace(smtp_host="h", smtp_port=587, smtp_user="u@x.com", smtp_password="p", smtp_from="")
+    mailer.send(cfg, "a@x.com", "s", "b")
+    assert used == ["ssl"]
