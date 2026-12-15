@@ -6,7 +6,8 @@
 <title>企业知识库平台</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- 字体异步加载:Google 字体在国内慢/被墙,同步加载会卡住整页渲染;加载前用系统字体 -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
   /* 宇宙玻璃(cosmic glassmorphism):近黑深空 #02040a + 双星云辉光 + 半透玻璃面 + indigo/violet 强调 */
   :root { --side-w:300px; --rail-w:360px; }   /* 两侧栏宽度,可拖拽调整 + 持久化 */
@@ -317,6 +318,7 @@
   .menu-pop div:hover { background:color-mix(in srgb,var(--acc) 15%,transparent); }
   /* 登录页:银河实景 + 玻璃卡片 */
   body.authed #lxRoot { display:none; }
+  body.booting > :not(#lxRoot):not(#toast) { visibility:hidden; }   /* 还不知道登没登录:先什么都不画,免得闪出空壳 */
   @property --lxa { syntax:'<angle>'; initial-value:0deg; inherits:false; }
   .lx { position:fixed; inset:0; z-index:45; overflow:auto; color:#e9edf6; background:#03040a;
         font-family:"Inter",system-ui,sans-serif; display:flex; }
@@ -413,7 +415,7 @@
   .msrc { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <h1 onclick="goHome()" style="cursor:pointer" title="回到知识星空">企业知识库平台</h1>
   <span class="spacer"></span>
@@ -499,6 +501,7 @@ function shortTime(s){ if(!s) return ""; const [d,t]=s.split(" "), today=new Dat
 // ---------- 启动 / 登录 ----------
 async function boot(){
   state = await api("/api/state");
+  document.body.classList.remove("booting");
   if(!state.authenticated) return renderLogin();
   const m=document.querySelector('main'); m.style.gridTemplateColumns="";
   $("#whoami").textContent = "👤 "+state.user+" ("+(ROLE_LABEL[state.role]||state.role)+")";
@@ -992,7 +995,7 @@ function mdToHtml(md){
 function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.textContent = t==="light"?"🌙":"☀️"; }
 function toggleTheme(){ applyTheme((document.documentElement.getAttribute("data-theme")||"dark")==="dark"?"light":"dark"); }
 applyTheme(localStorage.getItem("kb-theme")||"dark");
-boot().catch(e=>{ document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${esc(e.message)}</p>`; });
+boot().catch(e=>{ document.body.classList.remove("booting"); document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${esc(e.message)}</p>`; });
 </script>
 </body>
 </html>
