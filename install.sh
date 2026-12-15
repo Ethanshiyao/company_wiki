@@ -34,7 +34,7 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 step() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 as_kb() { runuser -u "$KB_USER" -- env -C "$KB_DIR" HOME="$KB_HOME" "$@"; }
-envval() { [ -f "$KB_DIR/.env" ] && grep -E "^$1=" "$KB_DIR/.env" | tail -1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true; }
+envval() { [ -f "$KB_DIR/.env" ] && grep -E "^$1=" "$KB_DIR/.env" | head -1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true; }
 
 # 整个流程包在函数里:bash 先读完再执行,脚本自己被 git 更新也不会读到半截
 main() {
