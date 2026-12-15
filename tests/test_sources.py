@@ -274,3 +274,12 @@ def test_api_folder_named_from_config_and_renamed_cleanly(root, monkeypatch, api
     tree = docs.tree(w)
     assert "系统/接口/旧名" not in tree["folders"] and "系统/接口/订单服务" in tree["folders"]
     assert "人工:订单状态 9 表示作废" in docs.get(w, "系统/接口/订单服务/订单.md")["body"]
+
+
+def test_scheduler_waits_unless_sources_changed(root, api, monkeypatch):
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); monkeypatch.setattr(sqltool, "configured", lambda: False)
+    K.boot(config.load("headless", root)); w = ws.Workspace(root)
+    refresh.run(w)
+    assert refresh._get_raw(w, "refresh_sig") == refresh._sources_sig()          # 没改配置:重启后等满间隔
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"WMS={api}"); K.boot(config.load("headless", root))
+    assert refresh._get_raw(w, "refresh_sig") != refresh._sources_sig()          # 改了接口地址/名字:重启后立刻刷新

@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -182,9 +183,22 @@ def _set(w, k: str, v) -> None:
         w.db.q("INSERT INTO kb_settings (k, v) VALUES (?, ?)", (k, str(v)))
 
 
+def _get_raw(w, k: str) -> str | None:
+    r = w.db.one("SELECT v FROM kb_settings WHERE k = ?", (k,))
+    return r[0] if r else None
+
+
 def _get(w, k: str):
     r = w.db.one("SELECT v FROM kb_settings WHERE k = ?", (k,))
     return int(float(r[0])) if r else None
+
+
+def _sources_sig() -> str:
+    """数据源配置的指纹(只存哈希,不存连接串):改了 .env 里的接口地址/数据库,重启后立刻刷新,不等满间隔。"""
+    c = K.current().cfg
+    raw = [getattr(c, "openapi_urls", "") or "", getattr(c, "mysql_dsn", "") or "",
+           *(os.environ.get(k, "") for k in ("DB_HOST", "DB_PORT", "DB_USER", "DB_NAME"))]
+    return hashlib.sha256("\x00".join(raw).encode()).hexdigest()[:16]
 
 
 def status(w: ws.Workspace) -> dict:
@@ -302,6 +316,7 @@ def _run(w: ws.Workspace) -> dict:
                 w.db.q("DELETE FROM kb_folders WHERE path = ?", (f,))
                 removed.append(f + "/"); w.db.bump()
     _set(w, "refresh_last_at", int(time.time()))
+    _set(w, "refresh_sig", _sources_sig())
     return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
@@ -318,16 +333,16 @@ def start_scheduler(w: ws.Workspace) -> threading.Thread | None:
 
     def loop():
         last = _get(w, "refresh_last_at")          # 记在库里:重启/更新服务不会提前多跑一轮
-        if last:
+        if last and _get_raw(w, "refresh_sig") == _sources_sig():     # 数据源配置改过就立刻跑
             time.sleep(max(0, last + hours * 3600 - time.time()))
         while True:
             try:
                 r = run(w)
-            except Busy:
-                r = None
-                if r and (r["changed"] or r["removed"] or r["errors"]):
+                if r["changed"] or r["removed"] or r["errors"]:
                     print(f"[refresh] 更新 {len(r['changed'])} 删除 {len(r['removed'])} 解读 {r['interpreted']} "
                           f"待解读 {r['pending']} 错误 {r['errors'][:5]}")
+            except Busy:
+                pass
             except Exception as e:  # noqa: BLE001 — 定时任务不能因一次失败就停
                 print(f"[refresh] 失败: {type(e).__name__}: {e}")
             time.sleep(hours * 3600)
