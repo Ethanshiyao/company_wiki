@@ -49,7 +49,7 @@ def cmd_refresh(args) -> int:
         print("没有配置数据源:设 DB_HOST(或 KB_MYSQL_DSN)和 / 或 KB_OPENAPI_URLS")
         return 1
     r = refresh.run(ws.discover())
-    print(f"更新 {len(r['changed'])} 篇,删除 {len(r['removed'])} 篇")
+    print(f"更新 {len(r['changed'])} 篇,删除 {len(r['removed'])} 篇,解读 {r['interpreted']} 篇")
     for e in r["errors"]:
         print("  错误:", e)
     return 1 if r["errors"] else 0

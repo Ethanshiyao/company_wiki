@@ -193,6 +193,12 @@ def upsert(w: ws.Workspace, rel: str, title: str, body: str, user: str, msg: str
         return True
 
 
+def replace_body(w: ws.Workspace, rel: str, body: str) -> None:
+    """只改当前内容、不记版本(自动刷新时只有 AI 解读变了用;历史里留的是上一个有实质变化的版本)。"""
+    w.db.q("UPDATE kb_docs SET body = ? WHERE path = ? AND live = 1", (body, _clean(rel, doc=True)))
+    w.db.bump()
+
+
 def save(w: ws.Workspace, rel: str, body: str, base_hash: str, user: str) -> dict:
     """保存正文。base_hash 不是当前版本 → Conflict。"""
     rev = _update(w, rel, user, "编辑", body=body, base_hash=base_hash)

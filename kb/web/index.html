@@ -513,6 +513,7 @@ async function boot(){
   $("#usersBtn").style.display = admin ? "" : "none";
   const pill=$("#llmPill"); pill.style.display = admin ? "" : "none";
   pill.className="pill "+(state.llm_available?"on":"off"); pill.textContent = state.llm_available ? "LLM ✓" : "LLM 未接入";
+  clearInterval(refreshPoll); if(admin){ pollRefresh(); refreshPoll = setInterval(pollRefresh, 15000); }
   await loadTree();
   _lastVersion = await _fetchVersion();
   if(cur) await openDoc(cur.path); else await showHome();
@@ -556,7 +557,7 @@ function renderLogin(){
    </div><div class="lx-credit">Milky Way · ESO/S. Brunier</div></div>`;
   setTimeout(() => $("#lu") && $("#lu").focus(), 50);
   $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
-  $("#usersBtn").style.display="none"; $("#llmPill").style.display="none"; $("#apiPill").style.display="none";
+  clearInterval(refreshPoll); $("#usersBtn").style.display="none"; $("#llmPill").style.display="none"; $("#apiPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
 }
 async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,password:$("#lp").value}); boot(); }catch(e){ toast(e.message,false); } }
@@ -943,11 +944,26 @@ async function openKey(){
     · 自动刷新:${ds.refresh_hours>0 ? '每 '+ds.refresh_hours+' 小时' : '关'} · 发给模型前脱敏:${ds.redaction_enforce?'开':'只记录'}</div>
   <p class="hint">在服务端 .env 里配 <code>KB_MYSQL_DSN</code>、<code>KB_OPENAPI_URLS</code>、<code>KB_API_TOKEN</code>。配好后所有人提问时 AI 都能只读查库、调 GET 接口;
     表结构和接口清单会自动生成到「系统/」文件夹。</p>
-  <div class="modalfoot"><span class="hint" id="refreshOut" style="flex:1"></span>
+  <div class="modalfoot"><span class="hint" id="refreshOut" style="flex:1">${refreshLine(ds.refresh)}</span>
     <button ${ds.mysql||(ds.openapi||[]).length?'':'disabled'} onclick="refreshNow()">🔄 立即刷新「系统/」文档</button></div>`); }
-async function refreshNow(){ $("#refreshOut").textContent="刷新中…";
-  try{ const r=await post("/api/refresh",{}, "刷新数据源文档"); $("#refreshOut").textContent=`更新 ${r.changed.length} 篇,删除 ${r.removed.length} 篇`+(r.errors.length?`;错误:${r.errors.join("; ")}`:"");
-    await loadTree(); refreshHome(); }catch(e){ $("#refreshOut").textContent=e.message; } }
+// ---------- 「系统/」文档刷新与 AI 解读的进度(管理员的 LLM 徽章) ----------
+let refreshPoll = null, refreshWasRunning = false;
+const fmtTs = s => s ? new Date(s*1000).toLocaleString("zh-CN",{hour12:false}).slice(0,16) : "—";
+function refreshLine(r){
+  if(!r) return "";
+  if(r.running) return r.phase==="解读中" ? `正在解读 ${r.done} / ${r.total} 篇…` : `正在刷新(${r.phase||"准备"})…`;
+  return `上次解读:${fmtTs(r.last_interp)} · 上次刷新:${fmtTs(r.last_refresh)} · ${r.next_refresh ? '下次刷新:约 '+fmtTs(r.next_refresh) : '自动刷新:关'}`; }
+async function pollRefresh(){
+  const ds = await api("/api/datasources").catch(()=>null); if(!ds) return;
+  const r = ds.refresh || {}, pill = $("#llmPill");
+  pill.textContent = (state.llm_available ? "LLM ✓" : "LLM 未接入") + (r.running ? (r.phase==="解读中" ? ` · 解读中 ${r.done}/${r.total}` : " · 刷新中") : "");
+  if($("#refreshOut")) $("#refreshOut").textContent = refreshLine(r);
+  if(refreshWasRunning && !r.running){ await loadTree(); refreshHome(); }
+  refreshWasRunning = !!r.running; return r; }
+async function refreshNow(){
+  try{ await post("/api/refresh",{}, "刷新数据源文档"); }catch(e){ $("#refreshOut").textContent=e.message; return; }
+  $("#refreshOut").textContent = "已开始,在后台进行…";
+  clearInterval(refreshPoll); refreshPoll = setInterval(pollRefresh, 3000); setTimeout(()=>{ clearInterval(refreshPoll); refreshPoll = setInterval(pollRefresh, 15000); }, 60000); }
 async function setKey(){ const key=$("#apikey").value.trim(); if(!key) return;
   const j=await post("/api/apikey",{key}, "验证中"); state.llm_available=j.llm_available; closeModal(); boot(); toast(j.llm_available?"已接入 ✓":"key 似乎无效", j.llm_available); }
 async function checkKey(){ try{ const j=await api("/api/llm/check");

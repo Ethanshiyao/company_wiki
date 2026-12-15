@@ -325,11 +325,21 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def datasources(user: str = Depends(current_user)):
         c = kernel.cfg
         return {"mysql": sqltool.configured(), "openapi": apitool.urls(), "refresh_hours": c.refresh_hours,
-                "redaction_enforce": c.redaction_enforce}
+                "redaction_enforce": c.redaction_enforce, "refresh": refresh.status(w)}
 
     @app.post("/api/refresh")
     def refresh_now(user: str = Depends(current_user)):
-        return refresh.run(w)
+        """后台跑(全量解读要几十分钟,不能挂着请求);进度看 /api/datasources 的 refresh。"""
+        if refresh.STATUS["running"]:
+            raise HTTPException(409, "正在刷新中,稍后再试")
+
+        def bg():
+            try:
+                refresh.run(w)
+            except Exception as e:  # noqa: BLE001
+                print(f"[refresh] 失败: {type(e).__name__}: {e}")
+        threading.Thread(target=bg, name="kb-refresh-now", daemon=True).start()
+        return {"started": True}
 
     @app.on_event("startup")
     def _start_refresh():

@@ -3,8 +3,7 @@
   * 系统/数据库/<表>.md       来自 information_schema(列、类型、键、注释)
   * 系统/接口/<系统>/<标签>.md  来自各 OpenAPI 规格(全部方法都列,标出哪些 AI 能直接调)
 结构部分确定性生成;「AI 解读」由模型结合结构、相关接口/表、人工补充和业务文档写成,
-输入变了(输入指纹记在文中)就在下次刷新时重写,所以人一纠正,相关的表和接口下次刷新就按纠正重新理解;
-另外每 interpret_hours 小时(默认 24)不管变没变全部重读一遍。
+只有输入变了(输入指纹记在文中)才在下次刷新时重写,所以人一纠正,相关的表和接口下次刷新就按纠正重新理解。
 内容不变就不提交,所以定时跑不会刷出空提交。表/接口没了,对应文档删掉(进回收站)。
 某个数据源这次拉取失败 → 只跳过它,不删它已有的文档。
 """
@@ -167,7 +166,47 @@ def _interpret(title: str, body: str, inp: dict) -> str:
     return llm.complete(INTERP_SYSTEM, "\n\n".join(parts), effort="low", max_tokens=1500, purpose="interpret").strip()
 
 
+# 进度(给「LLM」徽章看)。ponytail: 只在本进程内可见;CLI 另起进程跑的 kb refresh 看不到进度,只看得到完成时间
+STATUS = {"running": False, "phase": "", "done": 0, "total": 0, "started": 0}
+_LOCK = threading.Lock()
+_TICK = threading.Lock()
+
+
+class Busy(RuntimeError):
+    pass
+
+
+def _set(w, k: str, v) -> None:
+    with w.db.tx():
+        w.db.q("DELETE FROM kb_settings WHERE k = ?", (k,))
+        w.db.q("INSERT INTO kb_settings (k, v) VALUES (?, ?)", (k, str(v)))
+
+
+def _get(w, k: str):
+    r = w.db.one("SELECT v FROM kb_settings WHERE k = ?", (k,))
+    return int(float(r[0])) if r else None
+
+
+def status(w: ws.Workspace) -> dict:
+    hours = float(getattr(K.current().cfg, "refresh_hours", 0) or 0)
+    last = _get(w, "refresh_last_at")
+    return {**STATUS, "last_refresh": last, "last_interp": _get(w, "interp_last_at"),
+            "next_refresh": int(last + hours * 3600) if last and hours > 0 else None}
+
+
 def run(w: ws.Workspace) -> dict:
+    """同一进程里同时只跑一个;已经在跑就抛 Busy。"""
+    if not _LOCK.acquire(blocking=False):
+        raise Busy("正在刷新中,稍后再试")
+    STATUS.update(running=True, phase="同步结构", done=0, total=0, started=int(time.time()))
+    try:
+        return _run(w)
+    finally:
+        STATUS.update(running=False, phase="")
+        _LOCK.release()
+
+
+def _run(w: ws.Workspace) -> dict:
     wanted, managed, errors = {}, [], []
     if sqltool.configured():
         try:
@@ -205,14 +244,12 @@ def run(w: ws.Workspace) -> dict:
         mark = hashlib.sha256(json.dumps([body, inp], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
         plan[rel] = (inp, mark)
 
-    # 每 interpret_hours 小时全部重读一遍;其余轮次只重读输入变了的(人工补充、结构、相关文档变了)。有人工补充的排前面
-    every = float(getattr(K.current().cfg, "interpret_hours", 0) or 0)
-    last = w.db.one("SELECT v FROM kb_settings WHERE k = 'interp_full_at'")
-    full = every > 0 and (not last or time.time() - float(last[0]) >= every * 3600)
-    todo = sorted((r for r, (_, mark) in plan.items() if full or prev.get(r, ("", ""))[1] != mark),
+    # 只重读输入变了的(人工补充、结构、相关文档变了;第一次就是全部)。有人工补充的排前面
+    todo = sorted((r for r, (_, mark) in plan.items() if prev.get(r, ("", ""))[1] != mark),
                   key=lambda r: (not plan[r][0]["own"], not plan[r][0]["related"], r))
     fresh: dict[str, str] = {}
     if todo and llm.available():
+        STATUS.update(phase="解读中", total=len(todo))
         tok = K.CALL_CTX.set(K.CallCtx(user=AUTHOR, role="admin", origin="system"))
         try:
             def one(rel):
@@ -221,16 +258,18 @@ def run(w: ws.Workspace) -> dict:
                 except Exception as e:  # noqa: BLE001 — 一张表解读失败不影响别的,下轮再试
                     errors.append(f"解读 {rel}: {type(e).__name__}: {e}")
                     return rel, ""
+                finally:
+                    with _TICK:
+                        STATUS["done"] += 1
             with ThreadPoolExecutor(4) as pool:
                 futs = [pool.submit(contextvars.copy_context().run, one, r) for r in todo]
                 fresh = {r: t for r, t in (f.result() for f in futs) if t}
         finally:
             K.CALL_CTX.reset(tok)
-        if full:                                # 记在库里:服务重启/更新不会多跑一遍全量
-            with w.db.tx():
-                w.db.q("DELETE FROM kb_settings WHERE k = 'interp_full_at'")
-                w.db.q("INSERT INTO kb_settings (k, v) VALUES ('interp_full_at', ?)", (str(int(time.time())),))
+        if fresh:
+            _set(w, "interp_last_at", int(time.time()))
 
+    STATUS.update(phase="写入")
     changed, removed = [], []
     for rel, (title, src, body) in wanted.items():
         if rel in fresh:
@@ -238,13 +277,18 @@ def run(w: ws.Workspace) -> dict:
         else:                                   # 没轮到 / 模型不可用:沿用旧解读和旧指纹,下轮再做
             interp, mark = prev.get(rel, ("", ""))
         full = _compose(title, src, body, interp, mark, manual.get(rel, ""))
-        if docs.upsert(w, rel, title, full, AUTHOR, "自动刷新数据源文档"):
+        old = olds.get(rel)
+        if old is not None and old != full and INTERP_RE.sub("", old) == INTERP_RE.sub("", full):
+            docs.replace_body(w, rel, full)     # 只有 AI 解读变了:更新内容,不新增版本
+            changed.append(rel)
+        elif docs.upsert(w, rel, title, full, AUTHOR, "自动刷新数据源文档"):
             changed.append(rel)
     for rel, _, _ in docs.all_docs(w, with_body=False):
         if rel not in wanted and any(rel.startswith(f + "/") for f in managed):
             docs.delete(w, rel, AUTHOR)
             removed.append(rel)
-    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh), "full": full,
+    _set(w, "refresh_last_at", int(time.time()))
+    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
 
@@ -259,10 +303,15 @@ def start_scheduler(w: ws.Workspace) -> threading.Thread | None:
         return None
 
     def loop():
+        last = _get(w, "refresh_last_at")          # 记在库里:重启/更新服务不会提前多跑一轮
+        if last:
+            time.sleep(max(0, last + hours * 3600 - time.time()))
         while True:
             try:
                 r = run(w)
-                if r["changed"] or r["removed"] or r["errors"]:
+            except Busy:
+                r = None
+                if r and (r["changed"] or r["removed"] or r["errors"]):
                     print(f"[refresh] 更新 {len(r['changed'])} 删除 {len(r['removed'])} 解读 {r['interpreted']} "
                           f"待解读 {r['pending']} 错误 {r['errors'][:5]}")
             except Exception as e:  # noqa: BLE001 — 定时任务不能因一次失败就停

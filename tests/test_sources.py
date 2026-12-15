@@ -142,19 +142,16 @@ def test_refresh_interprets_and_reinterprets_after_human_correction(root, api, m
     assert "GET /orders/{id}" in next(c for c in calls if c.startswith("## 对象\n表 shop.orders"))      # 表的解读带上了相关接口
     assert "## AI 解读\n\n订单主表(推测)" in docs.get(w, T)["body"]
     calls.clear()
-    assert refresh.run(w)["interpreted"] == 0 and not calls                            # 输入没变、没到 24 小时:不调模型
-    real = refresh.time.time
-    monkeypatch.setattr(refresh.time, "time", lambda: real() + 25 * 3600)
-    r = refresh.run(w)
-    assert r["full"] and r["interpreted"] == 2                                         # 满 24 小时:全部重读
-    monkeypatch.setattr(refresh.time, "time", real)
-    calls.clear()
+    assert refresh.run(w)["interpreted"] == 0 and not calls                            # 输入没变:不调模型
+    st = refresh.status(w)
+    assert not st["running"] and st["last_interp"] and st["next_refresh"] - st["last_refresh"] == 24 * 3600
     d = docs.get(w, T)                                                                 # 人纠正:status=9 是已作废
     docs.save(w, T, d["body"] + "\n## 人工补充\norders.status=9 表示已作废,不计营收\n", d["content_hash"], "tom")
     r = refresh.run(w)
     assert r["interpreted"] == 2 and all("已作废" in c for c in calls)                  # 这张表和相关接口都按纠正重新解读
     t, a = docs.get(w, T)["body"], docs.get(w, A)["body"]
     assert "按人工补充:9 = 已作废" in t and "按人工补充:9 = 已作废" in a
+    assert len(docs.get(w, A)["history"]) == 1                                         # 接口文档只是解读变了:不新增版本
     assert t.rstrip().endswith("不计营收") and t.count("<!-- kb:interp") == 1
     K.current().provide("model", type("Down", (Fake,), {"available": lambda self: False})(), replace=True)
     d = docs.get(w, T)
