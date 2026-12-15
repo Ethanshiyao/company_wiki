@@ -440,22 +440,34 @@ function renderLogin(){
   $("#sideBody").innerHTML = ""; $("#rail").innerHTML="";
   $("#content").innerHTML = `<div class="loginwrap"><div class="logincard">
     <div class="loginlogo"><span class="mark">📚</span> 企业知识库平台</div>
-    <p class="hint" style="margin:0 0 20px">文件夹 + Markdown · git 版本 · AI 问答与训练</p>
+    <p class="hint" style="margin:0 0 20px">文件夹 + Markdown · 版本历史 · AI 问答与训练</p>
     <div class="cptabs" style="margin-bottom:16px">
       <div class="cptab ${reg?'':'sel'}" onclick="authMode='login';renderLogin()">登录</div>
       <div class="cptab ${reg?'sel':''}" onclick="authMode='register';renderLogin()">注册</div></div>
-    <label class="hint">用户名</label><input class="txt" id="lu" placeholder="用户名" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
-    <label class="hint">密码</label><input class="txt" id="lp" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')${reg?'doRegister':'doLogin'}()">
-    ${reg?`<label class="hint">邀请码</label><input class="txt" id="lc" placeholder="邀请码" onkeydown="if(event.key==='Enter')doRegister()">`:''}
+    ${reg?`<label class="hint">公司邮箱</label><input class="txt" id="lu" type="email" placeholder="name@tolead.com" autocomplete="email">
+    <label class="hint">验证码</label><div class="row" style="gap:6px;flex-wrap:nowrap;margin:0">
+      <input class="txt" id="lc" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" style="flex:1;margin:0">
+      <button class="mini" id="codeBtn" style="flex:0 0 auto;align-self:stretch;padding:0 14px" onclick="sendCode()">获取验证码</button></div>
+    <label class="hint">设置密码</label><input class="txt" id="lp" type="password" placeholder="至少 8 位" autocomplete="new-password" onkeydown="if(event.key==='Enter')doRegister()">`
+    :`<label class="hint">账号</label><input class="txt" id="lu" placeholder="公司邮箱或用户名" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()">
+    <label class="hint">密码</label><input class="txt" id="lp" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">`}
     <button class="primary" style="width:100%;margin-top:10px;padding:11px" onclick="${reg?'doRegister':'doLogin'}()">${reg?'注册并进入':'登 录'}</button>
-    <p class="hint" style="margin-top:16px;text-align:center">${reg?'注册后是「使用者」:可查阅和提问;要修改知识,请管理员升为「训练者」。':'没有账号?切到「注册」,用邀请码自助开通。'}</p>
+    <p class="hint" style="margin-top:16px;text-align:center">${reg?'一个公司邮箱只能注册一个账号。注册后是「使用者」:可查阅和提问;要修改知识,请管理员升为「训练者」。':'没有账号?切到「注册」,用公司邮箱自助开通。'}</p>
   </div></div>`;
   $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
   $("#usersBtn").style.display="none"; $("#llmPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
 }
 async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,password:$("#lp").value}); boot(); }catch(e){ toast(e.message,false); } }
-async function doRegister(){ try{ await post("/api/register",{username:$("#lu").value,password:$("#lp").value,invite_code:$("#lc").value});
+let codeTimer = null;
+async function sendCode(){
+  const btn = $("#codeBtn"); if(btn.disabled) return;
+  try{ const j = await post("/api/register/code",{email:$("#lu").value}); toast("验证码已发送,请查收邮件 ✓");
+    let left = j.cooldown || 60; btn.disabled = true; clearInterval(codeTimer);
+    const tick = () => { btn.textContent = left>0 ? `${left} 秒后重发` : "获取验证码"; if(left--<=0){ btn.disabled=false; clearInterval(codeTimer); } };
+    tick(); codeTimer = setInterval(tick, 1000); $("#lc").focus();
+  }catch(e){ toast(e.message,false); } }
+async function doRegister(){ try{ await post("/api/register",{email:$("#lu").value,code:$("#lc").value,password:$("#lp").value});
   toast("注册成功 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
 async function logout(){ await post("/api/logout",{}); cur=null; leaveGalaxy(); boot(); }
 
@@ -781,12 +793,16 @@ async function openUsers(){
     <p class="hint">使用者:查阅、提问 · 训练者:另可编辑文档、让 AI 修改知识 · 管理员:另可管理账号。改角色立即生效。</p>
     ${j.users.map(u=>`<div class="row" style="margin:6px 0;flex-wrap:nowrap;gap:8px"><b style="flex:1">${esc(u.username)}</b>
       <select style="width:110px;flex:0 0 110px;margin:0" onchange="setUserRole('${sq(u.username)}',this.value)">${opts(u.role)}</select>
-      ${u.username===state.user?'<span style="width:52px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
+      <span class="hint" style="width:52px;text-align:right" title="当前有效的登录数">${u.sessions?u.sessions+' 处在线':''}</span>
+      ${u.sessions && u.username!==state.user?`<button class="mini" onclick="kickUser('${sq(u.username)}')">下线</button>`:'<span style="width:44px"></span>'}
+      ${u.username===state.user?'<span style="width:44px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
     <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新用户名" autocomplete="off" style="flex:1;margin:0">
       <input class="txt" id="nuPw" type="password" placeholder="初始密码" autocomplete="new-password" style="flex:1;margin:0">
       <select id="nuRole" style="width:110px;flex:0 0 110px;margin:0">${opts("viewer")}</select><button class="primary" onclick="addUser()">新建</button></div>`); }
 async function setUserRole(username, role){ try{ await post("/api/users",{username, role}); toast("已改为"+ROLE_LABEL[role]+" ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
 async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
+async function kickUser(username){ if(!await uiConfirm(`让「${username}」所有设备退出登录?账号保留,重新登录即可。`, {okText:"下线"})) return;
+  try{ const j = await post("/api/users/logout",{username}); toast(`已下线 ${j.revoked} 处 ✓`); }catch(e){ toast(e.message,false); } openUsers(); }
 async function delUser(username){ if(!await uiConfirm(`删除账号「${username}」?`, {okText:"删除", danger:true})) return;
   try{ await post("/api/users/delete",{username}); toast("已删除 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
 async function openKey(){

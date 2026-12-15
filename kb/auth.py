@@ -1,7 +1,8 @@
-"""账号与会话:标准库 pbkdf2 存密码、hmac 签 cookie,零额外依赖。
+"""账号与会话:标准库 pbkdf2 存密码;会话存服务器端,零额外依赖。
 
-账号在存储库 kb_users;cookie 签名密钥在 kb_settings('secret')(多台服务器共用),KB_SECRET 环境变量优先。
-函数仍收工作区 root,由它找到存储库。
+账号在 kb_users。登录发一个随机令牌放 cookie,库里只存它的 sha256(kb_auth_sessions):
+退出、删号、重设密码、管理员强制下线都能立即作废对应会话。没有签名密钥要保管。
+自助注册走公司邮箱验证码(kb_email_codes)。函数仍收工作区 root,由它找到存储库。
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
-import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -17,7 +18,8 @@ from pathlib import Path
 from . import store
 
 PBKDF2_ITERS = 200_000
-SESSION_TTL = 7 * 24 * 3600  # 7 days
+SESSION_TTL = 30 * 24 * 3600  # 30 天
+CODE_TTL, CODE_COOLDOWN, CODE_TRIES = 600, 60, 5   # 验证码 10 分钟有效、60 秒内不重发、最多试 5 次
 
 
 def _db(root: Path):
@@ -54,6 +56,7 @@ def add_user(root: Path, username: str, password: str, role: str = "viewer") -> 
         db.q("DELETE FROM kb_users WHERE username = ?", (username,))
         db.q("INSERT INTO kb_users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
              (username, hash_password(password), role, dt.datetime.now().replace(microsecond=0)))
+        db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))   # 重设密码 = 旧登录全部作废
 
 
 def verify_login(root: Path, username: str, password: str) -> str | None:
@@ -101,6 +104,7 @@ def delete_user(root: Path, username: str) -> None:
         if r[0] == "admin" and _admins(db) <= 1:
             raise ValueError("不能删除最后一个管理员")
         db.q("DELETE FROM kb_users WHERE username = ?", (username,))
+        db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))
 
 
 def has_users(root: Path) -> bool:
@@ -118,39 +122,89 @@ def ensure_default_admin(root: Path, username: str = "admin", password: str = "0
         add_user(root, username, password, role="admin")
 
 
-# --- sessions (signed cookie) -----------------------------------------------
+# --- sessions (server-side) -------------------------------------------------
 
-def _secret(root: Path) -> bytes:
-    env = os.environ.get("KB_SECRET")
-    if env:
-        return env.encode("utf-8")
-    db = _db(root)
-    r = db.one("SELECT v FROM kb_settings WHERE k = 'secret'")
-    if not r:
-        with db.tx():
-            if not db.one("SELECT 1 FROM kb_settings WHERE k = 'secret'"):
-                db.q("INSERT INTO kb_settings (k, v) VALUES ('secret', ?)", (secrets.token_hex(32),))
-        r = db.one("SELECT v FROM kb_settings WHERE k = 'secret'")
-    return r[0].encode("utf-8")
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def make_token(root: Path, username: str, ttl: int = SESSION_TTL) -> str:
-    expiry = int(time.time()) + ttl
-    payload = f"{username}.{expiry}"
-    sig = hmac.new(_secret(root), payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"{payload}.{sig}"
+    token, now = secrets.token_urlsafe(32), int(time.time())
+    db = _db(root)
+    with db.tx():
+        db.q("DELETE FROM kb_auth_sessions WHERE expires_at < ?", (now,))      # 顺手清过期的
+        db.q("INSERT INTO kb_auth_sessions (token_hash, username, created_at, expires_at) VALUES (?, ?, ?, ?)",
+             (_sha(token), username, now, now + ttl))
+    return token
 
 
 def verify_token(root: Path, token: str) -> str | None:
-    """Return the username if the token is valid and unexpired, else None."""
-    try:
-        username, expiry, sig = token.rsplit(".", 2)
-    except (ValueError, AttributeError):
+    """令牌有效且没过期 → 用户名;否则 None。"""
+    if not token:
         return None
-    payload = f"{username}.{expiry}"
-    expected = hmac.new(_secret(root), payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, expected):
-        return None
-    if int(expiry) < time.time():
-        return None
-    return username
+    r = _db(root).one("SELECT username, expires_at FROM kb_auth_sessions WHERE token_hash = ?", (_sha(token),))
+    return r[0] if r and r[1] >= time.time() else None
+
+
+def revoke_token(root: Path, token: str) -> None:
+    if token:
+        _db(root).q("DELETE FROM kb_auth_sessions WHERE token_hash = ?", (_sha(token),))
+
+
+def revoke_user(root: Path, username: str) -> int:
+    """强制下线:作废这个人的全部登录。返回作废了几个。"""
+    db = _db(root)
+    n = db.one("SELECT COUNT(*) FROM kb_auth_sessions WHERE username = ?", (username,))[0]
+    db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))
+    return n
+
+
+def active_sessions(root: Path) -> dict:
+    now = int(time.time())
+    return dict(_db(root).q("SELECT username, COUNT(*) FROM kb_auth_sessions WHERE expires_at >= ? GROUP BY username", (now,)))
+
+
+# --- 公司邮箱注册 -------------------------------------------------------------
+
+def normalize_email(email: str, domain: str) -> str:
+    """小写、去空格;不是 @domain 的邮箱抛 ValueError。"""
+    e = (email or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9._%+-]+@" + re.escape(domain.lower()), e):
+        raise ValueError(f"请使用公司邮箱(@{domain})")
+    return e
+
+
+def issue_code(root: Path, email: str) -> str:
+    """生成 6 位验证码(库里只存哈希)。60 秒内重复申请抛 ValueError。"""
+    db, now = _db(root), int(time.time())
+    code = f"{secrets.randbelow(10**6):06d}"
+    with db.tx():
+        r = db.one("SELECT sent_at FROM kb_email_codes WHERE email = ?" + db.for_update(), (email,))
+        if r and now - r[0] < CODE_COOLDOWN:
+            raise ValueError(f"验证码已发送,请 {CODE_COOLDOWN - (now - r[0])} 秒后再试")
+        db.q("DELETE FROM kb_email_codes WHERE email = ?", (email,))
+        db.q("INSERT INTO kb_email_codes (email, code_hash, sent_at, expires_at, attempts) VALUES (?, ?, ?, ?, 0)",
+             (email, _sha(email + ":" + code), now, now + CODE_TTL))
+    return code
+
+
+def drop_code(root: Path, email: str) -> None:
+    _db(root).q("DELETE FROM kb_email_codes WHERE email = ?", (email,))
+
+
+def check_code(root: Path, email: str, code: str) -> None:
+    """对了就作废这条验证码;不对 / 过期 / 试太多次抛 ValueError。"""
+    db, now, err = _db(root), int(time.time()), None
+    with db.tx():
+        r = db.one("SELECT code_hash, expires_at, attempts FROM kb_email_codes WHERE email = ?" + db.for_update(), (email,))
+        if not r or r[1] < now:
+            err = "验证码已过期,请重新获取"
+        elif r[2] >= CODE_TRIES:
+            err = "错误次数过多,请重新获取验证码"
+        elif not hmac.compare_digest(r[0], _sha(email + ":" + (code or "").strip())):
+            db.q("UPDATE kb_email_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
+            err = f"验证码不正确(还可以试 {CODE_TRIES - r[2] - 1} 次)"
+        else:
+            db.q("DELETE FROM kb_email_codes WHERE email = ?", (email,))
+    if err:   # 出了事务再抛:在事务里抛会把上面的「错误次数 +1」一起回滚,限次就形同虚设
+        raise ValueError(err)

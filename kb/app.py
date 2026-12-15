@@ -17,7 +17,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import apitool, assistant, auth, config, docs, llm, permissions, refresh, search, sqltool
+from . import apitool, assistant, auth, config, docs, llm, mailer, permissions, refresh, search, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -67,8 +67,10 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return FileResponse(p, headers={"Cache-Control": "no-cache"})   # 按扩展名推断类型(js / jpg)
 
     # --- 账号 ---
-    def _login(response: Response, user: str) -> None:
-        response.set_cookie(COOKIE, auth.make_token(root, user), httponly=True, samesite="lax", max_age=auth.SESSION_TTL)
+    def _login(request: Request, response: Response, user: str) -> None:
+        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"   # nginx 后面也认
+        response.set_cookie(COOKIE, auth.make_token(root, user), httponly=True, samesite="lax",
+                            secure=https, max_age=auth.SESSION_TTL)
 
     @app.get("/api/state")
     def state(request: Request):
@@ -78,30 +80,53 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return {"authenticated": bool(user), "user": user, "role": role,
                 "caps": permissions.caps(role) if user else [], "llm_available": llm.available()}
 
+    def _email(raw) -> str:
+        e = auth.normalize_email(raw, cfg.email_domain)      # 不是公司邮箱 → ValueError → 400
+        if auth.user_exists(root, e):
+            raise HTTPException(409, "这个邮箱已经注册过,请直接登录")   # 一个邮箱只能注册一个账号
+        return e
+
+    @app.post("/api/register/code")
+    def register_code(body: dict = Body(...)):
+        """给公司邮箱发 6 位验证码。"""
+        if not mailer.configured(cfg):
+            raise HTTPException(503, "管理员还没有配置发信邮箱(KB_SMTP_*),暂时无法注册")
+        email = _email(body.get("email"))
+        code = auth.issue_code(root, email)
+        try:
+            mailer.send(cfg, email, "企业知识库注册验证码",
+                        f"你的验证码是 {code},{auth.CODE_TTL // 60} 分钟内有效。\n如果不是你本人操作,请忽略这封邮件。")
+        except Exception as e:  # noqa: BLE001 —— 发信失败不能留下一个用户收不到的码
+            auth.drop_code(root, email)
+            raise HTTPException(502, f"验证码发送失败:{type(e).__name__}") from e
+        return {"ok": True, "ttl": auth.CODE_TTL, "cooldown": auth.CODE_COOLDOWN}
+
     @app.post("/api/register")
-    def register(response: Response, body: dict = Body(...)):
-        """凭邀请码自助注册,默认是使用者(只读 + 问答)。"""
-        if (body.get("invite_code") or "").strip() != cfg.invite_code:
-            raise HTTPException(403, "邀请码不正确")
-        name, pw = (body.get("username") or "").strip(), body.get("password") or ""
-        if not name or len(pw) < 4:
-            raise HTTPException(400, "用户名必填,密码至少 4 位")
-        if auth.user_exists(root, name):
-            raise HTTPException(409, f"用户名『{name}』已存在")
-        auth.add_user(root, name, pw, role="viewer")
-        _login(response, name)
-        return {"ok": True, "user": name, "role": "viewer"}
+    def register(request: Request, response: Response, body: dict = Body(...)):
+        """邮箱 + 验证码 + 密码注册;账号名就是邮箱,默认是使用者(只读 + 问答)。"""
+        email, pw = _email(body.get("email")), body.get("password") or ""
+        if len(pw) < 8:
+            raise HTTPException(400, "密码至少 8 位")
+        auth.check_code(root, email, body.get("code", ""))
+        if auth.user_exists(root, email):                     # 两个窗口同时注册
+            raise HTTPException(409, "这个邮箱已经注册过,请直接登录")
+        auth.add_user(root, email, pw, role="viewer")
+        _login(request, response, email)
+        return {"ok": True, "user": email, "role": "viewer"}
 
     @app.post("/api/login")
-    def login(response: Response, body: dict = Body(...)):
-        role = auth.verify_login(root, body.get("username", ""), body.get("password", ""))
+    def login(request: Request, response: Response, body: dict = Body(...)):
+        name = (body.get("username") or "").strip()
+        name = name.lower() if "@" in name else name           # 邮箱不分大小写
+        role = auth.verify_login(root, name, body.get("password", ""))
         if not role:
-            raise HTTPException(401, "用户名或密码错误")
-        _login(response, body["username"])
-        return {"ok": True, "user": body["username"], "role": role}
+            raise HTTPException(401, "账号或密码错误")
+        _login(request, response, name)
+        return {"ok": True, "user": name, "role": role}
 
     @app.post("/api/logout")
-    def logout(response: Response):
+    def logout(request: Request, response: Response):
+        auth.revoke_token(root, request.cookies.get(COOKIE))   # 服务器端作废,cookie 被人拿走也没用了
         response.delete_cookie(COOKIE)
         return {"ok": True}
 
@@ -288,13 +313,15 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/users")
     def users_list(user: str = Depends(current_user)):
-        return {"users": [{"username": n, "role": auth.norm_role(i.get("role"))}
+        online = auth.active_sessions(root)
+        return {"users": [{"username": n, "role": auth.norm_role(i.get("role")), "sessions": online.get(n, 0)}
                           for n, i in sorted(auth.load_users(root).items())]}
 
     @app.post("/api/users")
     def users_upsert(body: dict = Body(...), user: str = Depends(current_user)):
         """建账号(给 password)或改角色(只给 role)。"""
         name, role, pw = (body.get("username") or "").strip(), body.get("role") or "viewer", body.get("password") or ""
+        name = name.lower() if "@" in name else name           # 邮箱账号统一小写,防止大小写不同重复建号
         if not name:
             raise HTTPException(400, "用户名必填")
         if role not in permissions.ROLES:
@@ -306,6 +333,11 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
                 raise HTTPException(400, "新建账号需给密码(至少 4 位)")
             auth.add_user(root, name, pw, role=role)
         return {"ok": True, "username": name, "role": role}
+
+    @app.post("/api/users/logout")
+    def users_logout(body: dict = Body(...), user: str = Depends(current_user)):
+        """强制下线:作废这个账号的全部登录(账号保留,重新登录即可)。"""
+        return {"ok": True, "revoked": auth.revoke_user(root, body.get("username", ""))}
 
     @app.post("/api/users/delete")
     def users_delete(body: dict = Body(...), user: str = Depends(current_user)):

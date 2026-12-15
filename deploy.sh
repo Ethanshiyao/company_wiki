@@ -12,7 +12,7 @@
 #   KB_HOST       监听地址(默认 0.0.0.0)
 #   KB_PORT       端口(默认 8000)
 #   KB_VENV       虚拟环境目录(默认 .venv);KB_NO_VENV=1 则不建 venv
-#   ANTHROPIC_API_KEY / KB_SECRET  见 .env.example
+#   ANTHROPIC_API_KEY / DB_* / KB_SMTP_*  见 .env.example
 
 set -euo pipefail
 

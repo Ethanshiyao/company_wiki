@@ -14,7 +14,7 @@ RANK = {r: i for i, r in enumerate(ROLES)}
 
 # 无需登录的路由
 PUBLIC = {("GET", "/"), ("GET", "/vendor/{name}"), ("GET", "/api/state"),
-          ("POST", "/api/login"), ("POST", "/api/logout"), ("POST", "/api/register")}
+          ("POST", "/api/login"), ("POST", "/api/logout"), ("POST", "/api/register"), ("POST", "/api/register/code")}
 
 _READ = ["/api/me", "/api/tree", "/api/doc", "/api/diff", "/api/graph", "/api/search", "/api/version",
          "/api/attachment"]
@@ -24,7 +24,7 @@ _WRITE = ["/api/save", "/api/doc/new", "/api/doc/rename", "/api/doc/move", "/api
           "/api/attachment/upload", "/api/attachment/delete"]
 _WRITE_GET = ["/api/deleted"]
 _ADMIN_GET = ["/api/llm/check", "/api/users", "/api/config", "/api/datasources"]
-_ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/delete", "/api/refresh"]
+_ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/logout", "/api/users/delete", "/api/refresh"]
 
 ROUTE_MIN_ROLE: dict[tuple[str, str], str] = {
     **{("GET", p): "viewer" for p in _READ},

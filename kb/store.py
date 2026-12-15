@@ -49,6 +49,15 @@ _MYSQL_DDL = [
     """CREATE TABLE IF NOT EXISTS kb_settings (
         k VARCHAR(64) NOT NULL PRIMARY KEY, v TEXT NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS kb_auth_sessions (
+        token_hash CHAR(64) NOT NULL PRIMARY KEY, username VARCHAR(64) NOT NULL,
+        created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL,
+        KEY k_user (username)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS kb_email_codes (
+        email VARCHAR(191) NOT NULL PRIMARY KEY, code_hash CHAR(64) NOT NULL,
+        sent_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, attempts INT NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
     """CREATE TABLE IF NOT EXISTS kb_session_events (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, eid CHAR(32) NOT NULL,
         username VARCHAR(64) NOT NULL, session VARCHAR(191) NOT NULL, ts VARCHAR(32) NOT NULL,

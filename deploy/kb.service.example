@@ -29,7 +29,6 @@ Environment=KB_HOST=0.0.0.0
 Environment=KB_PORT=8000
 # 生产建议用 EnvironmentFile 注入密钥,而不是写在这里:
 #   Environment=ANTHROPIC_API_KEY=...
-#   Environment=KB_SECRET=...
 # EnvironmentFile=/etc/kb.env
 # 直接用 venv 里的 kb(deploy.sh setup 已安装)
 ExecStart=/srv/kb/.venv/bin/kb serve --host 0.0.0.0 --port 8000

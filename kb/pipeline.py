@@ -51,17 +51,10 @@ _KB_LOCAL = re.compile(r"\b([\w.\-]+)@kb\.local\b")   # 署名例外:保留用�
 
 def _secret_literals() -> list[str]:
     """已知密钥的实际值:字面精确剔除(正则兜形状,字面匹配兜已知值)。"""
-    vals = [os.environ.get(n, "") for n in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "KB_SECRET", "KB_API_TOKEN", "DB_PASSWORD")]
+    vals = [os.environ.get(n, "") for n in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "KB_SMTP_PASSWORD", "KB_API_TOKEN", "DB_PASSWORD")]
     k = K.current()
     if k.has("model"):
         vals.append(k.get("model")._api_key())
-    root = getattr(k.cfg, "workspace", None)
-    if root:
-        try:
-            r = store.for_root(root).one("SELECT v FROM kb_settings WHERE k = 'secret'")
-            vals.append(r[0] if r else "")
-        except Exception:  # noqa: BLE001 —— 还没建表时不阻塞模型调用
-            pass
     return [v for v in vals if len(v) >= 8]
 
 

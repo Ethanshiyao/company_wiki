@@ -35,18 +35,20 @@ DEFAULTS = {
     "sandbox": "docker",              # 统计分析沙箱:docker = 本机有 docker 就提供 run_python;off = 不提供
     "sandbox_image": "kb-sandbox:1",               # 表结构 / 接口清单文档的自动刷新间隔(小时);0 = 关
     "sql_mask": r"pass|pwd|secret|token|salt|id_?card|id_?no|identity|身份证|phone|mobile|tel$|mail|bank|card_?no|addr",
-    "invite_code": "200032",
+    "email_domain": "tolead.com",     # 只允许这个域名的邮箱自助注册
+    "smtp_host": "", "smtp_port": 465, "smtp_user": "", "smtp_password": "", "smtp_from": "",   # 发验证码;465 = SSL,587 = STARTTLS
     "admin_password": "0086",
     "api_key": "",                    # 仅 patch 层/环境变量;空 = 调用时读 ANTHROPIC_API_KEY
 }
 ENV = {   # 环境变量 → 配置键
     "KB_MODEL": "model", "KB_FALLBACK_MODEL": "fallback_model", "KB_CONTEXT_BUDGET": "context_budget", "KB_MAX_STEPS": "max_steps", "KB_REDACTION_ENFORCE": "redaction_enforce",
-    "KB_INVITE_CODE": "invite_code", "KB_ADMIN_PASSWORD": "admin_password",
+    "KB_EMAIL_DOMAIN": "email_domain", "KB_ADMIN_PASSWORD": "admin_password",
+    "KB_SMTP_HOST": "smtp_host", "KB_SMTP_PORT": "smtp_port", "KB_SMTP_USER": "smtp_user", "KB_SMTP_PASSWORD": "smtp_password", "KB_SMTP_FROM": "smtp_from",
     "KB_MYSQL_DSN": "mysql_dsn", "KB_OPENAPI_URLS": "openapi_urls", "KB_API_TOKEN": "api_token",
     "KB_REFRESH_HOURS": "refresh_hours", "KB_SQL_MASK": "sql_mask",
     "KB_SANDBOX": "sandbox", "KB_SANDBOX_IMAGE": "sandbox_image",
 }
-SECRET_KEYS = {"api_key", "admin_password", "invite_code", "mysql_dsn", "api_token"}
+SECRET_KEYS = {"api_key", "admin_password", "smtp_password", "mysql_dsn", "api_token"}
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,12 @@ class Config:
     plugins: list
     context_budget: int
     redaction_enforce: bool
-    invite_code: str
+    email_domain: str
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
     admin_password: str
     api_key: str
     mysql_dsn: str
@@ -104,6 +111,7 @@ def load(profile: str = "web", workspace: Path | None = None) -> Config:
     vals["redaction_enforce"] = _bool(vals["redaction_enforce"])
     vals["context_budget"] = int(vals["context_budget"])
     vals["max_steps"] = int(vals["max_steps"])
+    vals["smtp_port"] = int(vals["smtp_port"])
     vals["refresh_hours"] = float(vals["refresh_hours"])
     return Config(workspace=workspace, profile=profile, sources=src, **vals)
 

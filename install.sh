@@ -135,7 +135,7 @@ env_file() {
   chown "$KB_USER:$KB_USER" "$KB_DIR/.env"; chmod 600 "$KB_DIR/.env"
   printf '\n'
   warn "已生成 $KB_DIR/.env(初始管理员密码已自动填好)"
-  warn "请填写数据库与模型配置:DB_HOST / DB_USER / DB_PASSWORD / KB_STORE_DB、ANTHROPIC_API_KEY 等"
+  warn "请填写数据库与模型配置:DB_HOST / DB_USER / DB_PASSWORD / KB_STORE_DB、ANTHROPIC_API_KEY,以及发验证码的 KB_SMTP_* 等"
   warn "  sudo nano $KB_DIR/.env"
   warn "填好后再跑一次同一条安装命令即可完成安装并启动。"
   warn "初始管理员:admin / $admin"

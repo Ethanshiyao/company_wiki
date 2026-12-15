@@ -16,7 +16,6 @@ DOC = "订单/限流.md"
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.delenv("KB_SECRET", raising=False)
     w = ws.init(tmp_path)
     seed(w, {DOC: "---\ntitle: 限流\nowner: tom\n---\n# 限流\n\n令牌桶,每秒 500。\n"})
     for name, role in [("vic", "viewer"), ("tom", "trainer"), ("boss", "admin")]:
@@ -79,10 +78,42 @@ def test_trainer_writes_and_admin_manages_users(setup):
     assert c.post("/api/save", json={"path": DOC, "body": "x", "base_hash": ""}).status_code == 403   # 降级即时生效
 
 
-def test_register_is_viewer(setup):
+def test_register_with_company_email(setup, monkeypatch):
     c = client(setup)
-    assert c.post("/api/register", json={"username": "z", "password": "pw12", "invite_code": "bad"}).status_code == 403
-    assert c.post("/api/register", json={"username": "z", "password": "pw12", "invite_code": "200032"}).json()["role"] == "viewer"
+    assert c.post("/api/register/code", json={"email": "z@tolead.com"}).status_code == 503        # 没配发信
+    for k, v in {"KB_SMTP_HOST": "smtp.test", "KB_SMTP_USER": "kb@tolead.com", "KB_SMTP_PASSWORD": "x"}.items():
+        monkeypatch.setenv(k, v)
+    sent = []
+    monkeypatch.setattr(kbapp.mailer, "send", lambda cfg, to, subject, body: sent.append((to, body)))
+    c = client(setup)
+    assert c.post("/api/register/code", json={"email": "z@gmail.com"}).status_code == 400          # 不是公司邮箱
+    assert c.post("/api/register/code", json={"email": " Zed@ToLead.com "}).status_code == 200
+    to, body = sent[-1]
+    code = next(w for w in body.replace(",", " ").split() if w.isdigit() and len(w) == 6)
+    assert to == "zed@tolead.com" and c.post("/api/register/code", json={"email": "zed@tolead.com"}).status_code == 400  # 冷却
+    r = c.post("/api/register", json={"email": "zed@tolead.com", "code": "000000" if code != "000000" else "1", "password": "longpass1"})
+    assert r.status_code == 400
+    assert c.post("/api/register", json={"email": "zed@tolead.com", "code": code, "password": "short"}).status_code == 400
+    r = c.post("/api/register", json={"email": "zed@tolead.com", "code": code, "password": "longpass1"})
+    assert r.status_code == 200 and r.json()["role"] == "viewer" and c.get("/api/me").json()["user"] == "zed@tolead.com"
+    # 一个邮箱只能注册一个账号(大小写不同也算同一个)
+    assert c.post("/api/register/code", json={"email": "ZED@tolead.com"}).status_code == 409
+    # 邮箱登录不分大小写;退出后旧 cookie 在服务器端失效
+    c2 = client(setup)
+    assert c2.post("/api/login", json={"username": "Zed@TOLEAD.com", "password": "longpass1"}).status_code == 200
+    stolen = c2.cookies.get("kb_session")
+    c2.post("/api/logout")
+    c3 = client(setup); c3.cookies.set("kb_session", stolen)
+    assert c3.get("/api/me").status_code == 401
+
+
+def test_admin_force_logout(setup):
+    v = client(setup, "vic")
+    a = client(setup, "boss")
+    assert next(u for u in a.get("/api/users").json()["users"] if u["username"] == "vic")["sessions"] == 1
+    assert v.post("/api/users/logout", json={"username": "boss"}).status_code == 403              # 只有管理员能踢人
+    assert a.post("/api/users/logout", json={"username": "vic"}).json()["revoked"] == 1
+    assert v.get("/api/me").status_code == 401
 
 
 def test_unranked_route_refuses_to_start(setup, monkeypatch):

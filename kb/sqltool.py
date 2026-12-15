@@ -25,7 +25,7 @@ _COMMENTS = re.compile(r"/\*.*?\*/|--[^\n]*|#[^\n]*", re.S)
 _ALLOWED = re.compile(r"^(select|with|show|describe|desc|explain)\b", re.I)
 _BANNED = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|rename|grant|revoke|set|call|do|handler|"
                      r"lock|unlock|load_file|outfile|dumpfile|sleep|benchmark|get_lock|for\s+update)\b", re.I)
-_KB_TABLES = re.compile(r"\bkb_(docs|doc_versions|folders|users|settings|session_events)\b", re.I)
+_KB_TABLES = re.compile(r"\bkb_(docs|doc_versions|folders|users|settings|session_events|auth_sessions|email_codes)\b", re.I)
 
 
 def check(sql: str) -> str:
