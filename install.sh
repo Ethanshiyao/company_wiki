@@ -55,6 +55,7 @@ main() {
   instance
   sandbox
   systemd_service
+  nginx_site
   health
 }
 
@@ -202,6 +203,56 @@ EOF
   ok "已(重)启动 $SERVICE.service"
 }
 
+# .env 里设了 KB_DOMAIN 且本机有 nginx:写一个只认这个域名的站点,反代到 127.0.0.1:KB_PORT。
+# 证书默认沿用本机 nginx 里已有的第一对(KB_SSL_CERT / KB_SSL_KEY 可覆盖);nginx -t 不过就撤掉,不影响其他站点。
+nginx_conf_value() {   # 生效配置里某指令的第一个值(跳过注释行;同一行写多条指令也认)
+  nginx -T 2>/dev/null | grep -vE '^[[:space:]]*#' | grep -oE "(^|[[:space:];{])$1[[:space:]]+[^;]+" | head -1 \
+    | sed -E "s/^.*$1[[:space:]]+//; s/[\"']//g"
+}
+
+nginx_site() {
+  DOMAIN="$(envval KB_DOMAIN)"
+  [ -n "$DOMAIN" ] || return 0
+  step "nginx 站点 $DOMAIN"
+  command -v nginx >/dev/null || { warn "本机没有 nginx,跳过(KB_DOMAIN 需要 nginx)"; DOMAIN=""; return; }
+  local cert key conf="/etc/nginx/conf.d/kb-$DOMAIN.conf"
+  cert="$(envval KB_SSL_CERT)"; key="$(envval KB_SSL_KEY)"
+  [ -n "$cert" ] || cert="$(nginx_conf_value ssl_certificate)"
+  [ -n "$key" ]  || key="$(nginx_conf_value ssl_certificate_key)"
+  if [ ! -f "$cert" ] || [ ! -f "$key" ]; then warn "找不到证书,请在 .env 里设 KB_SSL_CERT / KB_SSL_KEY 后重跑"; DOMAIN=""; return; fi
+  cat > "$conf" <<NGINX
+# 由 install.sh 生成,重跑安装会覆盖;改域名/证书改 $KB_DIR/.env
+server {
+    listen 80;
+    server_name $DOMAIN;
+    return 301 https://\$host\$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name $DOMAIN;
+    ssl_certificate     $cert;
+    ssl_certificate_key $key;
+    client_max_body_size 100m;                 # 附件上传
+    location / {
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_http_version 1.1;
+        proxy_buffering off;                   # AI 回答是流式的,不能攒着
+        proxy_read_timeout 600s;               # 多步查库/分析可能要几分钟
+    }
+}
+NGINX
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx 2>/dev/null || nginx -s reload
+    ok "已写 $conf 并重载 nginx(证书 $cert)"
+  else
+    nginx -t 2>&1 | sed 's/^/  /'; rm -f "$conf"
+    warn "nginx 配置检查没通过,已撤掉 $conf,其他站点不受影响"; DOMAIN=""
+  fi
+}
+
 health() {
   [ "${NO_SYSTEMD:-0}" = 1 ] && return
   step "健康检查"
@@ -210,7 +261,8 @@ health() {
       ok "服务正常:http://127.0.0.1:$PORT/"
       local ip; ip="$(curl -fsS -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null \
         | xargs -I{} curl -fsS -m 2 -H 'X-aws-ec2-metadata-token: {}' http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
-      [ -n "$ip" ] && ok "公网访问:http://$ip:$PORT/(需要安全组放行 $PORT 端口)"
+      if [ -n "${DOMAIN:-}" ]; then ok "访问地址:https://$DOMAIN/"
+      elif [ -n "$ip" ]; then ok "公网访问:http://$ip:$PORT/(需要安全组放行 $PORT 端口)"; fi
       printf '\n  日志:journalctl -u %s -f    状态:systemctl status %s    更新:sudo bash %s/install.sh\n' "$SERVICE" "$SERVICE" "$KB_DIR"
       return
     fi
