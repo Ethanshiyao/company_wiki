@@ -105,6 +105,7 @@ def delete_user(root: Path, username: str) -> None:
             raise ValueError("不能删除最后一个管理员")
         db.q("DELETE FROM kb_users WHERE username = ?", (username,))
         db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))
+        db.q("DELETE FROM kb_api_keys WHERE username = ?", (username,))
 
 
 def has_users(root: Path) -> bool:
@@ -152,16 +153,59 @@ def revoke_token(root: Path, token: str) -> None:
 
 
 def revoke_user(root: Path, username: str) -> int:
-    """强制下线:作废这个人的全部登录。返回作废了几个。"""
+    """强制下线:作废这个人的全部登录和 API 密钥。返回作废了几个。"""
     db = _db(root)
-    n = db.one("SELECT COUNT(*) FROM kb_auth_sessions WHERE username = ?", (username,))[0]
-    db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))
+    with db.tx():
+        n = db.one("SELECT COUNT(*) FROM kb_auth_sessions WHERE username = ?", (username,))[0] \
+            + db.one("SELECT COUNT(*) FROM kb_api_keys WHERE username = ?", (username,))[0]
+        db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))
+        db.q("DELETE FROM kb_api_keys WHERE username = ?", (username,))
     return n
 
 
 def active_sessions(root: Path) -> dict:
     now = int(time.time())
     return dict(_db(root).q("SELECT username, COUNT(*) FROM kb_auth_sessions WHERE expires_at >= ? GROUP BY username", (now,)))
+
+
+# --- API 密钥(给脚本/程序直接调接口用:Authorization: Bearer kbk_…)-----------
+
+API_PREFIX = "kbk_"
+
+
+def create_api_key(root: Path, username: str, name: str) -> dict:
+    """生成密钥,只在这里返回一次明文;库里只存哈希。"""
+    key, now = API_PREFIX + secrets.token_urlsafe(32), int(time.time())
+    h = _sha(key)
+    _db(root).q("INSERT INTO kb_api_keys (token_hash, username, name, created_at) VALUES (?, ?, ?, ?)",
+                (h, username, (name or "").strip()[:100] or "未命名", now))
+    return {"key": key, "id": h[:12]}
+
+
+def list_api_keys(root: Path, username: str) -> list[dict]:
+    return [{"id": h[:12], "name": n, "created_at": c, "last_used_at": u} for h, n, c, u in _db(root).q(
+        "SELECT token_hash, name, created_at, last_used_at FROM kb_api_keys WHERE username = ? ORDER BY created_at", (username,))]
+
+
+def delete_api_key(root: Path, username: str, key_id: str) -> bool:
+    if not re.fullmatch(r"[0-9a-f]{12}", key_id or ""):
+        return False
+    db = _db(root)
+    hit = db.one("SELECT 1 FROM kb_api_keys WHERE username = ? AND token_hash LIKE ?", (username, key_id + "%"))
+    db.q("DELETE FROM kb_api_keys WHERE username = ? AND token_hash LIKE ?", (username, key_id + "%"))
+    return bool(hit)
+
+
+def verify_api_key(root: Path, key: str) -> str | None:
+    if not (key or "").startswith(API_PREFIX):
+        return None
+    db, h, now = _db(root), _sha(key), int(time.time())
+    r = db.one("SELECT username, last_used_at FROM kb_api_keys WHERE token_hash = ?", (h,))
+    if not r:
+        return None
+    if not r[1] or now - r[1] > 60:          # 最多一分钟记一次「最后使用」,别每个请求都写库
+        db.q("UPDATE kb_api_keys SET last_used_at = ? WHERE token_hash = ?", (now, h))
+    return r[0]
 
 
 # --- 公司邮箱注册 -------------------------------------------------------------

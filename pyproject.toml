@@ -27,4 +27,4 @@ build-backend = "setuptools.build_meta"
 include = ["kb*"]
 
 [tool.setuptools.package-data]
-kb = ["web/*.html"]
+kb = ["web/*.html", "web/*.md", "web/vendor/*"]

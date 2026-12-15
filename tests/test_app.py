@@ -202,3 +202,25 @@ def test_prompt_cache_breakpoints():
     assert out[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in msgs[-1]["content"][-1]          # 不改调用方的列表
     assert _cache_tail([{"role": "user", "content": "q"}])[0]["content"][0]["cache_control"]
+
+
+def test_api_key_access(setup):
+    t = client(setup, "tom")
+    k = t.post("/api/keys", json={"name": "脚本"}).json()
+    assert k["key"].startswith("kbk_") and t.get("/api/keys").json()["keys"][0]["name"] == "脚本"
+    b = client(setup); b.headers["Authorization"] = "Bearer " + k["key"]
+    assert b.get("/api/me").json()["user"] == "tom"                                   # 密钥代表本人
+    d = b.get("/api/doc", params={"path": DOC}).json()
+    assert b.post("/api/save", json={"path": DOC, "body": d["body"] + "API 补充\n", "base_hash": d["content_hash"]}).status_code == 200
+    assert b.get("/api/users").status_code == 403                                      # 权限 = 角色
+    assert "Bearer" in b.get("/api/apidoc").json()["body"]
+    v = client(setup, "vic"); vk = v.post("/api/keys", json={"name": "x"}).json()
+    vb = client(setup); vb.headers["Authorization"] = "Bearer " + vk["key"]
+    assert vb.post("/api/save", json={"path": DOC, "body": "x", "base_hash": ""}).status_code == 403   # 使用者的密钥不能写
+    assert t.post("/api/keys/delete", json={"id": vk["id"]}).status_code == 404        # 删不了别人的
+    bad = client(setup); bad.headers["Authorization"] = "Bearer kbk_nope"
+    assert bad.get("/api/me").status_code == 401
+    assert t.post("/api/keys/delete", json={"id": k["id"]}).status_code == 200
+    assert b.get("/api/me").status_code == 401                                         # 删掉即失效
+    client(setup, "boss").post("/api/users/logout", json={"username": "vic"})
+    assert vb.get("/api/me").status_code == 401                                        # 管理员下线连密钥一起作废

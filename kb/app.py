@@ -41,16 +41,20 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     async def current_user(request: Request) -> str:
         """必须是 async:contextvar 设在请求任务里,之后在线程池跑的同步端点才看得到。"""
-        token = request.cookies.get(COOKIE)
-        user = auth.verify_token(root, token) if token else None
+        authz = request.headers.get("authorization", "")
+        if authz[:7].lower() == "bearer ":                       # 脚本/程序:API 密钥
+            user, origin = auth.verify_api_key(root, authz[7:].strip()), "api"
+        else:                                                    # 浏览器:登录 cookie
+            token = request.cookies.get(COOKIE)
+            user, origin = (auth.verify_token(root, token) if token else None), "web"
         if not user or not auth.user_exists(root, user):
-            raise HTTPException(401, "未登录")
+            raise HTTPException(401, "未登录或 API 密钥无效")
         role = auth.get_role(root, user)
         route = request.scope.get("route")
         d = permissions.check_route(role, request.method, getattr(route, "path", request.url.path))
         if not d.allow:
             raise HTTPException(403, d.reason)
-        K.CALL_CTX.set(K.CallCtx(user=user, role=role, origin="web"))
+        K.CALL_CTX.set(K.CallCtx(user=user, role=role, origin=origin))
         return user
 
     # --- 静态 ---
@@ -134,6 +138,26 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def me(user: str = Depends(current_user)):
         role = auth.get_role(root, user)
         return {"user": user, "role": role, "caps": permissions.caps(role), "llm_available": llm.available()}
+
+    # --- 自己的 API 密钥 + 接口文档 ---
+    @app.get("/api/keys")
+    def keys_list(user: str = Depends(current_user)):
+        return {"keys": auth.list_api_keys(root, user)}
+
+    @app.post("/api/keys")
+    def keys_create(body: dict = Body(...), user: str = Depends(current_user)):
+        """生成一把新密钥。明文只返回这一次,丢了只能删掉重建。"""
+        return auth.create_api_key(root, user, body.get("name", ""))
+
+    @app.post("/api/keys/delete")
+    def keys_delete(body: dict = Body(...), user: str = Depends(current_user)):
+        if not auth.delete_api_key(root, user, body.get("id", "")):
+            raise HTTPException(404, "没有这把密钥")
+        return {"ok": True}
+
+    @app.get("/api/apidoc")
+    def apidoc(user: str = Depends(current_user)):
+        return {"body": (WEB.parent / "API.md").read_text(encoding="utf-8")}
 
     # --- 读 ---
     @app.get("/api/tree")

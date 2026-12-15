@@ -1,0 +1,221 @@
+# 知识库平台 API
+
+给脚本、程序、其他系统直接调用。网页能做的事,接口都能做;权限和你的账号角色完全一致。
+
+- 地址:`https://companywiki.tolead.com`(下文路径都接在它后面)
+- 格式:请求和响应都是 JSON(上传附件除外)
+- 发给大模型的内容会先经过平台的处理:只带必要的上下文和你的问题/指令,IP、账号、请求头不会发给模型,手机号、邮箱、证件号、密钥等会被脱敏
+
+## 1. 认证:API 密钥
+
+在网页右上角 **API** → **生成密钥**,复制保存(明文只显示一次)。调用时带上:
+
+```
+Authorization: Bearer kbk_xxxxxxxx
+```
+
+- 密钥代表你本人,权限 = 你的角色;角色被管理员调整后立即生效
+- 丢了或泄露了:在同一处删掉重建。管理员「下线」某人时,他的所有密钥一并作废
+- 无效或已删除的密钥返回 `401 {"detail": "未登录或 API 密钥无效"}`
+
+## 2. 两个方向:使用者 / 训练者
+
+| 角色 | 能做什么 | 能调的接口 |
+|---|---|---|
+| 使用者 `viewer` | 查阅知识、提问 | 第 4 节 |
+| 训练者 `trainer` | 另可修改知识:编辑文档、让 AI 按指令改知识 | 第 4、5 节 |
+| 管理员 `admin` | 另可管账号与配置 | 全部 |
+
+越权调用返回 `403`,例如使用者调写接口:`{"detail": "需要训练者权限"}`。
+
+## 3. 通用约定
+
+| 状态码 | 含义 |
+|---|---|
+| 200 | 成功 |
+| 400 | 参数不对,`detail` 说明原因 |
+| 401 / 403 | 密钥无效 / 角色不够 |
+| 404 | 文档或文件夹不存在 |
+| 409 | 保存冲突:别人在你之后改过这篇,响应里 `current` 是最新内容 |
+
+文档用 **路径** 标识,如 `订单/退款流程.md`。
+
+## 4. 使用者接口(查阅与提问)
+
+### 我是谁
+
+`GET /api/me`
+
+```json
+{"user": "tom@tolead.com", "role": "trainer", "caps": ["read", "ask", "write"], "llm_available": true}
+```
+
+### 目录
+
+`GET /api/tree`
+
+```json
+{"folders": ["订单"],
+ "docs": [{"path": "订单/退款流程.md", "folder": "订单", "title": "退款流程", "owner": "amy@tolead.com",
+           "updated": "2026-12-14 21:14", "updated_by": "amy@tolead.com"}]}
+```
+
+### 检索(不调大模型,快)
+
+`GET /api/search?q=退款`
+
+```json
+{"hits": [{"path": "订单/退款流程.md", "title": "退款流程", "heading": "超时退款",
+           "snippet": "超过 30 天的订单走人工审核,3 个工作日内打款。", "score": 0.61}]}
+```
+
+### 读文档
+
+`GET /api/doc?path=订单/退款流程.md`
+
+```json
+{"path": "订单/退款流程.md", "title": "退款流程", "owner": "amy@tolead.com",
+ "body": "# 退款流程\n\n## 超时退款\n…", "content_hash": "e62847baaebdcd1a",
+ "history": [{"rev": "1", "author": "amy@tolead.com", "date": "2026-12-14 21:14", "subject": "新建"}],
+ "attachments": [], "chat_history": []}
+```
+
+- `content_hash`:保存时要带回来(见 5.1)
+- 历史版本对比:`GET /api/diff?path=…&rev=1`
+- 附件下载:`GET /api/attachment?path=…&name=文件名`
+
+### 问知识库(AI 作答,带出处)
+
+`POST /api/ask`
+
+```json
+{"q": "超过 30 天的订单怎么退款?"}
+```
+
+```json
+{"available": true,
+ "answer": "走人工审核,3 个工作日内打款 [来源 1]",
+ "sources": [{"path": "订单/退款流程.md", "title": "退款流程", "heading": "超时退款", "snippet": "…"}],
+ "steps": 2}
+```
+
+- AI 会自己检索知识库,需要时查数据库、查系统接口;答案里的 `[来源 N]` 对应 `sources` 第 N 条
+- 追问:带上之前的问答 `"history": [{"q": "上一个问题", "a": "上一个回答"}]`(最多用最近 3 轮)
+- 模型不可用时 `available` 为 `false`,`sources` 里是检索结果
+- 想边生成边拿结果,加 `"stream": true`(见第 6 节)
+
+### 围绕某篇文档对话
+
+`POST /api/chat`
+
+```json
+{"path": "订单/退款流程.md", "text": "这里说的人工审核由谁负责?"}
+```
+
+```json
+{"reply": "…", "sources": […], "edited": 0, "edits": [], "steps": 1}
+```
+
+同一篇文档的对话会记住上下文;清空:`POST /api/chat/clear {"path": "…"}`。
+
+## 5. 训练者接口(修改知识)
+
+### 5.1 保存文档
+
+`POST /api/save`
+
+```json
+{"path": "订单/退款流程.md", "body": "完整的新内容…", "base_hash": "读文档时拿到的 content_hash"}
+```
+
+```json
+{"rev": "3", "content_hash": "84d4b2a30683bcc7"}
+```
+
+`base_hash` 和库里当前版本对不上(别人刚改过)返回 `409`,不会覆盖;拿响应里的 `current` 合并后重试。
+
+### 5.2 让 AI 按指令改知识
+
+`POST /api/chat` 加 `"mode": "edit"`:
+
+```json
+{"path": "订单/退款流程.md", "text": "把打款时限改成 5 个工作日,并补一句节假日顺延", "mode": "edit"}
+```
+
+```json
+{"reply": "已修改「超时退款」一节…", "edited": 1,
+ "edits": [{"path": "订单/退款流程.md", "rev": "4"}], "steps": 3}
+```
+
+- AI 默认把内容写进这篇文档;它认为应该另起一篇时只会提建议,你明确要求新建才会新建
+- `POST /api/ask` 同样支持 `"mode": "edit"`,不指定文档,由 AI 找最相关的文档去改
+- 使用者带 `"mode": "edit"` 返回 `403`
+
+### 5.3 文档与文件夹
+
+| 接口 | 请求 | 返回 |
+|---|---|---|
+| `POST /api/doc/new` | `{"folder": "订单", "title": "新文档"}` | `{"path": "订单/新文档.md"}` |
+| `POST /api/doc/rename` | `{"path": "…", "title": "新标题"}` | `{"ok": true}` |
+| `POST /api/doc/move` | `{"path": "…", "folder": "目标文件夹"}` | `{"path": "新路径"}` |
+| `POST /api/doc/delete` | `{"path": "…"}` | `{"ok": true}`(进回收站) |
+| `GET /api/deleted` | | `{"items": [...]}` 回收站 |
+| `POST /api/restore` | `{"path": "…"}` | `{"ok": true}` 从回收站恢复 |
+| `POST /api/restore_to` | `{"path": "…", "rev": "2"}` | `{"rev": "5"}` 还原到某个版本(生成新版本) |
+| `POST /api/folder/new` | `{"path": "订单/售后"}` | `{"ok": true}` |
+| `POST /api/folder/rename` | `{"path": "订单/售后", "name": "退换货"}` | `{"path": "订单/退换货"}` |
+| `POST /api/folder/delete` | `{"path": "…"}` | `{"ok": true}` |
+| `POST /api/attachment/upload` | 表单:`path` + `file` | 附件信息 |
+| `POST /api/attachment/delete` | `{"path": "…", "name": "文件名"}` | `{"ok": true}` |
+
+每次修改都会署上你的名字,记一个版本,可以在历史里对比和还原。
+
+## 6. 流式输出
+
+`/api/ask`、`/api/chat` 加 `"stream": true`,响应变成一行一个 JSON(NDJSON):
+
+```
+{"t": "step", "n": 1}
+{"t": "tool", "name": "search_kb"}
+{"t": "delta", "text": "走人工"}
+{"t": "delta", "text": "审核…"}
+{"t": "done", "data": { …和非流式的返回一样… }}
+```
+
+出错时最后一行是 `{"t": "error", "status": 403, "detail": "…"}`。
+
+## 7. 示例
+
+```bash
+curl -s https://companywiki.tolead.com/api/ask \
+  -H "Authorization: Bearer $KB_KEY" -H "Content-Type: application/json" \
+  -d '{"q": "超过 30 天的订单怎么退款?"}'
+```
+
+```python
+import requests
+
+KB = "https://companywiki.tolead.com"
+H = {"Authorization": "Bearer kbk_xxxxxxxx"}
+
+r = requests.post(f"{KB}/api/ask", json={"q": "超过 30 天的订单怎么退款?"}, headers=H, timeout=120)
+print(r.json()["answer"])
+
+# 流式
+with requests.post(f"{KB}/api/ask", json={"q": "…", "stream": True}, headers=H, stream=True, timeout=300) as r:
+    for line in r.iter_lines():
+        ev = __import__("json").loads(line)
+        if ev["t"] == "delta":
+            print(ev["text"], end="", flush=True)
+```
+
+## 8. 管理员接口
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/users` | 账号列表(含在线数) |
+| `POST /api/users` | 新建 `{"username", "password", "role"}` 或改角色 `{"username", "role"}` |
+| `POST /api/users/logout` | 强制下线 `{"username"}`:作废他的所有登录和 API 密钥 |
+| `POST /api/users/delete` | 删除账号 `{"username"}` |
+| `POST /api/refresh` | 立即按数据库表结构 / 接口文档刷新「系统/」下的文档 |
+| `GET /api/datasources` | 数据源状态 |
