@@ -118,6 +118,7 @@ curl -fsSL https://raw.githubusercontent.com/Ethanshiyao/company_wiki/master/ins
 - **第一次**:装好系统包、建服务账号 `kb`、把代码拉到 `/srv/kb`、装依赖,然后生成 `/srv/kb/.env`(会话密钥和初始管理员密码已自动填好)就停下。
   按提示 `sudo nano /srv/kb/.env` 填数据库(`DB_*`、`KB_STORE_DB`)和模型 key,**再跑一次同一条命令**即完成:建实例、构建统计分析沙箱镜像、注册 systemd 服务(开机自启、崩溃重启)、健康检查。
 - **以后更新**:还是同一条命令(或 `sudo bash /srv/kb/install.sh`)。拉最新代码 → 更新依赖 → 升级实例 → 重启服务;`.env` 和数据不动。
+- 装到别的目录:第一次用 `curl … | sudo KB_DIR=/tolead/kb bash`,目录会记在 `/etc/kb-install.env`,以后更新不用再带。端口被占用时脚本会停下,在 `.env` 改 `KB_PORT` 再跑。
 - 部署别的分支或 tag:`curl … | sudo KB_REF=v1.2 bash`;不要统计分析沙箱(不装 Docker):`sudo KB_SANDBOX=off bash …`。
 - 日志 `journalctl -u kb -f`,状态 `systemctl status kb`。EC2 安全组要放行 `KB_PORT`(默认 8000),或者前面挂 nginx/Caddy 走 443。
 

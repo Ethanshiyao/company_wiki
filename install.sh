@@ -12,7 +12,7 @@
 #           → 建/升级知识库实例 → 构建统计分析沙箱镜像 → 写 systemd 服务并重启 → 健康检查
 #
 # 可选环境变量(一般不用改):
-#   KB_DIR=/srv/kb        安装目录(代码 + .venv + .env + 本地工作区)
+#   KB_DIR=/srv/kb        安装目录(代码 + .venv + .env + 本地工作区);第一次装时定下,之后会记住,更新不用再传
 #   KB_USER=kb            运行服务的系统账号
 #   KB_REF=master         部署哪个分支 / tag
 #   KB_REPO=...           代码仓库地址
@@ -20,6 +20,9 @@
 #
 set -euo pipefail
 
+# 记住第一次安装时的目录/账号:之后不带参数的更新命令也装回原处,不会在 /srv/kb 另装一份
+REMEMBER=/etc/kb-install.env
+if [ -z "${KB_DIR:-}" ] && [ -f "$REMEMBER" ]; then . "$REMEMBER"; fi
 KB_DIR="${KB_DIR:-/srv/kb}"
 KB_USER="${KB_USER:-kb}"
 KB_REF="${KB_REF:-master}"
@@ -58,11 +61,11 @@ main() {
 packages() {
   step "系统包"
   if command -v dnf >/dev/null; then
-    dnf install -y -q git python3.11 python3.11-pip >/dev/null   # 不装 curl:AL2023 自带 curl-minimal,再装 curl 会冲突
+    dnf install -y -q git iproute python3.11 python3.11-pip >/dev/null   # 不装 curl:AL2023 自带 curl-minimal,再装 curl 会冲突
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq git curl python3 python3-venv python3-pip >/dev/null
+    apt-get install -y -qq git curl iproute2 python3 python3-venv python3-pip >/dev/null
   else
     die "只支持 Amazon Linux 2023 / Ubuntu(找不到 dnf 或 apt-get)"
   fi
@@ -78,7 +81,10 @@ service_user() {
 }
 
 fetch_code() {
-  step "代码($KB_REF)"
+  step "代码($KB_REF → $KB_DIR)"
+  local parent; parent="$(dirname "$KB_DIR")"; mkdir -p "$parent"
+  runuser -u "$KB_USER" -- test -x "$parent" \
+    || die "服务账号 $KB_USER 进不了 $parent(权限 $(stat -c %a "$parent"))。可以:chmod o+x $parent,或换个 KB_DIR"
   if [ -d "$KB_DIR/.git" ]; then
     chown -R "$KB_USER:$KB_USER" "$KB_DIR"
     local before; before="$(as_kb git rev-parse --short HEAD)"
@@ -92,6 +98,7 @@ fetch_code() {
     runuser -u "$KB_USER" -- env HOME="$KB_HOME" git clone -q --branch "$KB_REF" "$KB_REPO" "$KB_DIR"
     ok "已克隆到 $KB_DIR($(as_kb git rev-parse --short HEAD))"
   fi
+  printf 'KB_DIR=%q\nKB_USER=%q\n' "$KB_DIR" "$KB_USER" > "$REMEMBER"
 }
 
 pick_python() {
@@ -159,6 +166,11 @@ sandbox() {
 systemd_service() {
   step "系统服务"
   local host port; host="$(envval KB_HOST)"; port="$(envval KB_PORT)"; HOST="${host:-0.0.0.0}"; PORT="${port:-8000}"
+  # 端口被别的程序占着(同机的其他服务)就停下,否则健康检查会误把别人的服务当成我们
+  if command -v ss >/dev/null && [ -n "$(ss -Hltn "sport = :$PORT" 2>/dev/null)" ] && ! systemctl is-active -q "$SERVICE" 2>/dev/null; then
+    ss -ltnp "sport = :$PORT" 2>/dev/null | sed 's/^/  /'
+    die "端口 $PORT 已被其他程序占用。在 $KB_DIR/.env 里改 KB_PORT=别的端口(如 8100),再跑一次"
+  fi
   if [ ! -d /run/systemd/system ]; then
     warn "当前环境没有 systemd,跳过。前台启动:cd $KB_DIR && sudo -u $KB_USER .venv/bin/kb serve --host $HOST --port $PORT"
     NO_SYSTEMD=1; return
@@ -194,7 +206,7 @@ health() {
   [ "${NO_SYSTEMD:-0}" = 1 ] && return
   step "健康检查"
   for _ in $(seq 1 30); do
-    if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/"; then
+    if curl -fsS "http://127.0.0.1:$PORT/api/state" 2>/dev/null | grep -q '"llm_available"'; then
       ok "服务正常:http://127.0.0.1:$PORT/"
       local ip; ip="$(curl -fsS -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null \
         | xargs -I{} curl -fsS -m 2 -H 'X-aws-ec2-metadata-token: {}' http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
