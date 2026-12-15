@@ -82,6 +82,47 @@ def _follow_up(history) -> list[dict]:
     return out
 
 
+BOARD_SYSTEM = """把一次知识库问答整理成「答案板」,给界面画图用。只输出 JSON。
+- title:这次回答的标题,12 字以内,概括答案而不是复述问题。
+- cards:回答里真正用到的出处,每篇文档最多一张,按回答里出现的先后排。src 是出处编号(就是回答里的 [来源 N]);
+  label 是短名(10 字以内,用业务叫法,比如「推送主单接口」「包裹表」,不要带「接口 xx ·」这类前缀);
+  note 一句话(25 字以内)说它在这个答案里起什么作用。没用到的出处不要放。
+- links:卡片之间在这个答案里的关系(调用、写入、依赖、先后),from/to 填 src,label 4 字以内;没有关系就给空数组。
+- followups:3 个用户接下来最可能问的追问,每个 20 字以内。"""
+BOARD_SCHEMA = {"type": "object", "properties": {
+    "title": {"type": "string"},
+    "cards": {"type": "array", "items": {"type": "object", "properties": {
+        "src": {"type": "integer"}, "label": {"type": "string"}, "note": {"type": "string"}}, "required": ["src", "label", "note"], "additionalProperties": False}},
+    "links": {"type": "array", "items": {"type": "object", "properties": {
+        "from": {"type": "integer"}, "to": {"type": "integer"}, "label": {"type": "string"}}, "required": ["from", "to", "label"], "additionalProperties": False}},
+    "followups": {"type": "array", "items": {"type": "string"}}}, "required": ["title", "cards", "links", "followups"],
+    "additionalProperties": False}
+
+
+def _board(question: str, answer: str, sources: list[dict]) -> dict | None:
+    """答案板(参考 floorplan 的 Ask):标题、只含相关出处的卡片(短名 + 一句作用)、卡片间关系、追问建议。失败就不出板。"""
+    if not answer or not sources:
+        return None
+    K.stream({"t": "tool", "name": "answer_board"})
+    srcs = "\n".join(f"[来源 {i}] {s['title']} · {s.get('heading', '')} ({s['path']})" for i, s in enumerate(sources, 1))
+    try:
+        b = llm.complete_json(BOARD_SYSTEM, f"问题:{question}\n\n回答:\n{answer[:6000]}\n\n出处:\n{srcs}", BOARD_SCHEMA,
+                              effort="low", max_tokens=2000, purpose="ask", session="ask")
+    except Exception:  # noqa: BLE001 — 板是锦上添花,出不来就只显示文字回答
+        return None
+    seen, cards = set(), []
+    for c in b.get("cards") or []:
+        i = c.get("src")
+        if isinstance(i, int) and 1 <= i <= len(sources) and sources[i - 1]["path"] not in seen:
+            seen.add(sources[i - 1]["path"])
+            cards.append({"src": i, "label": str(c.get("label") or sources[i - 1]["title"])[:20], "note": str(c.get("note") or "")[:60]})
+    ok = {c["src"] for c in cards}
+    links = [{"from": l["from"], "to": l["to"], "label": str(l.get("label") or "")[:8]} for l in b.get("links") or []
+             if l.get("from") in ok and l.get("to") in ok and l.get("from") != l.get("to")]
+    return {"title": str(b.get("title") or "")[:24], "cards": cards, "links": links,
+            "followups": [str(f)[:40] for f in (b.get("followups") or [])][:3]} if cards else None
+
+
 def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None) -> dict:
     """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。history:同一串追问的前几轮。"""
     q = (question or "").strip()
@@ -100,7 +141,8 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
                       only=None if train else agent.read_tools())
     except (llm.LLMUnavailable, RuntimeError):
         return {"available": False, "answer": "", "sources": hits}      # 模型调用失败(key 无效/网络):同样退化,错误已记进会话日志
-    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"]}
+    return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"],
+            "board": _board(q, r["text"], env.sources)}
 
 
 def history(w: ws.Workspace, user: str, path: str) -> list[dict]:

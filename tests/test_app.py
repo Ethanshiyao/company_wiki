@@ -38,6 +38,9 @@ def fake_model(replies):
         def available(self): return True
         def _api_key(self): return ""
         def complete(self, *a, **k): return "摘要"
+        def complete_json(self, system, user, schema, **k):      # 答案板
+            return {"title": "限流阈值", "cards": [{"src": 1, "label": "限流规则", "note": "给出每秒 500 的阈值"}, {"src": 99, "label": "x", "note": ""}],
+                    "links": [{"from": 1, "to": 99}], "followups": ["超限会怎样?", "在哪里配置?"]}
         def tool_turn(self, system, messages, tools, **k):
             seen.append({"system": system, "messages": messages, "tools": [t["name"] for t in tools]})
             return replies.pop(0)
@@ -133,7 +136,7 @@ def test_ask_is_redacted_and_logged(setup, monkeypatch):
     assert "10.20.30.40" not in prompt and "a.b@corp.com" not in prompt and "1410934254313483" not in prompt
     assert "edit_doc" not in seen[0]["tools"]                              # 使用者看不到改文档工具
     lines = events(setup.root, "vic", "ask")
-    assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"]
+    assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"] * 2     # 回答 + 答案板
     assert lines[0]["data"]["redaction_hits"]["ip"] == 1 and "10.20.30.40" not in json.dumps(lines, ensure_ascii=False)
 
 
@@ -185,8 +188,10 @@ def test_ask_stream_and_follow_up(setup):
                                  "history": [{"q": "令牌桶是什么", "a": "一种限流算法"}]})
     assert r.headers["content-type"].startswith("application/x-ndjson")
     evs = [json.loads(x) for x in r.text.splitlines()]
-    assert [e["t"] for e in evs] == ["step", "tool", "step", "done"] and evs[1]["name"] == "search_kb"
-    assert evs[-1]["data"]["answer"].startswith("每秒 500")
+    assert [e["t"] for e in evs] == ["step", "tool", "step", "tool", "done"] and evs[1]["name"] == "search_kb"
+    assert evs[3]["name"] == "answer_board" and evs[-1]["data"]["answer"].startswith("每秒 500")
+    b = evs[-1]["data"]["board"]                     # 越界的出处和指向它的连线被丢掉
+    assert b["title"] == "限流阈值" and [c["label"] for c in b["cards"]] == ["限流规则"] and b["links"] == [] and len(b["followups"]) == 2
     first = seen[0]["messages"]                      # 追问:前一轮问答在当前问题之前
     assert [m["role"] for m in first] == ["user", "assistant", "user"] and first[1]["content"] == "一种限流算法"
     # 使用者在流里请求训练模式:流开始前就 403

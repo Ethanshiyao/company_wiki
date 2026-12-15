@@ -85,8 +85,12 @@ def sections(body: str) -> list[tuple[str, str]]:
     return out
 
 
+_BOILER = re.compile(r"^>\s*(本文由系统|发现理解错了|纠正和业务含义)|^<!--.*-->$|^\|[-| ]+\|$")   # 自动文档的说明行、指纹注释、表格分隔线
+
+
 def _snippet(text: str, n: int = 160) -> str:
-    s = " ".join(ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#"))
+    s = " ".join(ln.strip() for ln in text.splitlines()
+                 if ln.strip() and not ln.lstrip().startswith("#") and not _BOILER.search(ln.strip()))
     return s[:n] + ("…" if len(s) > n else "")
 
 
