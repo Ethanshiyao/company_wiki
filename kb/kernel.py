@@ -31,7 +31,7 @@ class CallCtx:
     """调用上下文:谁、什么角色、从哪来。经 contextvars 贯通 web 与 CLI。"""
     user: str
     role: str                         # 'viewer' | 'trainer' | 'admin'
-    origin: str                       # 'web' | 'api' | 'cli'
+    origin: str                       # 'web' | 'api' | 'cli' | 'system'
     session: str | None = None
     doc: str | None = None
     depth: int = 0                    # agent 嵌套深度:0=主 agent,子 agent 递增

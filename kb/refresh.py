@@ -2,34 +2,85 @@
 
   * 系统/数据库/<表>.md       来自 information_schema(列、类型、键、注释)
   * 系统/接口/<系统>/<标签>.md  来自各 OpenAPI 规格(全部方法都列,标出哪些 AI 能直接调)
-确定性生成、不调模型;内容不变就不提交,所以定时跑不会刷出空提交。表/接口没了,对应文档删掉(进回收站)。
+结构部分确定性生成;「AI 解读」由模型结合结构、相关接口/表、人工补充和业务文档写成,
+只在这些输入变了时重写(输入指纹记在文中),所以人一纠正,相关的表和接口下次刷新就按纠正重新理解。
+内容不变就不提交,所以定时跑不会刷出空提交。表/接口没了,对应文档删掉(进回收站)。
 某个数据源这次拉取失败 → 只跳过它,不删它已有的文档。
 """
 
 from __future__ import annotations
 
+import contextvars
+import hashlib
+import json
 import re
-
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePosixPath
 
-from . import apitool, docs, sqltool
+from . import apitool, docs, llm, search, sqltool
 from . import kernel as K
 from . import workspace as ws
 
 DB_FOLDER = "系统/数据库"
 API_FOLDER = "系统/接口"
 AUTHOR = "system"
-NOTE = ("> 本文由系统根据{src}自动生成并定时刷新,上面这部分手改会被覆盖。\n"
-        "> 纠正和业务含义请写在文末「## 人工补充」一节(没有就新建),刷新时原样保留。\n")
+NOTE = ("> 本文由系统根据{src}自动生成并定时刷新。「AI 解读」是模型结合结构、相关接口/表和人工补充写的,其余照抄数据源,手改这两部分会被覆盖。\n"
+        "> 发现理解错了:在文末「## 人工补充」写正确的意思(没有就新建)。它优先于 AI 解读、刷新时保留,"
+        "并让这张表和相关的表、接口在下次刷新时按它重新解读。\n")
+MANUAL_RE = re.compile(r"(?m)^## 人工补充[ \t]*$")
+INTERP_RE = re.compile(r"(?ms)^## AI 解读[ \t]*\n(.*?)(?=^## |\Z)")
+MARK_RE = re.compile(r"<!-- kb:interp (\w+) -->")
+# ponytail: 名字匹配(子串)判断「相关」,通用词会误连;误连只是多给模型一点上下文,真要精确再上外键/调用链分析
+_STOP = {"list", "page", "info", "detail", "query", "save", "update", "delete", "export", "import", "batch", "admin",
+         "insert", "select", "create", "remove", "search", "count", "data", "base", "common", "config", "status", "type"}
+
+INTERP_SYSTEM = """你在为企业知识库解读一张数据库表或一组系统接口,让后来的人和 AI 看懂它在业务里是什么。
+依据:结构(照抄自数据源)、相关的接口或表、人工补充、相关业务文档。
+- 人工补充是人确认过的,必须遵守;和字段名、注释的字面意思冲突时,以人工补充为准。
+- 写:用途(一两句);关键字段/参数的业务含义,状态码等枚举值逐个列出;和哪些表、接口相关;查询或调用时的注意事项。
+- 没有依据的推断在后面标(推测);不知道就不写。不要复述整张字段表。
+- Markdown 正文,不超过 300 字,不要标题行。"""
 
 
 def _cell(v) -> str:
     return ("" if v is None else str(v)).replace("|", "\\|").replace("\n", " ")
 
 
-def _page(title: str, src: str, body: str) -> tuple[str, str]:
-    return title, f"# {title}\n\n{NOTE.format(src=src, title=title)}\n{body.rstrip()}\n"
+def _page(title: str, src: str, body: str) -> tuple[str, str, str]:
+    return title, src, body.rstrip() + "\n"
+
+
+def _compose(title: str, src: str, body: str, interp: str, mark: str, manual: str) -> str:
+    out = f"# {title}\n\n{NOTE.format(src=src)}\n"
+    if interp:
+        out += f"## AI 解读\n\n{interp.strip()}\n\n<!-- kb:interp {mark} -->\n\n"
+    out += body
+    return out + (f"\n{manual.rstrip()}\n" if manual else "")
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def _table_stem(name: str) -> str:
+    n = re.sub(r"^(t|tb|tbl)_", "", name.lower())
+    return _norm(n[:-1] if n.endswith("s") and len(n) > 4 else n)
+
+
+def _endpoints(body: str) -> list[tuple[str, str, str]]:
+    return re.findall(r"(?m)^## (\w+) `([^`]+)`\n\n(.*)$", body)
+
+
+def _ids(rel: str, body: str) -> set[str]:
+    """拿来判断「哪段人工补充和我有关」的名字:表名;接口文档的标签和路径段。"""
+    stem = PurePosixPath(rel).stem.lower()
+    ids = {stem}
+    if rel.startswith(API_FOLDER + "/"):
+        for _, path, _ in _endpoints(body):
+            ids |= {seg.lower() for seg in path.split("/") if seg and "{" not in seg}
+    return {i for i in ids if len(i) >= 4 and i not in _STOP}
 
 
 _SYSTEM_SCHEMAS = ("information_schema", "performance_schema", "mysql", "sys")
@@ -63,7 +114,8 @@ def schema_docs(conn) -> dict[str, tuple[str, str]]:
         body = (f"{_cell(comment)}\n\n" if comment else "") + \
             f"| 列 | 类型 | 可空 | 键 | 默认 | 说明 |\n|---|---|---|---|---|---|\n{rows}\n\n" \
             f"查询示例:`SELECT * FROM {full} LIMIT 10`\n"
-        out[f"{folder}/{docs._safe_filename(name)}.md"] = _page(f"表 {name}" if current else f"表 {schema}.{name}", "数据库表结构", body)
+        out[f"{folder}/{docs._safe_filename(name)}.md"] = _page(f"表 {name}" if current else f"表 {schema}.{name}", "数据库表结构",
+                                                                 "## 结构\n\n" + body)
     return out
 
 
@@ -87,6 +139,33 @@ def api_docs(eps: list[dict]) -> tuple[dict[str, tuple[str, str]], set[str]]:
     return out, folders
 
 
+def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints: list) -> dict:
+    ids = _ids(rel, body)
+    related = {r: n for r, n in notes.items() if r != rel and any(i in n.lower() for i in ids)}
+    if rel.startswith(DB_FOLDER + "/"):
+        stem = _table_stem(PurePosixPath(rel).stem)
+        linked = [f"{m} {p} {s}".strip() for m, p, s in endpoints if len(stem) >= 4 and stem in _norm(p)][:15]
+    else:
+        paths = _norm(" ".join(p for _, p, _ in _endpoints(body)))
+        linked = [f"{t}: {c}" for t, (stem, c) in sorted(tables.items()) if len(stem) >= 4 and stem in paths][:5]
+    hits = search.search(w, " ".join(sorted(ids)[:6]), k=6) if ids else []
+    biz = [f"{h['title']} · {h['heading']}: {h['snippet']}" for h in hits if not h["path"].startswith("系统/")][:2]
+    return {"own": notes.get(rel, ""), "related": related, "linked": linked, "biz": biz}
+
+
+def _interpret(title: str, body: str, inp: dict) -> str:
+    parts = [f"## 对象\n{title}\n\n## 结构\n{body[:8000]}"]
+    if inp["own"]:
+        parts.append(f"## 本条的人工补充(必须遵守)\n{inp['own']}")
+    if inp["related"]:
+        parts.append("## 相关条目的人工补充(必须遵守)\n" + "\n\n".join(f"[{r}]\n{n}" for r, n in sorted(inp["related"].items())))
+    if inp["linked"]:
+        parts.append("## 可能相关的接口或表\n" + "\n".join(inp["linked"]))
+    if inp["biz"]:
+        parts.append("## 相关业务文档片段\n" + "\n".join(inp["biz"]))
+    return llm.complete(INTERP_SYSTEM, "\n\n".join(parts), effort="low", max_tokens=1500, purpose="interpret").strip()
+
+
 def run(w: ws.Workspace) -> dict:
     wanted, managed, errors = {}, [], []
     if sqltool.configured():
@@ -105,19 +184,61 @@ def run(w: ws.Workspace) -> dict:
         pages, folders = api_docs(eps)
         wanted.update(pages)
         managed += sorted(folders)
-    changed, removed = [], []
-    for rel, (title, body) in wanted.items():
-        old = w.db.one("SELECT body FROM kb_docs WHERE path = ? AND live = 1", (rel,))
-        m = old and re.search(r"(?m)^## 人工补充[ \t]*$", old[0])   # 人写的「人工补充」原样接回去(只认独占一行的标题)
+    # 旧文档里的人工补充(人写的,原样接回)和上次的 AI 解读(输入没变就沿用)
+    olds = {r: b for r, b in w.db.q("SELECT path, body FROM kb_docs WHERE live = 1 AND path LIKE ?", ("系统/%",))}
+    manual, notes, prev = {}, {}, {}
+    for rel, b in olds.items():
+        m = MANUAL_RE.search(b)
         if m:
-            body = body.rstrip() + "\n\n" + old[0][m.start():].rstrip() + "\n"
-        if docs.upsert(w, rel, title, body, AUTHOR, "自动刷新数据源文档"):
+            manual[rel] = b[m.start():]
+            notes[rel] = b[m.end():].strip()
+        im = INTERP_RE.search(b)
+        if im and MARK_RE.search(im.group(1)):
+            prev[rel] = (MARK_RE.sub("", im.group(1)).strip(), MARK_RE.search(im.group(1)).group(1))
+    tables = {PurePosixPath(r).stem: (_table_stem(PurePosixPath(r).stem), t) for r, (t, _, _) in wanted.items()
+              if r.startswith(DB_FOLDER + "/")}
+    eps = [e for r, (_, _, b) in wanted.items() if r.startswith(API_FOLDER + "/") for e in _endpoints(b)]
+    plan = {}
+    for rel, (title, src, body) in wanted.items():
+        inp = _interp_inputs(w, rel, body, notes, tables, eps)
+        mark = hashlib.sha256(json.dumps([body, inp], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
+        plan[rel] = (inp, mark)
+
+    # 输入变了的才重新解读:有人工补充的优先;每轮有上限,剩下的下一轮接着做
+    todo = sorted((r for r, (_, mark) in plan.items() if prev.get(r, ("", ""))[1] != mark),
+                  key=lambda r: (not plan[r][0]["own"], not plan[r][0]["related"], r))
+    cap = int(getattr(K.current().cfg, "interpret_max", 0) or 0)
+    fresh: dict[str, str] = {}
+    if todo and cap > 0 and llm.available():
+        tok = K.CALL_CTX.set(K.CallCtx(user=AUTHOR, role="admin", origin="system"))
+        try:
+            def one(rel):
+                try:
+                    return rel, _interpret(wanted[rel][0], wanted[rel][2], plan[rel][0])
+                except Exception as e:  # noqa: BLE001 — 一张表解读失败不影响别的,下轮再试
+                    errors.append(f"解读 {rel}: {type(e).__name__}: {e}")
+                    return rel, ""
+            with ThreadPoolExecutor(4) as pool:
+                futs = [pool.submit(contextvars.copy_context().run, one, r) for r in todo[:cap]]
+                fresh = {r: t for r, t in (f.result() for f in futs) if t}
+        finally:
+            K.CALL_CTX.reset(tok)
+
+    changed, removed = [], []
+    for rel, (title, src, body) in wanted.items():
+        if rel in fresh:
+            interp, mark = fresh[rel], plan[rel][1]
+        else:                                   # 没轮到 / 模型不可用:沿用旧解读和旧指纹,下轮再做
+            interp, mark = prev.get(rel, ("", ""))
+        full = _compose(title, src, body, interp, mark, manual.get(rel, ""))
+        if docs.upsert(w, rel, title, full, AUTHOR, "自动刷新数据源文档"):
             changed.append(rel)
     for rel, _, _ in docs.all_docs(w, with_body=False):
         if rel not in wanted and any(rel.startswith(f + "/") for f in managed):
             docs.delete(w, rel, AUTHOR)
             removed.append(rel)
-    return {"changed": changed, "removed": removed, "errors": errors, "rev": w.db.version() if changed or removed else ""}
+    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
+            "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
 
 def configured() -> bool:
@@ -135,7 +256,8 @@ def start_scheduler(w: ws.Workspace) -> threading.Thread | None:
             try:
                 r = run(w)
                 if r["changed"] or r["removed"] or r["errors"]:
-                    print(f"[refresh] 更新 {len(r['changed'])} 删除 {len(r['removed'])} 错误 {r['errors']}")
+                    print(f"[refresh] 更新 {len(r['changed'])} 删除 {len(r['removed'])} 解读 {r['interpreted']} "
+                          f"待解读 {r['pending']} 错误 {r['errors'][:5]}")
             except Exception as e:  # noqa: BLE001 — 定时任务不能因一次失败就停
                 print(f"[refresh] 失败: {type(e).__name__}: {e}")
             time.sleep(hours * 3600)

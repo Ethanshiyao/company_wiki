@@ -120,6 +120,43 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
     assert r["errors"] and docs.get(w, "系统/数据库/shop/orders.md") and not r["removed"]
 
 
+def test_refresh_interprets_and_reinterprets_after_human_correction(root, api, monkeypatch):
+    monkeypatch.setenv("KB_OPENAPI_URLS", str(api))
+    K.boot(config.load("headless", root))
+    calls = []
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def complete(self, system, user, **k):
+            calls.append(user)
+            return "按人工补充:9 = 已作废" if "已作废" in user else "订单主表(推测)"
+    K.current().provide("model", Fake(), replace=True)
+    tables = [("orders", "订单表")]
+    cols = [("orders", "id", "bigint", "NO", "PRI", None, "主键"), ("orders", "status", "int", "NO", "", None, "")]
+    monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
+    w = ws.Workspace(root)
+    T, A = "系统/数据库/shop/orders.md", "系统/接口/订单服务/订单.md"
+    r = refresh.run(w)
+    assert r["interpreted"] == 2 and len(calls) == 2
+    assert "GET /orders/{id}" in next(c for c in calls if c.startswith("## 对象\n表 shop.orders"))      # 表的解读带上了相关接口
+    assert "## AI 解读\n\n订单主表(推测)" in docs.get(w, T)["body"]
+    calls.clear()
+    assert refresh.run(w)["interpreted"] == 0 and not calls                            # 输入没变:不调模型
+    d = docs.get(w, T)                                                                 # 人纠正:status=9 是已作废
+    docs.save(w, T, d["body"] + "\n## 人工补充\norders.status=9 表示已作废,不计营收\n", d["content_hash"], "tom")
+    r = refresh.run(w)
+    assert r["interpreted"] == 2 and all("已作废" in c for c in calls)                  # 这张表和相关接口都按纠正重新解读
+    t, a = docs.get(w, T)["body"], docs.get(w, A)["body"]
+    assert "按人工补充:9 = 已作废" in t and "按人工补充:9 = 已作废" in a
+    assert t.rstrip().endswith("不计营收") and t.count("<!-- kb:interp") == 1
+    K.current().provide("model", type("Down", (Fake,), {"available": lambda self: False})(), replace=True)
+    d = docs.get(w, T)
+    docs.save(w, T, d["body"] + "补一句\n", d["content_hash"], "tom")
+    r = refresh.run(w)                                                                 # 模型不可用:沿用旧解读,记为待解读
+    assert "按人工补充:9 = 已作废" in docs.get(w, T)["body"] and r["pending"] == 2
+
+
 def test_live_data_tools_offered_by_config_and_role(root, monkeypatch):
     seen = {}
 

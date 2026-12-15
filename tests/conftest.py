@@ -9,7 +9,7 @@ from kb import migrate, store
 
 @pytest.fixture(autouse=True)
 def _isolated_store(monkeypatch):
-    for k in ("DB_HOST", "KB_STORE", "KB_STORE_DB", "KB_MYSQL_DSN"):
+    for k in ("DB_HOST", "KB_STORE", "KB_STORE_DB", "KB_MYSQL_DSN", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):   # 测试绝不碰真模型
         monkeypatch.delenv(k, raising=False)
     base = os.environ.get("KB_TEST_MYSQL")
     if not base:
