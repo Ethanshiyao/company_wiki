@@ -3,7 +3,8 @@
   * 系统/数据库/<表>.md       来自 information_schema(列、类型、键、注释)
   * 系统/接口/<系统>/<标签>.md  来自各 OpenAPI 规格(全部方法都列,标出哪些 AI 能直接调)
 结构部分确定性生成;「AI 解读」由模型结合结构、相关接口/表、人工补充和业务文档写成,
-只在这些输入变了时重写(输入指纹记在文中),所以人一纠正,相关的表和接口下次刷新就按纠正重新理解。
+输入变了(输入指纹记在文中)就在下次刷新时重写,所以人一纠正,相关的表和接口下次刷新就按纠正重新理解;
+另外每 interpret_hours 小时(默认 24)不管变没变全部重读一遍。
 内容不变就不提交,所以定时跑不会刷出空提交。表/接口没了,对应文档删掉(进回收站)。
 某个数据源这次拉取失败 → 只跳过它,不删它已有的文档。
 """
@@ -204,12 +205,14 @@ def run(w: ws.Workspace) -> dict:
         mark = hashlib.sha256(json.dumps([body, inp], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
         plan[rel] = (inp, mark)
 
-    # 输入变了的才重新解读:有人工补充的优先;每轮有上限,剩下的下一轮接着做
-    todo = sorted((r for r, (_, mark) in plan.items() if prev.get(r, ("", ""))[1] != mark),
+    # 每 interpret_hours 小时全部重读一遍;其余轮次只重读输入变了的(人工补充、结构、相关文档变了)。有人工补充的排前面
+    every = float(getattr(K.current().cfg, "interpret_hours", 0) or 0)
+    last = w.db.one("SELECT v FROM kb_settings WHERE k = 'interp_full_at'")
+    full = every > 0 and (not last or time.time() - float(last[0]) >= every * 3600)
+    todo = sorted((r for r, (_, mark) in plan.items() if full or prev.get(r, ("", ""))[1] != mark),
                   key=lambda r: (not plan[r][0]["own"], not plan[r][0]["related"], r))
-    cap = int(getattr(K.current().cfg, "interpret_max", 0) or 0)
     fresh: dict[str, str] = {}
-    if todo and cap > 0 and llm.available():
+    if todo and llm.available():
         tok = K.CALL_CTX.set(K.CallCtx(user=AUTHOR, role="admin", origin="system"))
         try:
             def one(rel):
@@ -219,10 +222,14 @@ def run(w: ws.Workspace) -> dict:
                     errors.append(f"解读 {rel}: {type(e).__name__}: {e}")
                     return rel, ""
             with ThreadPoolExecutor(4) as pool:
-                futs = [pool.submit(contextvars.copy_context().run, one, r) for r in todo[:cap]]
+                futs = [pool.submit(contextvars.copy_context().run, one, r) for r in todo]
                 fresh = {r: t for r, t in (f.result() for f in futs) if t}
         finally:
             K.CALL_CTX.reset(tok)
+        if full:                                # 记在库里:服务重启/更新不会多跑一遍全量
+            with w.db.tx():
+                w.db.q("DELETE FROM kb_settings WHERE k = 'interp_full_at'")
+                w.db.q("INSERT INTO kb_settings (k, v) VALUES ('interp_full_at', ?)", (str(int(time.time())),))
 
     changed, removed = [], []
     for rel, (title, src, body) in wanted.items():
@@ -237,7 +244,7 @@ def run(w: ws.Workspace) -> dict:
         if rel not in wanted and any(rel.startswith(f + "/") for f in managed):
             docs.delete(w, rel, AUTHOR)
             removed.append(rel)
-    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
+    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh), "full": full,
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
 
