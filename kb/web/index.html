@@ -213,6 +213,9 @@
   .askbar.train { box-shadow:0 0 0 1px color-mix(in srgb, var(--acc) 60%, transparent), 0 0 24px color-mix(in srgb, var(--acc) 25%, transparent); }
   .askans { left:var(--ax); bottom:calc(var(--abh, 50px) + 24px); transform:translateX(-50%); width:var(--aw); max-height:min(60%, 520px); overflow:auto; padding:14px 18px 16px; border-radius:16px; }
   #askLayer.boarded .askans { max-height:min(46%, 440px); }
+  #askLayer.collapsed .askans { padding:6px 10px 6px 18px; }
+  #askLayer.collapsed .askans .aq { margin:0; }
+  #askLayer.collapsed > .aboard { height:calc(100% - var(--abh, 50px) - 92px); }   /* 回答收起后答案板占满 */
   .askans .aq { display:flex; gap:10px; align-items:center; color:var(--mut); font-size:13px; margin-bottom:8px; }
   .askans .aq span { flex:1; min-width:0; }
   .askside { top:10px; right:10px; bottom:10px; width:290px; overflow:auto; padding:14px 14px 10px; border-radius:16px; }
@@ -231,6 +234,7 @@
     background:none; border:0; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; pointer-events:none; }
   #askLayer.has-side > .aboard { right:314px; }
   .aboard > * { pointer-events:auto; }
+  .aboard .bwrap { position:absolute; transform-origin:0 0; pointer-events:none; } .aboard .bwrap .bcard { pointer-events:auto; }
   .aboard .bh { position:sticky; left:0; padding:4px 8px 0; pointer-events:none; }
   .aboard .bh small { color:#cfd3ff; opacity:.8; font-size:12px; letter-spacing:.04em; }
   .aboard .bh h3 { margin:2px 0 2px; font-size:24px; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); }
@@ -887,7 +891,7 @@ function askChips(text, a){
       + (c?`<i class="anum">${c.k}</i>${esc(c.label)}`:esc(s.title)) + `</span>`; }); }
 // 分层布局:有关系的按「from → to」从左往右排,同层上下排;一列放不下就往右再开一列
 function boardHtml(a, W, H){
-  const cs=boardCards(a), links=(a.board.links||[]), CW=200, CH=92, GX=78, GY=16, TOP=86;
+  const cs=boardCards(a), links=(a.board.links||[]), CW=200, CH=92, GY=16, TOP=86;
   const at=new Map(cs.map((c,i)=>[c.src,i])), lvl=cs.map(()=>0);
   for(let it=0; it<cs.length; it++){ let moved=false;
     for(const l of links){ const x=at.get(l.from), y=at.get(l.to); if(x==null||y==null) continue;
@@ -896,8 +900,9 @@ function boardHtml(a, W, H){
   const rows=Math.max(1, Math.floor((H-TOP-10+GY)/(CH+GY))), cols=[];
   [...new Set(lvl)].sort((p,q)=>p-q).forEach(L=>{ const ids=cs.map((_,i)=>i).filter(i=>lvl[i]===L);
     for(let i=0;i<ids.length;i+=rows) cols.push(ids.slice(i,i+rows)); });
-  const tallest=Math.max(...cols.map(c=>c.length)), pos=[], totalW=cols.length*CW+(cols.length-1)*GX, x0=Math.max(16,(W-totalW)/2);
-  cols.forEach((col,ci)=>col.forEach((i,ri)=>{ pos[i]={x:x0+ci*(CW+GX), y:TOP+(tallest-col.length)*(CH+GY)/2+ri*(CH+GY)}; }));
+  const GX=Math.max(36, Math.min(78, (W-52-cols.length*CW)/Math.max(1, cols.length-1)));   // 列多时先收窄间距,再缩放
+  const tallest=Math.max(...cols.map(c=>c.length)), pos=[], totalW=cols.length*CW+(cols.length-1)*GX;
+  cols.forEach((col,ci)=>col.forEach((i,ri)=>{ pos[i]={x:ci*(CW+GX), y:(tallest-col.length)*(CH+GY)/2+ri*(CH+GY)}; }));
   let svg="";
   for(const l of links){ const p=pos[at.get(l.from)], q=pos[at.get(l.to)]; if(!p||!q) continue;
     let d, mx, my;
@@ -905,30 +910,34 @@ function boardHtml(a, W, H){
     else { const x1=p.x+CW/2, y1=p.y+(q.y>p.y?CH:0), x2=q.x+CW/2, y2=q.y+(q.y>p.y?0:CH); d=`M${x1},${y1} C${x1},${(y1+y2)/2} ${x2},${(y1+y2)/2} ${x2},${y2}`; mx=(x1+x2)/2+6; my=(y1+y2)/2; }
     svg+=`<path d="${d}" marker-end="url(#barrow)"/>`+(l.label?`<text x="${mx}" y="${my-4}" text-anchor="middle">${esc(l.label)}</text>`:""); }
   const maxY=Math.max(...pos.map(p=>p.y))+CH+10;
+  // 放不下就整体缩小(最小 0.55),再小就允许滚动
+  const k=Math.max(.55, Math.min(1, (W-32)/(totalW+20), (H-TOP-10)/maxY)), left=Math.max(16, (W-totalW*k)/2);
   return `<div class="bh"><small>✦ 答案 · ${cs.length} 张卡片</small><h3>${esc(a.board.title||a.q)}</h3><p>${esc(a.q)}</p></div>
-    <svg width="${x0+totalW+20}" height="${maxY}"><defs><marker id="barrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+    <div class="bwrap" style="left:${left}px;top:${TOP}px;width:${totalW+20}px;height:${maxY}px;transform:scale(${k})"><svg width="${totalW+20}" height="${maxY}"><defs><marker id="barrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0,0 L8,4 L0,8" style="fill:rgba(170,178,255,.7);stroke:none"/></marker></defs>${svg}</svg>`
     + cs.map((c,i)=>`<div class="bcard" data-path="${escA(c.path)}" style="left:${pos[i].x}px;top:${pos[i].y}px" onclick="openDoc('${sq(c.path)}')"
         onmouseenter="askPeek('${sq(c.path)}')" onmouseleave="askPeek(null)"><div class="bt"><i class="anum">${c.k}</i>${esc(c.label)}</div>
-        <div class="bn">${esc(c.note)}</div><div class="bk">${esc(cardKind(c.path))}</div></div>`).join(""); }
+        <div class="bn">${esc(c.note)}</div><div class="bk">${esc(cardKind(c.path))}</div></div>`).join("") + `</div>`; }
 function askLayerHtml(){
   const a=askState, src=(a&&a.sources)||[], cs=boardCards(a); let h="";
   if(cs) h+=`<div class="aboard" id="aboard"></div>`;
+  if(a && a.hide) h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
+        <button class="mini" title="展开回答" onclick="askState.hide=false;renderAsk()">▴ 展开回答</button></div></div>`;
   if(a && !a.hide){
     const body = a.pending ? `<div id="askBody">${askPendingHtml(a)}</div>` : a.err ? `<p class="err">${esc(a.err)}</p>`
       : !a.available ? `<p class="hint">模型未接入,右侧是检索到的相关片段。</p>`
       : `<div class="mdbody">${askChips(a.answer||"(空)", a)}</div>`
         + ((a.board&&a.board.followups||[]).length ? `<div class="afollow">${a.board.followups.map(f=>`<button class="mini" onclick="askOnMap('${sq(f)}')">${esc(f)}</button>`).join("")}</div>` : "");
     h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
-        <button class="mini" title="收起回答(答案板保留)" onclick="askState.hide=true;renderAsk()">×</button></div>${body}</div>`; }
+        <button class="mini" title="收起回答,露出答案板" onclick="askState.hide=true;renderAsk()">▾ 收起</button></div>${body}</div>`; }
   if(cs) h+=`<div class="askside"><h4>${esc(a.board.title||a.q)}</h4><p class="hint">本次回答 · ${cs.length} 张卡片 · 点击打开</p>`
     + cs.map(c=>`<div class="asrc" data-path="${escA(c.path)}" onclick="openDoc('${sq(c.path)}')" onmouseenter="askPeek('${sq(c.path)}')" onmouseleave="askPeek(null)">
         <i class="anum">${c.k}</i><div><b>${esc(c.label)}</b><small class="an">${esc(c.note)}</small><code>${esc(c.path)}</code></div></div>`).join("")
-    + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
+    + `</div>`;
   else if(src.length) h+=`<div class="askside"><h4>${esc(a.q)}</h4><p class="hint">本次回答涉及 ${src.length} 处 · 点击打开</p>`
     + src.map((s,i)=>`<div class="asrc" data-path="${escA(s.path)}" onclick="openDoc('${sq(s.path)}')" onmouseenter="askPeek('${sq(s.path)}')" onmouseleave="askPeek(null)">
         <i class="anum">${i+1}</i><div><b>${esc(s.title)}</b><small>${esc(s.heading||"")}</small><small>${esc((s.snippet||"").slice(0,90))}</small><code>${esc(s.path)}</code></div></div>`).join("")
-    + (a.hide?`<button class="mini" style="margin-top:6px" onclick="askState.hide=false;renderAsk()">显示回答</button>`:"") + `</div>`;
+    + `</div>`;
   const t=training();
   h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)">${modeSeg()}
       <textarea id="askq" rows="1" spellcheck="false" oninput="autoGrow(this)" onkeydown="composeKey(event, ()=>askOnMap(this.value))"
@@ -937,7 +946,7 @@ function askLayerHtml(){
 function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], cs=boardCards(askState);
   const ids = cs ? cs.map(c=>c.path) : src.length ? src.map(s=>s.path) : null;
-  L.classList.toggle("has-side", !!ids); L.classList.toggle("boarded", !!cs);
+  L.classList.toggle("has-side", !!ids); L.classList.toggle("boarded", !!cs); L.classList.toggle("collapsed", !!(askState && askState.hide));
   const sky=L.closest(".homesky"); if(sky) sky.classList.toggle("boarded", !!cs);
   L.innerHTML=askLayerHtml();
   const B=$("#aboard"); if(B) B.innerHTML=boardHtml(askState, B.clientWidth, B.clientHeight);
