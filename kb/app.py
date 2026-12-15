@@ -347,9 +347,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/users")
     def users_list(user: str = Depends(current_user)):
-        online = auth.active_sessions(root)
-        return {"users": [{"username": n, "role": auth.norm_role(i.get("role")), "sessions": online.get(n, 0)}
-                          for n, i in sorted(auth.load_users(root).items())]}
+        return {"users": auth.dashboard(root), "days": 7}
 
     @app.post("/api/users")
     def users_upsert(body: dict = Body(...), user: str = Depends(current_user)):

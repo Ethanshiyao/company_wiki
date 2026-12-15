@@ -53,9 +53,10 @@ def add_user(root: Path, username: str, password: str, role: str = "viewer") -> 
     """新建账号;同名已存在则重设密码和角色。"""
     db = _db(root)
     with db.tx():
+        old = db.one("SELECT created_at FROM kb_users WHERE username = ?", (username,))     # 重设密码不改注册时间
         db.q("DELETE FROM kb_users WHERE username = ?", (username,))
         db.q("INSERT INTO kb_users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
-             (username, hash_password(password), role, dt.datetime.now().replace(microsecond=0)))
+             (username, hash_password(password), role, old[0] if old else dt.datetime.now().replace(microsecond=0)))
         db.q("DELETE FROM kb_auth_sessions WHERE username = ?", (username,))   # 重设密码 = 旧登录全部作废
 
 
@@ -163,9 +164,26 @@ def revoke_user(root: Path, username: str) -> int:
     return n
 
 
-def active_sessions(root: Path) -> dict:
-    now = int(time.time())
-    return dict(_db(root).q("SELECT username, COUNT(*) FROM kb_auth_sessions WHERE expires_at >= ? GROUP BY username", (now,)))
+def dashboard(root: Path, days: int = 7) -> list[dict]:
+    """管理员看板:每个账号的注册/最近登录/最近活跃、近 N 天提问数与修改数、API 密钥数、在线登录数。"""
+    db, now = _db(root), int(time.time())
+    since_iso = dt.datetime.fromtimestamp(now - days * 86400, dt.timezone.utc).isoformat(timespec="seconds")
+    since_dt = dt.datetime.fromtimestamp(now - days * 86400).replace(microsecond=0)
+    online = dict(db.q("SELECT username, COUNT(*) FROM kb_auth_sessions WHERE expires_at >= ? GROUP BY username", (now,)))
+    login = dict(db.q("SELECT username, MAX(created_at) FROM kb_auth_sessions GROUP BY username"))
+    seen = dict(db.q("SELECT username, MAX(ts) FROM kb_session_events GROUP BY username"))
+    asks = dict(db.q("SELECT username, COUNT(*) FROM kb_session_events WHERE type = 'session.user_message' AND ts >= ? GROUP BY username",
+                     (since_iso,)))
+    edits = dict(db.q("SELECT author, COUNT(*) FROM kb_doc_versions WHERE created_at >= ? GROUP BY author", (since_dt,)))
+    keys = dict(db.q("SELECT username, COUNT(*) FROM kb_api_keys GROUP BY username"))
+    out = []
+    for name, role, created in db.q("SELECT username, role, created_at FROM kb_users ORDER BY username"):
+        out.append({"username": name, "role": norm_role(role), "created_at": str(created)[:16], "last_login": login.get(name),
+                    "last_seen": max(filter(None, [seen.get(name), login.get(name) and
+                                     dt.datetime.fromtimestamp(login[name], dt.timezone.utc).isoformat(timespec="seconds")]), default=None),
+                    "asks": asks.get(name, 0), "edits": edits.get(name, 0),
+                    "api_keys": keys.get(name, 0), "sessions": online.get(name, 0)})
+    return out
 
 
 # --- API 密钥(给脚本/程序直接调接口用:Authorization: Bearer kbk_…)-----------

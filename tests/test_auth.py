@@ -55,7 +55,7 @@ def test_sessions_revoked(tmp_path: Path):
     t1, t2 = auth.make_token(tmp_path, "amy"), auth.make_token(tmp_path, "amy")
     auth.revoke_token(tmp_path, t1)                                    # 退出只作废这一处
     assert auth.verify_token(tmp_path, t1) is None and auth.verify_token(tmp_path, t2) == "amy"
-    assert auth.active_sessions(tmp_path) == {"amy": 1}
+    assert next(u for u in auth.dashboard(tmp_path) if u["username"] == "amy")["sessions"] == 1
     assert auth.revoke_user(tmp_path, "amy") == 1 and auth.verify_token(tmp_path, t2) is None   # 强制下线
     t3 = auth.make_token(tmp_path, "amy")
     auth.add_user(tmp_path, "amy", "new-pw")                           # 重设密码 → 旧登录作废

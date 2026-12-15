@@ -255,6 +255,16 @@
   .asrc .an { color:var(--fg); opacity:.85; }
   @media (max-width:900px){ .askside { display:none; } #askLayer.has-side { --aw:min(980px, calc(100% - 190px)); --ax:50%; } #askLayer.has-side > .aboard { right:12px; } }
   .homeempty { margin:auto; text-align:center; max-width:440px; }
+  .utiles { display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; margin-top:10px; }
+  .utile { padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:color-mix(in srgb, var(--fg) 4%, transparent); }
+  .utile b { display:block; font-size:24px; line-height:1.1; } .utile span { font-size:12.5px; color:var(--mut); } .utile small { display:block; margin-top:4px; font-size:11.5px; color:var(--mut); }
+  .utable { max-height:52vh; overflow:auto; border:1px solid var(--line); border-radius:12px; }
+  .utable table { width:100%; border-collapse:collapse; font-size:13px; }
+  .utable th { position:sticky; top:0; background:var(--panel); text-align:left; font-weight:600; color:var(--mut); font-size:12px; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .utable td { padding:7px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .utable tr:last-child td { border-bottom:0; } .utable tbody tr:hover { background:color-mix(in srgb, var(--acc) 7%, transparent); }
+  .utable select { width:96px; margin:0; padding:3px 6px; } .uact { text-align:right; } .uact .mini { margin-left:4px; }
+  @media (max-width:800px){ .utiles { grid-template-columns:repeat(2, 1fr); } }
   .homeempty h2 { font-size:20px; margin-bottom:8px; }
   /* 星图 hover 悬浮卡 */
   #starTip { position:fixed; display:none; z-index:9999; pointer-events:none; max-width:320px;
@@ -453,7 +463,7 @@
 </header>
 <div id="toolDock"><div class="dockbar">
   <button class="dockbtn w" id="trashBtn" onclick="openTrash()" title="回收站 · 已删除的文档">🗑</button>
-  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="账号与角色" style="display:none">👥</button>
+  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="用户看板" style="display:none">👥</button>
 </div></div>
 <main>
   <aside id="side"><div id="sideBody"></div>
@@ -998,18 +1008,45 @@ async function openApiDoc(){
   leaveGalaxy(); cur = null; document.body.classList.add("has-doc"); $("#rail").innerHTML = "";
   $("#content").innerHTML = `<button class="docclose" onclick="goHome()" title="返回星空">×</button>
     <div class="mdbody read-pane docscroll">${mdToHtml(j.body.replaceAll("https://companywiki.tolead.com", location.origin))}</div>`; }
-async function openUsers(){
-  const j = await api("/api/users"), opts = sel => Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${l}</option>`).join("");
-  showModal(`<h3>👥 账号与角色</h3>
-    <p class="hint">使用者:查阅、提问 · 训练者:另可编辑文档、让 AI 修改知识 · 管理员:另可管理账号。改角色立即生效。</p>
-    ${j.users.map(u=>`<div class="row" style="margin:6px 0;flex-wrap:nowrap;gap:8px"><b style="flex:1">${esc(u.username)}</b>
-      <select style="width:110px;flex:0 0 110px;margin:0" onchange="setUserRole('${sq(u.username)}',this.value)">${opts(u.role)}</select>
-      <span class="hint" style="width:52px;text-align:right" title="当前有效的登录数">${u.sessions?u.sessions+' 处在线':''}</span>
-      ${u.sessions && u.username!==state.user?`<button class="mini" onclick="kickUser('${sq(u.username)}')">下线</button>`:'<span style="width:44px"></span>'}
-      ${u.username===state.user?'<span style="width:44px"></span>':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</div>`).join("")}
-    <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新用户名" autocomplete="off" style="flex:1;margin:0">
+// ---------- 管理员:用户看板 ----------
+let usersData=null, usersQ="", usersRole="";
+function relTime(v){ if(!v) return "—"; const t=typeof v==="number"?v*1000:Date.parse(v); if(!t) return String(v).slice(0,16);
+  const d=(Date.now()-t)/1000; if(d<60) return "刚刚"; if(d<3600) return Math.floor(d/60)+" 分钟前"; if(d<86400) return Math.floor(d/3600)+" 小时前";
+  if(d<30*86400) return Math.floor(d/86400)+" 天前"; return new Date(t).toLocaleDateString("zh-CN"); }
+async function openUsers(){ usersData=await api("/api/users"); renderUsers(); }
+function renderUsers(){
+  const j=usersData, all=j.users, now=Date.now(), week=j.days*86400e3;
+  const active=all.filter(u=>u.last_seen && now-Date.parse(u.last_seen)<week).length, online=all.filter(u=>u.sessions).length;
+  const by=r=>all.filter(u=>u.role===r).length, sum=k=>all.reduce((n,u)=>n+u[k],0);
+  const opts=sel=>Object.entries(ROLE_LABEL).map(([k,l])=>`<option value="${k}" ${k===sel?'selected':''}>${l}</option>`).join("");
+  const q=usersQ.toLowerCase(), rows=all.filter(u=>(!q||u.username.toLowerCase().includes(q)) && (!usersRole||u.role===usersRole))
+    .sort((a,b)=>(b.last_seen||"").localeCompare(a.last_seen||"") || a.username.localeCompare(b.username));
+  const tile=(n,l,sub="")=>`<div class="utile"><b>${n}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`;
+  showModal(`<style>.modal{width:min(1120px,96vw)}</style><h3>👥 用户看板</h3>
+    <div class="utiles">${tile(all.length,"账号",`使用者 ${by("viewer")} · 训练者 ${by("trainer")} · 管理员 ${by("admin")}`)}
+      ${tile(online,"当前在线")}${tile(active,`近 ${j.days} 天活跃`)}${tile(sum("asks"),`近 ${j.days} 天提问`)}${tile(sum("edits"),`近 ${j.days} 天修改`)}</div>
+    <div class="row" style="gap:8px;margin:12px 0 6px;flex-wrap:nowrap">
+      <input class="txt" id="uQ" placeholder="搜索账号…" value="${escA(usersQ)}" style="flex:1;margin:0" oninput="usersQ=this.value;renderUsers();const e=$('#uQ');e.focus();e.setSelectionRange(e.value.length,e.value.length)">
+      <select style="width:130px;flex:0 0 130px;margin:0" onchange="usersRole=this.value;renderUsers()"><option value="">全部角色</option>${opts(usersRole)}</select></div>
+    <div class="utable"><table><thead><tr><th>账号</th><th>角色</th><th>注册</th><th>最近登录</th><th>最近活跃</th>
+      <th title="近 ${j.days} 天在首页和文档对话里的提问/指令数">提问</th><th title="近 ${j.days} 天产生的文档版本数(手改 + AI 训练)">修改</th><th>API 密钥</th><th>在线</th><th></th></tr></thead><tbody>
+    ${rows.map(u=>{ const me=u.username===state.user; return `<tr>
+      <td><b>${esc(u.username)}</b>${me?' <span class="hint">(你)</span>':''}</td>
+      <td><select ${me?'disabled title="不能改自己的角色"':''} onchange="setUserRole('${sq(u.username)}',this.value)">${opts(u.role)}</select></td>
+      <td>${esc(u.created_at.slice(0,10))}</td><td>${relTime(u.last_login)}</td><td>${relTime(u.last_seen)}</td>
+      <td>${u.asks||'<span class="muted">0</span>'}</td><td>${u.edits||'<span class="muted">0</span>'}</td><td>${u.api_keys||'<span class="muted">0</span>'}</td>
+      <td>${u.sessions?`<span class="ok">● ${u.sessions}</span>`:'<span class="muted">—</span>'}</td>
+      <td class="uact"><button class="mini" onclick="resetPw('${sq(u.username)}')">重设密码</button>
+        ${u.sessions&&!me?`<button class="mini" onclick="kickUser('${sq(u.username)}')">下线</button>`:''}
+        ${me?'':`<button class="mini" onclick="delUser('${sq(u.username)}')">删除</button>`}</td></tr>`; }).join("")
+      || `<tr><td colspan="10" class="muted" style="text-align:center;padding:18px">没有匹配的账号</td></tr>`}</tbody></table></div>
+    <div class="row" style="margin-top:14px;gap:6px;flex-wrap:nowrap"><input class="txt" id="nuName" placeholder="新账号(公司邮箱或用户名)" autocomplete="off" style="flex:1;margin:0">
       <input class="txt" id="nuPw" type="password" placeholder="初始密码" autocomplete="new-password" style="flex:1;margin:0">
       <select id="nuRole" style="width:110px;flex:0 0 110px;margin:0">${opts("viewer")}</select><button class="primary" onclick="addUser()">新建</button></div>`); }
+async function resetPw(username){
+  const pw=await uiPrompt(`给「${username}」设新密码。对方所有设备会退出登录。`, {placeholder:"新密码", okText:"重设"}); if(!pw) return;
+  const role=(usersData.users.find(u=>u.username===username)||{}).role||"viewer";
+  try{ await post("/api/users",{username, password:pw, role}); toast("密码已重设 ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
 async function setUserRole(username, role){ try{ await post("/api/users",{username, role}); toast("已改为"+ROLE_LABEL[role]+" ✓"); }catch(e){ toast(e.message,false); } openUsers(); }
 async function addUser(){ try{ await post("/api/users",{username:$("#nuName").value.trim(), password:$("#nuPw").value, role:$("#nuRole").value}); toast("已创建 ✓"); openUsers(); }catch(e){ toast(e.message,false); } }
 async function kickUser(username){ if(!await uiConfirm(`让「${username}」所有设备退出登录?账号保留,重新登录即可。`, {okText:"下线"})) return;

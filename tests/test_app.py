@@ -136,8 +136,8 @@ def test_ask_is_redacted_and_logged(setup, monkeypatch):
     assert "10.20.30.40" not in prompt and "a.b@corp.com" not in prompt and "1410934254313483" not in prompt
     assert "edit_doc" not in seen[0]["tools"]                              # 使用者看不到改文档工具
     lines = events(setup.root, "vic", "ask")
-    assert [x["type"] for x in lines] == ["session.model_request", "session.model_response"] * 2     # 回答 + 答案板
-    assert lines[0]["data"]["redaction_hits"]["ip"] == 1 and "10.20.30.40" not in json.dumps(lines, ensure_ascii=False)
+    assert [x["type"] for x in lines] == ["session.user_message"] + ["session.model_request", "session.model_response"] * 2   # 提问 + 回答 + 答案板
+    assert lines[1]["data"]["redaction_hits"]["ip"] == 1 and "10.20.30.40" not in json.dumps(lines, ensure_ascii=False)
 
 
 def test_chat_edit_by_trainer(setup):
@@ -229,3 +229,18 @@ def test_api_key_access(setup):
     assert b.get("/api/me").status_code == 401                                         # 删掉即失效
     client(setup, "boss").post("/api/users/logout", json={"username": "vic"})
     assert vb.get("/api/me").status_code == 401                                        # 管理员下线连密钥一起作废
+
+
+def test_admin_user_dashboard(setup):
+    fake_model([done("每秒 500 [来源 1]")])
+    client(setup, "vic").post("/api/ask", json={"q": "限流多少?"})
+    t = client(setup, "tom")
+    d = t.get("/api/doc", params={"path": DOC}).json()
+    t.post("/api/save", json={"path": DOC, "body": d["body"] + "\n补充", "base_hash": d["content_hash"]})
+    assert client(setup, "vic").get("/api/users").status_code == 403
+    users = {u["username"]: u for u in client(setup, "boss").get("/api/users").json()["users"]}
+    assert users["vic"]["asks"] == 1 and users["vic"]["last_seen"] and users["tom"]["edits"] == 1
+    assert users["boss"]["sessions"] >= 1 and users["vic"]["role"] == "viewer"
+    created = users["vic"]["created_at"]
+    client(setup, "boss").post("/api/users", json={"username": "vic", "password": "newpass1", "role": "viewer"})
+    assert next(u for u in client(setup, "boss").get("/api/users").json()["users"] if u["username"] == "vic")["created_at"] == created

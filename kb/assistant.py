@@ -128,6 +128,7 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
     q = (question or "").strip()
     if not q:
         return {"available": True, "answer": "(请输入问题)", "sources": []}
+    _log(w).append(user, "session.user_message", {"mode": mode, "chars": len(q)}, session="ask")   # 只记次数给管理员看板,不存原文
     sq = " ".join([str((history or [{}])[-1].get("q") or ""), q]).strip() if history else q   # 追问常省略主语,带上一问一起检索
     hits = search.search(w, sq, k=6) or search.search(w, sq, k=6, per_doc=True)
     if not llm.available():
