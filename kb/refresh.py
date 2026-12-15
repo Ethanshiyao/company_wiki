@@ -221,9 +221,12 @@ def _run(w: ws.Workspace) -> dict:
     if apitool.configured():
         eps = apitool.endpoints()
         errors += [e["error"] for e in eps if "error" in e]
-        pages, folders = api_docs(eps)
+        pages, _ = api_docs(eps)
         wanted.update(pages)
-        managed += sorted(folders)
+        failed = {f"{API_FOLDER}/{docs._safe_filename(e['api'])}" for e in eps if "error" in e}
+        managed.append(API_FOLDER)          # 整个接口目录都由刷新管理(改名后旧文件夹会被清掉);拉取失败的项目保留原文档
+    else:
+        failed = set()
     # 旧文档里的人工补充(人写的,原样接回)和上次的 AI 解读(输入没变就沿用)
     olds = {r: b for r, b in w.db.q("SELECT path, body FROM kb_docs WHERE live = 1 AND path LIKE ?", ("系统/%",))}
     manual, notes, prev = {}, {}, {}
@@ -235,6 +238,11 @@ def _run(w: ws.Workspace) -> dict:
         im = INTERP_RE.search(b)
         if im and MARK_RE.search(im.group(1)):
             prev[rel] = (MARK_RE.sub("", im.group(1)).strip(), MARK_RE.search(im.group(1)).group(1))
+    # 接口文件夹改了名:人工补充跟着同名文档(同一个 tag)搬到新位置
+    for rel in [r for r in manual if r.startswith(API_FOLDER + "/") and r not in wanted]:
+        same = [r for r in wanted if r.startswith(API_FOLDER + "/") and PurePosixPath(r).name == PurePosixPath(rel).name and r not in manual]
+        if len(same) == 1:
+            manual[same[0]], notes[same[0]] = manual[rel], notes[rel]
     tables = {PurePosixPath(r).stem: (_table_stem(PurePosixPath(r).stem), t) for r, (t, _, _) in wanted.items()
               if r.startswith(DB_FOLDER + "/")}
     eps = [e for r, (_, _, b) in wanted.items() if r.startswith(API_FOLDER + "/") for e in _endpoints(b)]
@@ -284,9 +292,15 @@ def _run(w: ws.Workspace) -> dict:
         elif docs.upsert(w, rel, title, full, AUTHOR, "自动刷新数据源文档"):
             changed.append(rel)
     for rel, _, _ in docs.all_docs(w, with_body=False):
-        if rel not in wanted and any(rel.startswith(f + "/") for f in managed):
+        if rel not in wanted and any(rel.startswith(f + "/") for f in managed) and not any(rel.startswith(f + "/") for f in failed):
             docs.delete(w, rel, AUTHOR)
             removed.append(rel)
+    if API_FOLDER in managed:          # 改名后留下的空接口文件夹一并删掉
+        live = {docs._folder(r) for r, _, _ in docs.all_docs(w, with_body=False)}
+        for (f,) in w.db.q("SELECT path FROM kb_folders WHERE path LIKE ?", (API_FOLDER + "/%",)):
+            if not any(d == f or d.startswith(f + "/") for d in live):
+                w.db.q("DELETE FROM kb_folders WHERE path = ?", (f,))
+                removed.append(f + "/"); w.db.bump()
     _set(w, "refresh_last_at", int(time.time()))
     return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}

@@ -26,9 +26,30 @@ METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 _cache: dict[str, tuple[float, dict]] = {}
 
 
-def urls() -> list[str]:
+_DOCWORDS = {"docs", "doc", "doc.html", "swagger-ui.html", "swagger-ui", "api-docs", "openapi.json", "v2", "v3", "api", "redoc"}
+
+
+def sources() -> list[tuple[str, str]]:
+    """[(名称, url)]。KB_OPENAPI_URLS 每项可写成「名称=url」;不写名称就用域名,IP 地址则用路径里第一段有意义的词(没有就 IP:端口)。"""
     raw = getattr(K.current().cfg, "openapi_urls", "") or ""
-    return [u.strip() for u in raw.split(",") if u.strip()]
+    out = []
+    for item in (u.strip() for u in raw.split(",")):
+        if not item:
+            continue
+        name, _, url = item.partition("=") if re.match(r"[^/:=]+=", item) and not re.match(r"https?://", item) else ("", "", item)
+        name, url = name.strip(), url.strip()
+        if not name and not re.match(r"https?://", url):
+            name = Path(url).stem                                    # 本地规格文件:用文件名
+        if not name:
+            p = urllib.parse.urlsplit(url)
+            seg = next((x for x in p.path.split("/") if x and x.lower() not in _DOCWORDS), "")
+            name = (seg or p.netloc) if re.fullmatch(r"[\d.]+", p.hostname or "") else (p.hostname or url)
+        out.append((name, url))
+    return out
+
+
+def urls() -> list[str]:
+    return [u for _, u in sources()]
 
 
 def configured() -> bool:
@@ -90,13 +111,13 @@ def _base(s: dict, url: str) -> str:
 
 def endpoints() -> list[dict]:
     out = []
-    for url in urls():
+    for title, url in sources():
         try:
             s = spec(url)
         except Exception as e:  # noqa: BLE001 — 某个规格拉不到,不影响其它项目
-            out.append({"error": f"{url}: {type(e).__name__}: {e}"})
+            out.append({"error": f"{url}: {type(e).__name__}: {e}", "api": title})
             continue
-        title, base = (s.get("info") or {}).get("title") or url, _base(s, url)
+        base = _base(s, url)
         for path, ops in (s.get("paths") or {}).items():
             for m, op in (ops or {}).items():
                 if m not in METHODS or not isinstance(op, dict):

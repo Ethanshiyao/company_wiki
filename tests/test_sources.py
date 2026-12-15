@@ -62,7 +62,7 @@ def api(tmp_path):
 
 
 def test_api_only_calls_get_endpoints_declared_in_spec(root, api, monkeypatch):
-    monkeypatch.setenv("KB_OPENAPI_URLS", str(api)); monkeypatch.setenv("KB_API_TOKEN", "ro-token")
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); monkeypatch.setenv("KB_API_TOKEN", "ro-token")
     K.boot(config.load("headless", root))
     assert "GET /orders/{id}" in apitool.find("订单") and "下单" not in apitool.find("")
     out = apitool.get("/orders/42", {"fields": "status"})
@@ -90,7 +90,7 @@ class FakeSchemaConn:
 
 
 def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch):
-    monkeypatch.setenv("KB_OPENAPI_URLS", str(api))
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}")
     K.boot(config.load("headless", root))
     tables = [("orders", "订单表"), ("users", "")]
     cols = [("orders", "id", "bigint", "NO", "PRI", None, "主键"), ("users", "name", "varchar(32)", "YES", "", None, "")]
@@ -121,7 +121,7 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
 
 
 def test_refresh_interprets_and_reinterprets_after_human_correction(root, api, monkeypatch):
-    monkeypatch.setenv("KB_OPENAPI_URLS", str(api))
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}")
     K.boot(config.load("headless", root))
     calls = []
 
@@ -256,3 +256,21 @@ def test_gemini_message_conversion():
     ])
     assert out[1] == {"role": "model", "parts": [{"functionCall": {"name": "sql_query", "args": {"sql": "select 1"}}, "thoughtSignature": "S"}]}
     assert out[2]["parts"][0]["functionResponse"] == {"name": "sql_query", "response": {"content": "1"}}
+
+
+def test_api_folder_named_from_config_and_renamed_cleanly(root, monkeypatch, api):
+    from kb import apitool
+    monkeypatch.setenv("KB_OPENAPI_URLS", "https://wms.toleadus.com/api/doc.html, http://139.224.207.21:8101/bmsapi/swagger-ui.html,"
+                       " http://12.174.7.154:11035/docs, 仓储=https://x.example.com/v3/api-docs")
+    K.boot(config.load("headless", root))
+    assert [n for n, _ in apitool.sources()] == ["wms.toleadus.com", "bmsapi", "12.174.7.154:11035", "仓储"]
+    # 先用旧名字生成,写一条人工补充;改名后文档、人工补充搬到新文件夹,旧文件夹清掉
+    monkeypatch.setattr(sqltool, "configured", lambda: False)
+    w = ws.Workspace(root)
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"旧名={api}"); K.boot(config.load("headless", root)); refresh.run(w)
+    old = "系统/接口/旧名/订单.md"
+    docs.save(w, old, docs.get(w, old)["body"] + "\n## 人工补充\n人工:订单状态 9 表示作废\n", "", "tom")
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); K.boot(config.load("headless", root)); refresh.run(w)
+    tree = docs.tree(w)
+    assert "系统/接口/旧名" not in tree["folders"] and "系统/接口/订单服务" in tree["folders"]
+    assert "人工:订单状态 9 表示作废" in docs.get(w, "系统/接口/订单服务/订单.md")["body"]
