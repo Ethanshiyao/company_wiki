@@ -104,6 +104,14 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
     api_doc = docs.get(w, "系统/接口/订单服务/订单.md")["body"]
     assert "## GET `/orders/{id}`" in api_doc and "AI 可直接调用" in api_doc and "## POST `/orders`" in api_doc
     assert refresh.run(w)["rev"] == ""                                   # 没变化 → 不提交
+    d = docs.get(w, "系统/数据库/shop/orders.md")                         # 人工补充:刷新后保留
+    docs.save(w, d["path"], d["body"] + "\n## 人工补充\nstatus=9 表示已作废\n", d["content_hash"], "tom")
+    cols = [("orders", "id", "bigint", "NO", "PRI", None, "主键"), ("orders", "status", "int", "NO", "", None, ""),
+            ("users", "name", "varchar(32)", "YES", "", None, "")]
+    monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
+    refresh.run(w)
+    b = docs.get(w, "系统/数据库/shop/orders.md")["body"]
+    assert "| `status` | int |" in b and b.rstrip().endswith("status=9 表示已作废") and b.count("\n## 人工补充\n") == 1
     monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables[:1], cols[:1]))
     r = refresh.run(w)
     assert r["removed"] == ["系统/数据库/shop/users.md"] and [t["path"] for t in docs.trash(w)] == ["系统/数据库/shop/users.md"]

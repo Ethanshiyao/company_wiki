@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import re
+
 import threading
 import time
 
@@ -18,7 +20,8 @@ from . import workspace as ws
 DB_FOLDER = "系统/数据库"
 API_FOLDER = "系统/接口"
 AUTHOR = "system"
-NOTE = "> 本文由系统根据{src}自动生成并定时刷新,手改会被覆盖。补充说明请写进别的文档,用 [[{title}]] 链接过来。\n"
+NOTE = ("> 本文由系统根据{src}自动生成并定时刷新,上面这部分手改会被覆盖。\n"
+        "> 纠正和业务含义请写在文末「## 人工补充」一节(没有就新建),刷新时原样保留。\n")
 
 
 def _cell(v) -> str:
@@ -104,6 +107,10 @@ def run(w: ws.Workspace) -> dict:
         managed += sorted(folders)
     changed, removed = [], []
     for rel, (title, body) in wanted.items():
+        old = w.db.one("SELECT body FROM kb_docs WHERE path = ? AND live = 1", (rel,))
+        m = old and re.search(r"(?m)^## 人工补充[ \t]*$", old[0])   # 人写的「人工补充」原样接回去(只认独占一行的标题)
+        if m:
+            body = body.rstrip() + "\n\n" + old[0][m.start():].rstrip() + "\n"
         if docs.upsert(w, rel, title, body, AUTHOR, "自动刷新数据源文档"):
             changed.append(rel)
     for rel, _, _ in docs.all_docs(w, with_body=False):
