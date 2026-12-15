@@ -127,15 +127,14 @@ python_env() {
 env_file() {
   step "配置 .env"
   if [ -f "$KB_DIR/.env" ]; then ok "沿用现有 $KB_DIR/.env"; return; fi
-  local secret admin
-  secret="$("$PY" -c 'import secrets;print(secrets.token_hex(32))')"
+  local admin
   admin="$("$PY" -c 'import secrets;print(secrets.token_urlsafe(12))')"
-  sed -e "s|^KB_WORKSPACE=.*|KB_WORKSPACE=$KB_DIR/kb-workspace|" -e "s|^# KB_SECRET=.*|KB_SECRET=$secret|" \
+  sed -e "s|^KB_WORKSPACE=.*|KB_WORKSPACE=$KB_DIR/kb-workspace|" \
       "$KB_DIR/.env.example" > "$KB_DIR/.env"
   printf '\n# 首次安装生成的初始管理员密码(账号 admin,只在实例里还没有任何账号时生效;登录后请修改)\nKB_ADMIN_PASSWORD=%s\n' "$admin" >> "$KB_DIR/.env"
   chown "$KB_USER:$KB_USER" "$KB_DIR/.env"; chmod 600 "$KB_DIR/.env"
   printf '\n'
-  warn "已生成 $KB_DIR/.env(会话密钥、初始管理员密码已自动填好)"
+  warn "已生成 $KB_DIR/.env(初始管理员密码已自动填好)"
   warn "请填写数据库与模型配置:DB_HOST / DB_USER / DB_PASSWORD / KB_STORE_DB、ANTHROPIC_API_KEY 等"
   warn "  sudo nano $KB_DIR/.env"
   warn "填好后再跑一次同一条安装命令即可完成安装并启动。"
