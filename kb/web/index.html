@@ -563,11 +563,14 @@ async function doLogin(){ try{ await post("/api/login",{username:$("#lu").value,
 let codeTimer = null;
 async function sendCode(){
   const btn = $("#codeBtn"); if(btn.disabled) return;
-  try{ const j = await post("/api/register/code",{email:$("#lu").value}); toast("验证码已发送,请查收邮件 ✓");
-    let left = j.cooldown || 60; btn.disabled = true; clearInterval(codeTimer);
+  const count = left => { clearInterval(codeTimer); btn.disabled = true;
     const tick = () => { btn.textContent = left>0 ? `${left} 秒后重发` : "获取验证码"; if(left--<=0){ btn.disabled=false; clearInterval(codeTimer); } };
-    tick(); codeTimer = setInterval(tick, 1000); $("#lc").focus();
-  }catch(e){ toast(e.message,false); } }
+    tick(); codeTimer = setInterval(tick, 1000); };
+  btn.disabled = true; btn.textContent = "发送中…";          // 发信要几秒,先锁住按钮,免得重复点
+  try{ const j = await post("/api/register/code",{email:$("#lu").value}); toast("验证码已发送,请查收邮件 ✓");
+    count(j.cooldown || 60); $("#lc").focus();
+  }catch(e){ toast(e.message,false); const m = /(\d+)\s*秒后再试/.exec(e.message);
+    if(m) count(+m[1]); else { btn.disabled = false; btn.textContent = "获取验证码"; } } }
 async function doRegister(){ try{ await post("/api/register",{email:$("#lu").value,code:$("#lc").value,password:$("#lp").value});
   toast("注册成功 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
 async function logout(){ await post("/api/logout",{}); cur=null; leaveGalaxy(); boot(); }
