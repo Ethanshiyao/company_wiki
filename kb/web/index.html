@@ -240,7 +240,7 @@
   body.authed.side-collapsed:not(.has-doc) main { grid-template-columns:0 1fr 0; }
   .modal label { display:block; margin:11px 0 5px; color:var(--mut); font:500 10.5px/1.4 "JetBrains Mono",ui-monospace,monospace; text-transform:uppercase; letter-spacing:.07em; }
   input.txt, select { width:100%; background:color-mix(in srgb, var(--panel2) 60%, transparent); border:1px solid var(--line); color:var(--fg); border-radius:10px; padding:9px 11px; margin:4px 0 10px; font-family:inherit; }
-  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
+  #toast { z-index:80 !important; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
   code { background:var(--panel2); padding:1px 6px; border-radius:5px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:.92em; }
   .hint { color:var(--mut); font-size:12px; margin:6px 0; }
   /* 人类可读的 diff:绿=新增,红=删除,灰=未变;不显示 git 元数据 */
@@ -315,12 +315,92 @@
               box-shadow:0 12px 34px rgba(0,0,0,.45); padding:5px; min-width:150px; z-index:6; }
   .menu-pop div { padding:7px 12px; border-radius:7px; cursor:pointer; font-size:13px; white-space:nowrap; }
   .menu-pop div:hover { background:color-mix(in srgb,var(--acc) 15%,transparent); }
-  /* 登录页 */
-  .loginwrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; z-index:3; }
-  .logincard { width:min(400px,94vw); background:color-mix(in srgb,var(--panel2) 92%,transparent); border:1px solid var(--line2);
-               border-radius:18px; padding:34px 32px; box-shadow:0 30px 80px rgba(0,0,0,.5); backdrop-filter:blur(14px); }
-  .loginlogo { display:flex; align-items:center; gap:10px; font-family:"Space Grotesk",sans-serif; font-weight:700; font-size:20px; margin-bottom:4px; }
-  .loginlogo .mark { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg,var(--acc),var(--acc2)); display:flex; align-items:center; justify-content:center; font-size:18px; }
+  /* 登录页:银河实景 + 玻璃卡片 */
+  body.authed #lxRoot { display:none; }
+  @property --lxa { syntax:'<angle>'; initial-value:0deg; inherits:false; }
+  .lx { position:fixed; inset:0; z-index:45; overflow:auto; color:#e9edf6; background:#03040a;
+        font-family:"Inter",system-ui,sans-serif; display:flex; }
+  .lx-bg { position:fixed; inset:-6%; background:url(/vendor/milkyway.jpg) 50% 52%/cover no-repeat;
+           filter:saturate(1.25) brightness(1.05) contrast(1.05); animation:lxdrift 70s ease-in-out infinite alternate; }
+  .lx-bg::after { content:""; position:absolute; inset:0;
+           background:radial-gradient(ellipse 80% 70% at 35% 50%, transparent 0%, rgba(3,4,10,.18) 55%, rgba(3,4,10,.8) 100%),
+                      linear-gradient(90deg, rgba(3,4,10,.05) 0%, rgba(3,4,10,.3) 58%, rgba(3,4,10,.62) 100%); }
+  @keyframes lxdrift { from { transform:scale(1.02) translate(0,0); } to { transform:scale(1.12) translate(-2.5%,1.5%); } }
+  .lx-grid { position:fixed; left:0; right:0; bottom:0; height:46vh; pointer-events:none; opacity:.35;
+             background-image:linear-gradient(rgba(129,140,248,.35) 1px, transparent 1px), linear-gradient(90deg, rgba(129,140,248,.35) 1px, transparent 1px);
+             background-size:56px 56px; transform:perspective(520px) rotateX(62deg); transform-origin:50% 100%;
+             -webkit-mask-image:linear-gradient(to top, #000 0%, transparent 85%); mask-image:linear-gradient(to top, #000 0%, transparent 85%);
+             animation:lxgrid 6s linear infinite; }
+  @keyframes lxgrid { to { background-position:0 56px, 0 0; } }
+  .lx-in { position:relative; z-index:1; margin:auto; width:min(1180px, 100%); padding:48px 40px;
+           display:grid; grid-template-columns:1.15fr minmax(360px, 420px); gap:64px; align-items:center; }
+  .lx-tag { display:inline-flex; align-items:center; gap:8px; font:500 11px/1 "JetBrains Mono",monospace; letter-spacing:.18em;
+            color:#a5b4fc; padding:7px 12px; border:1px solid rgba(129,140,248,.35); border-radius:999px; background:rgba(15,18,40,.45);
+            backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  .lx-tag i { width:7px; height:7px; border-radius:50%; background:#34d399; box-shadow:0 0 10px #34d399; animation:lxpulse 2s ease-in-out infinite; }
+  @keyframes lxpulse { 50% { opacity:.35; } }
+  .lx-hero h1 { margin:22px 0 0; font:700 clamp(38px, 5vw, 62px)/1.06 "Space Grotesk","Inter",sans-serif; letter-spacing:-.025em; }
+  .lx-hero h1 span { display:block; margin-top:10px; font-size:.5em; font-weight:600; letter-spacing:-.01em;
+            background:linear-gradient(92deg, #c7d2fe 0%, #a78bfa 45%, #f0abfc 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lx-hero p { margin:20px 0 0; max-width:480px; color:#aab3c8; font-size:15px; line-height:1.75; }
+  .lx-feats { display:flex; flex-wrap:wrap; gap:10px; margin-top:30px; }
+  .lx-feats div { display:flex; align-items:center; gap:9px; padding:10px 14px; border-radius:12px; font-size:13px; color:#d6dbea;
+            background:rgba(14,17,34,.5); border:1px solid rgba(255,255,255,.08); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .lx-feats b { font:600 11px "JetBrains Mono",monospace; color:#a5b4fc; }
+  .lx-card { position:relative; padding:34px 32px 26px; border-radius:22px; background:rgba(10,13,28,.66);
+             backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
+             box-shadow:0 40px 120px -20px rgba(0,0,0,.8), 0 0 80px -30px rgba(139,92,246,.55); }
+  .lx-card::before { content:""; position:absolute; inset:0; border-radius:inherit; padding:1px; pointer-events:none;   /* 流光描边:只画 1px 边框 */
+             background:conic-gradient(from var(--lxa), rgba(99,102,241,.12), rgba(139,92,246,.95), rgba(56,189,248,.7), rgba(99,102,241,.12) 40%, rgba(99,102,241,.12));
+             -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor;
+             mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation:lxspin 8s linear infinite; }
+  @keyframes lxspin { to { --lxa:360deg; } }
+  .lx-brand { display:flex; align-items:center; gap:10px; font:600 14px "Space Grotesk",sans-serif; color:#c7d2fe; letter-spacing:.02em; }
+  .lx-brand .mk { width:30px; height:30px; border-radius:9px; display:grid; place-items:center;
+            background:radial-gradient(circle at 50% 50%, #000 34%, transparent 36%), conic-gradient(from 200deg, #f59e0b, #f43f5e, #8b5cf6, #38bdf8, #f59e0b);
+            box-shadow:0 0 18px rgba(139,92,246,.6); }
+  .lx-card h2 { margin:22px 0 4px; font:700 26px "Space Grotesk",sans-serif; letter-spacing:-.02em; }
+  .lx-sub { margin:0 0 22px; color:#8b93a8; font-size:13px; }
+  .lx-seg { position:relative; display:grid; grid-template-columns:1fr 1fr; padding:4px; border-radius:12px;
+            background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); }
+  .lx-seg::before { content:""; position:absolute; top:4px; bottom:4px; left:4px; width:calc(50% - 4px); border-radius:9px;
+            background:linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow:0 6px 20px -4px rgba(139,92,246,.7); transition:transform .35s cubic-bezier(.2,.8,.2,1); }
+  .lx-seg.reg::before { transform:translateX(100%); }
+  .lx-seg button { position:relative; z-index:1; background:none; border:none; box-shadow:none; color:#8b93a8; padding:9px 0; font-size:13px; font-weight:500; }
+  .lx-seg button.on { color:#fff; }
+  .lx-f { margin-top:16px; }
+  .lx-f label { display:block; margin-bottom:7px; font:500 10.5px "JetBrains Mono",monospace; letter-spacing:.14em; color:#7c86a2; text-transform:uppercase; }
+  .lx-in2 { position:relative; display:flex; gap:8px; }
+  .lx-in2 input { flex:1; min-width:0; height:46px; padding:0 14px; border-radius:12px; font:15px "Inter",sans-serif; color:#eef1f8;
+            background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.1); outline:none; transition:border-color .2s, box-shadow .2s, background .2s; }
+  .lx-in2 input::placeholder { color:#5b6479; }
+  .lx-in2 input:focus { border-color:rgba(139,92,246,.85); background:rgba(139,92,246,.06); box-shadow:0 0 0 4px rgba(139,92,246,.16), 0 0 24px -6px rgba(139,92,246,.7); }
+  .lx-in2 .code { font-family:"JetBrains Mono",monospace; letter-spacing:.35em; }
+  .lx-code { flex:0 0 auto; height:46px; padding:0 16px; border-radius:12px; font-size:13px; color:#c7d2fe; white-space:nowrap;
+            background:rgba(99,102,241,.12); border:1px solid rgba(129,140,248,.35); }
+  .lx-code:hover:not(:disabled) { background:rgba(99,102,241,.22); }
+  .lx-code:disabled { color:#6b7390; cursor:default; }
+  .lx-go { position:relative; overflow:hidden; width:100%; height:48px; margin-top:24px; border:none; border-radius:12px; color:#fff;
+            font:600 15px "Inter",sans-serif; letter-spacing:.06em; cursor:pointer;
+            background:linear-gradient(110deg, #4f46e5 0%, #7c3aed 50%, #0ea5e9 100%); background-size:180% 100%;
+            box-shadow:0 14px 36px -10px rgba(124,58,237,.85); transition:background-position .6s, transform .15s, box-shadow .2s; }
+  .lx-go:hover { background-position:100% 0; box-shadow:0 18px 44px -10px rgba(124,58,237,1); }
+  .lx-go:active { transform:translateY(1px); }
+  .lx-go::after { content:""; position:absolute; top:0; bottom:0; width:40%; left:-60%;
+            background:linear-gradient(100deg, transparent, rgba(255,255,255,.28), transparent); animation:lxshine 3.2s ease-in-out infinite; }
+  @keyframes lxshine { 0%, 55% { left:-60%; } 100% { left:130%; } }
+  .lx-note { margin:16px 0 0; text-align:center; color:#7c86a2; font-size:12px; line-height:1.7; }
+  .lx-meta { display:flex; justify-content:center; gap:10px; white-space:nowrap; margin-top:20px; padding-top:16px; border-top:1px solid rgba(255,255,255,.06);
+            font:500 10.5px "JetBrains Mono",monospace; letter-spacing:.08em; color:#5b6479; }
+  .lx-credit { position:fixed; right:14px; bottom:10px; z-index:1; font-size:10px; color:rgba(255,255,255,.35); }
+  @media (max-width: 900px) {
+    .lx-in { grid-template-columns:1fr; gap:28px; padding:32px 20px; }
+    .lx-hero p, .lx-feats { display:none; }
+    .lx-hero h1 { font-size:34px; margin-top:16px; }
+    .lx-card { padding:28px 22px 22px; }
+    .lx-meta { letter-spacing:.02em; gap:6px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .lx-bg, .lx-grid, .lx-card::before, .lx-go::after, .lx-tag i { animation:none; } }
   .tree-root { padding:10px 15px 6px; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--mut); letter-spacing:.04em; }
   .tree-root span { flex:1; }
   .doc .s { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -438,22 +518,39 @@ function renderLogin(){
   const reg = authMode==="register";
   document.querySelector('main').style.gridTemplateColumns="1fr";
   $("#sideBody").innerHTML = ""; $("#rail").innerHTML="";
-  $("#content").innerHTML = `<div class="loginwrap"><div class="logincard">
-    <div class="loginlogo"><span class="mark">📚</span> 企业知识库平台</div>
-    <p class="hint" style="margin:0 0 20px">文件夹 + Markdown · 版本历史 · AI 问答与训练</p>
-    <div class="cptabs" style="margin-bottom:16px">
-      <div class="cptab ${reg?'':'sel'}" onclick="authMode='login';renderLogin()">登录</div>
-      <div class="cptab ${reg?'sel':''}" onclick="authMode='register';renderLogin()">注册</div></div>
-    ${reg?`<label class="hint">公司邮箱</label><input class="txt" id="lu" type="email" placeholder="name@tolead.com" autocomplete="email">
-    <label class="hint">验证码</label><div class="row" style="gap:6px;flex-wrap:nowrap;margin:0">
-      <input class="txt" id="lc" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" style="flex:1;margin:0">
-      <button class="mini" id="codeBtn" style="flex:0 0 auto;align-self:stretch;padding:0 14px" onclick="sendCode()">获取验证码</button></div>
-    <label class="hint">设置密码</label><input class="txt" id="lp" type="password" placeholder="至少 8 位" autocomplete="new-password" onkeydown="if(event.key==='Enter')doRegister()">`
-    :`<label class="hint">账号</label><input class="txt" id="lu" placeholder="公司邮箱或用户名" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()">
-    <label class="hint">密码</label><input class="txt" id="lp" type="password" placeholder="密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">`}
-    <button class="primary" style="width:100%;margin-top:10px;padding:11px" onclick="${reg?'doRegister':'doLogin'}()">${reg?'注册并进入':'登 录'}</button>
-    <p class="hint" style="margin-top:16px;text-align:center">${reg?'一个公司邮箱只能注册一个账号。注册后是「使用者」:可查阅和提问;要修改知识,请管理员升为「训练者」。':'没有账号?切到「注册」,用公司邮箱自助开通。'}</p>
-  </div></div>`;
+  const go = reg ? "doRegister()" : "doLogin()", enter = `onkeydown="if(event.key==='Enter')${go}"`;
+  $("#content").innerHTML = "";
+  const L = $("#lxRoot") || document.body.appendChild(Object.assign(document.createElement("div"), {id:"lxRoot"}));
+  L.innerHTML = `<div class="lx"><div class="lx-bg"></div><div class="lx-grid"></div>
+   <div class="lx-in">
+    <section class="lx-hero">
+      <span class="lx-tag"><i></i>KNOWLEDGE CORE · ONLINE</span>
+      <h1>企业知识库<span>AI 原生的组织大脑</span></h1>
+      <p>把散落在文档、数据库与系统接口里的经验，汇成一片可提问、可追溯、可训练的知识星空。</p>
+      <div class="lx-feats"><div><b>01</b>语义问答 · 编号出处</div><div><b>02</b>实时查库与接口</div><div><b>03</b>对话即训练</div></div>
+    </section>
+    <form class="lx-card" onsubmit="return false" autocomplete="on">
+      <div class="lx-brand"><span class="mk"></span>企业知识库平台</div>
+      <h2>${reg ? "创建账号" : "欢迎回来"}</h2>
+      <p class="lx-sub">${reg ? "使用公司邮箱 @tolead.com 注册" : "登录以进入知识星空"}</p>
+      <div class="lx-seg ${reg ? "reg" : ""}">
+        <button type="button" class="${reg ? "" : "on"}" onclick="authMode='login';renderLogin()">登录</button>
+        <button type="button" class="${reg ? "on" : ""}" onclick="authMode='register';renderLogin()">注册</button></div>
+      ${reg ? `
+      <div class="lx-f"><label>公司邮箱</label><div class="lx-in2"><input id="lu" type="email" placeholder="name@tolead.com" autocomplete="email"></div></div>
+      <div class="lx-f"><label>验证码</label><div class="lx-in2">
+        <input id="lc" class="code" inputmode="numeric" maxlength="6" placeholder="······" autocomplete="one-time-code" ${enter}>
+        <button type="button" class="lx-code" id="codeBtn" onclick="sendCode()">获取验证码</button></div></div>
+      <div class="lx-f"><label>设置密码</label><div class="lx-in2"><input id="lp" type="password" placeholder="至少 8 位" autocomplete="new-password" ${enter}></div></div>`
+      : `
+      <div class="lx-f"><label>账号</label><div class="lx-in2"><input id="lu" placeholder="公司邮箱或用户名" autocomplete="username" ${enter}></div></div>
+      <div class="lx-f"><label>密码</label><div class="lx-in2"><input id="lp" type="password" placeholder="••••••••" autocomplete="current-password" ${enter}></div></div>`}
+      <button type="button" class="lx-go" onclick="${go}">${reg ? "注册并进入" : "登 录"}</button>
+      <p class="lx-note">${reg ? "一个邮箱只能注册一个账号 · 注册后为「使用者」,可查阅和提问" : "还没有账号?切到「注册」,用公司邮箱自助开通"}</p>
+      <div class="lx-meta"><span>TLS 加密</span><span>·</span><span>服务器端会话</span><span>·</span><span>@TOLEAD.COM</span></div>
+    </form>
+   </div><div class="lx-credit">Milky Way · ESO/S. Brunier</div></div>`;
+  setTimeout(() => $("#lu") && $("#lu").focus(), 50);
   $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
   $("#usersBtn").style.display="none"; $("#llmPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
