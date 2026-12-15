@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DESIGN-v2 · 插件内核 + 事件总线架构</title><style>
+:root{--bg:#f7f7fa;--panel:#fff;--fg:#1b1c22;--mut:#6b6f7b;--line:#e3e4ea;--acc:#4f46e5;--acc2:#0e9f6e;--warn:#b45309;--code:#f1f2f6}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d14;--panel:#121522;--fg:#e6e8f0;--mut:#8b90a0;--line:#232738;--acc:#8b93ff;--acc2:#34d399;--warn:#fbbf24;--code:#191d2c}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.75 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 14px 28px 22px;border-right:1px solid var(--line);font-size:13.5px}
+nav strong{display:block;margin-bottom:12px;font-size:12px;letter-spacing:.08em;color:var(--mut)}
+nav a{display:block;padding:5px 10px;border-radius:7px;color:var(--mut);text-decoration:none;line-height:1.45}
+nav a:hover,nav a.on{background:color-mix(in srgb,var(--acc) 12%,transparent);color:var(--acc)}
+main{padding:36px 44px 96px;min-width:0}
+h1{font-size:28px;line-height:1.3;margin:0 0 14px}h2{font-size:21px;margin:52px 0 14px;padding-top:20px;border-top:1px solid var(--line)}
+h3{font-size:16.5px;margin:30px 0 8px}h4{font-size:14.5px;margin:22px 0 6px;color:var(--acc)}
+hr{display:none}p{margin:10px 0}li{margin:5px 0}strong{font-weight:650}
+blockquote{margin:0 0 8px;padding:10px 16px;border-left:3px solid var(--line);color:var(--mut);font-size:13.5px}blockquote p{margin:0}
+code{font:12.5px/1.6 "SF Mono",ui-monospace,Menlo,monospace;background:var(--code);padding:1.5px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;max-height:460px}pre code{background:none;padding:0;overflow-wrap:normal}
+.tw{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{overflow-wrap:anywhere;padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:color-mix(in srgb,var(--fg) 4%,transparent);font-weight:600;white-space:nowrap}tr:last-child td{border-bottom:0}
+td:first-child{min-width:108px}td.y,td.n,td.o{text-align:center;font-weight:700;white-space:nowrap}td.y{color:var(--acc2)}td.n{color:var(--mut)}td.o{color:var(--warn);font-size:12.5px}
+.status{margin:14px 0 18px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent);border-radius:10px;font-size:13.5px}
+.status b{display:block;color:var(--warn)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+.kpis div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpis b{display:block;font-size:21px;color:var(--acc)}.kpis span{font-size:12.5px;color:var(--mut);line-height:1.5;display:block}
+.arch{margin:22px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.lane{border:1px dashed var(--line);border-radius:10px;padding:10px 12px}.lt{display:block;font-size:11.5px;letter-spacing:.06em;color:var(--mut);margin-bottom:7px}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row i{font-style:normal;font-size:13px;padding:6px 11px;border-radius:8px;background:var(--code);border:1px solid var(--line)}
+.row small{display:block;font-size:11px;color:var(--mut)}
+.gate{border-style:solid;border-color:color-mix(in srgb,var(--acc) 50%,transparent)}.gate i{background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:color-mix(in srgb,var(--acc) 30%,transparent)}
+.core i{background:color-mix(in srgb,var(--acc2) 12%,transparent);border-color:color-mix(in srgb,var(--acc2) 35%,transparent)}
+.arrow{text-align:center;color:var(--mut);font-size:12.5px;padding:6px 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+figcaption,.cap{font-size:12.5px;color:var(--mut);margin:10px 0 0}
+.flow{list-style:none;counter-reset:f;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:0;margin:18px 0}
+.flow li{counter-increment:f;margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--mut);line-height:1.5}
+.flow b{display:block;color:var(--fg);font-size:13.5px}.flow b::before{content:counter(f) " ";color:var(--acc)}
+.gantt{margin:18px 0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.g{display:grid;grid-template-columns:230px 1fr;align-items:center;gap:12px;height:34px}.gl{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gl b{color:var(--acc);display:inline-block;width:34px}
+.gt{position:relative;height:22px;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 16.6667%)}
+.gt em{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--acc);color:#fff;font-style:normal;font-size:11.5px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.gh{height:20px}.gh .gt{background:none}.gt u{position:absolute;text-decoration:none;font-size:11px;color:var(--mut);transform:translateX(-50%)}
+@media(max-width:860px){.wrap{display:block}nav{display:none}main{padding:22px 18px 70px}.kpis{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}.g{grid-template-columns:120px 1fr}}
+@media print{nav{display:none}.wrap{display:block}pre{max-height:none}}
+</style></head>
+<body><div class="wrap"><nav><strong>DESIGN-v2 目录</strong><a href="#0-执行摘要">0. 执行摘要</a><a href="#1-目标与非目标">1. 目标与非目标</a><a href="#2-内核与插件模型">2. 内核与插件模型</a><a href="#3-事件模型">3. 事件模型</a><a href="#4-统一-llm-管线与脱敏">4. 统一 LLM 管线与脱敏</a><a href="#5-角色权限矩阵">5. 角色权限矩阵</a><a href="#6-会话日志与每用户记忆">6. 会话日志与每用户记忆</a><a href="#6a-agent-loop对齐-deepseek-harness-agent-loop-compaction-subagent-与-claude-code">6A. Agent loop(对齐 deepseek-harness agent-loop / compaction / subagent 与 Claude Code)</a><a href="#7-星空图谱-folder-层级数据契约">7. 星空图谱 folder 层级数据契约</a><a href="#8-拆审查清单与定稿">8. 拆审查清单与定稿</a><a href="#9-配置分层">9. 配置分层</a><a href="#10-迁移路线图每期独立可发布每期一个可-revert-的提交序列">10. 迁移路线图(每期独立可发布,每期一个可 revert 的提交序列)</a><a href="#11-风险与回滚">11. 风险与回滚</a></nav><main><h1 id="design-v2插件内核-事件总线架构最终定稿">DESIGN-v2:插件内核 + 事件总线架构(最终定稿)</h1>
+<blockquote>
+<p>定稿说明:本文档以评审胜出的 kernel-purist 方案为骨架,嫁接两位评审一致点名的设计点
+(contextvar fail-closed、持锁禁 LLM 断言提前、脱敏 dry-run、P5 拆两期、路由注册期断言、
+/api/me caps、isDoc kind 判定、sandbox 剥密钥 env、密钥字面剔除、角色回滚说明、graph 缓存预案)。
+借鉴来源:dsh(TS/Cordis)与 Claude Code harness 的模式(非代码):
+「模型可见即已记录」、管线分段+失败补记、permission-check-in-pipeline、
+compaction 本身是日志事件、分层配置。</p>
+</blockquote>
+<hr />
+<h2 id="0-执行摘要">0. 执行摘要</h2><aside class="status"><b>2026-12-11 现状</b>
+P0 中的仓库恢复已完成:新仓库在 <code>~/code/company_wiki</code>,丢失的提交已重建。
+密钥轮换、默认口令修改、行为快照测试尚未做。文中引用的行号基于旧代码,开工前需重校。</aside><div class="kpis">
+<div><b>≈400 行</b><span>内核,纯标准库,只做装载 / 注册 / 分发</span></div>
+<div><b>8 + 7</b><span>8 个功能插件,7 个可替换 provider</span></div>
+<div><b>3 级角色</b><span>viewer 只读问答 · trainer 改知识 · admin 管账号</span></div>
+<div><b>8 期 / 12 周</b><span>每期独立发布、独立回滚</span></div>
+</div><figure class="arch">
+<div class="lane"><span class="lt">入口</span><div class="row"><i>前端对话框</i><i>直接调 API</i><i>CLI 命令</i></div></div>
+<div class="arrow">↓ 全部经过同一条管线,没有旁路</div>
+<div class="lane gate"><span class="lt">管线闸门</span><div class="row"><i>① 身份上下文<small>未设置即拒</small></i><i>② 角色权限<small>未定级路由启动失败</small></i><i>③ 脱敏<small>IP / 账号 / 密钥</small></i><i>④ 模型适配器</i><i>⑤ 会话日志<small>按用户 JSONL</small></i></div></div>
+<div class="arrow">↓</div>
+<div class="lane core"><span class="lt">内核</span><div class="row"><i>插件装载</i><i>服务注册表</i><i>同步事件总线</i></div></div>
+<div class="two">
+<div class="lane"><span class="lt">功能插件</span><div class="row"><i>web</i><i>docs</i><i>chat</i><i>graph</i><i>memory</i><i>extract</i><i>cli</i><i>admin</i></div></div>
+<div class="lane"><span class="lt">Provider(可替换)</span><div class="row"><i>model</i><i>storage(git)</i><i>sessionlog</i><i>identity</i><i>permissions</i><i>blobs</i><i>sandbox</i></div></div>
+</div>
+<figcaption>总览:请求从上往下走;插件只声明路由与事件订阅,权限、脱敏、日志都挂在管线上。</figcaption>
+</figure>
+<p>v2 把现有单包 FastAPI 应用重构为<strong>插件内核 + 同步事件总线</strong>架构:</p>
+<ul>
+<li><strong>内核</strong>(<code>kb/kernel.py</code> + <code>kb/config.py</code>,约 400 行纯 stdlib)只做三件事:插件装载、服务注册表、事件分发。永远不长大。</li>
+<li><strong>所有功能是插件</strong>(docs/chat/graph/memory/extract/cli/admin/web),<strong>所有可替换能力是 provider</strong>(模型适配器、存储(git)、会话日志、身份、权限、blob、沙箱)。</li>
+<li><strong>策略全部挂在管线的命名事件上</strong>(脱敏、权限、日志),业务 handler 零权限代码、零日志代码。</li>
+<li><strong>机器强制取代人工纪律</strong>:contextvars 调用上下文未设置即拒、路由未定级启动即失败、持锁调 LLM 运行时断言直接 raise——三件 fail-closed 把散落 15 处的注释纪律变成结构保证。</li>
+<li><strong>单进程 + GIT_LOCK 是全系统最硬的不变量</strong>,v2 的事件总线刻意做成同步的以保住它;派生索引与正文同 commit 的铁律由事件时序保证。</li>
+<li>迁移分 <strong>8 期(P0–P6,P5 拆为 P5a/P5b)共 12 周</strong>,每期独立可发布、每期一个可 revert 的提交序列;丢失的 ~10 个未推送提交(黑洞视觉等)按文档重做,<strong>不计入本工期</strong>,单独排期。</li>
+</ul>
+<hr />
+<h2 id="1-目标与非目标">1. 目标与非目标</h2>
+<h3 id="11-目标用户已确认的六项需求">1.1 目标(用户已确认的六项需求)</h3>
+<ol>
+<li><strong>完整插件化重构</strong>(非借鉴模式):内核装载功能插件,路由由插件声明式贡献,web 插件只做装配;模型适配器、存储(git)、沙箱、权限、会话日志全部是可替换 provider。</li>
+<li><strong>去人工审查</strong>:拆掉 propose/approve 评审队列;「定稿」只保留为状态标记(无 tag、无版本快照,见 §8.2),lint 门禁照跑,git 历史兜底回滚。</li>
+<li><strong>三级角色</strong>:viewer(只读+语义问答)/ trainer(对话修改知识+定稿)/ admin(账号权限管理);在现有 pbkdf2+签名 cookie 之上加角色授权,检查点在管线不在业务代码。</li>
+<li><strong>统一 LLM 管线</strong>:前端对话框与直接 API 调用(含 CLI)走同一入口;pre 脱敏 → execute(模型适配器)→ post(按用户 append-only JSONL 会话日志);「模型可见即已记录」,每次模型请求可从日志逐字节重建。</li>
+<li><strong>每用户隔离</strong>:账号、本地文件(会话/草稿)、记忆上下文、沙箱权限按用户隔离;知识库文档仍全库共享(真相源不分叉)。</li>
+<li><strong>星空图谱层级数据模型</strong>:大星=folder、小星=folder 内文档;<code>{nodes,edges}</code> 信封不变。视觉逼真化是另一轨道,本设计只定数据契约。</li>
+</ol>
+<h3 id="12-非目标坚决不做">1.2 非目标(坚决不做)</h3>
+<ul>
+<li><strong>不引入并发</strong>:无线程池、无 async 任务队列、无多 worker。单进程 + <code>GIT_LOCK</code>(进程级 RLock)是现系统已验证的并发模型,v2 保卫它而不是挑战它。升级路径(文件锁 + 多 worker)留在 Storage 协议 <code>write_txn()</code> 后面,不污染其它层。</li>
+<li><strong>不做第三方插件生态</strong>:一等公民插件全在同仓同进程。不用 <code>importlib.metadata.entry_points</code>(方案1 原稿保留此通道,评审定性 YAGNI——永远不会有第三方包;真需要时只改内核装载函数一处)。</li>
+<li><strong>不用 pluggy 等插件框架</strong>:需求只是「一张 dict 注册表 + 一张 dict 事件表」,hookspec/hookimpl 的间接性正是 3am 调试时要诅咒的东西。</li>
+<li><strong>不做插件沙箱/版本协商/热插拔</strong>;内核不持久化任何东西。</li>
+<li><strong>不换数据库</strong>:存储仍是 git + markdown + .kb/ 操作态文件。</li>
+<li><strong>不重构前端 SPA</strong>:125KB 单文件 index.html 只改星图映射与按钮显隐,换代是另一座山。</li>
+<li><strong>脱敏不用 NER/LLM 判别</strong>:正则 + 例外表 + 字面匹配,确定性、可测试、可审计。</li>
+<li><strong>丢失提交(黑洞视觉等)不混入架构迁移</strong>:按 DESIGN.md 清单另行重做。</li>
+</ul>
+<hr />
+<h2 id="2-内核与插件模型">2. 内核与插件模型</h2>
+<h3 id="21-内核kbkernelpy约-300-行-stdlib">2.1 内核(kb/kernel.py,约 300 行 stdlib)</h3>
+<p>内核只做三件事,坚决不碰 HTTP、git/文件、LLM、认证,无线程无 async 无队列:</p>
+<pre><code class="language-python"># kb/kernel.py
+from dataclasses import dataclass, field
+from typing import Any, Callable
+import contextvars
+
+class Denied(Exception):
+    &quot;&quot;&quot;事件 handler 拒绝(权限/配额),映射为 HTTP 403 或 CLI 报错。&quot;&quot;&quot;
+
+@dataclass
+class Ctx:
+    event: str
+    data: dict            # handler 可就地改写(pre 改写语义)
+    denied: str | None = None
+
+@dataclass(frozen=True)
+class CallCtx:
+    &quot;&quot;&quot;调用上下文,经 contextvars 贯通 web 与 CLI。嫁接自方案2:fail-closed 的根。&quot;&quot;&quot;
+    user: str
+    role: str                         # 'viewer' | 'trainer' | 'admin'
+    origin: str                       # 'web' | 'cli'
+    session: str | None = None        # 会话 id
+    doc: str | None = None            # 当前文档路径(可选)
+
+CALL_CTX: contextvars.ContextVar[CallCtx] = contextvars.ContextVar('kb_call_ctx')
+# 设置点只有两处:web 插件的 current_user 依赖、cli 插件的 main() 入口。
+# 任何读取方在未设置时 LookupError → 立刻炸,不悄悄产生无主日志。
+
+class Kernel:
+    def load(self, cfg: 'Config') -&gt; None:
+        &quot;&quot;&quot;按 cfg.plugins 顺序 importlib.import_module 后调各模块级 register(kernel)。
+        顺序即依赖:permissions 先于 web,memory 先于 docs。
+        不用 entry_points:一等公民插件需要确定性加载顺序,且 editable 安装
+        曾因 iCloud 事故证明 venv 无副本可救,内核不能依赖安装元数据才能启动。&quot;&quot;&quot;
+
+    def provide(self, name: str, obj: Any, *, replace: bool = False) -&gt; None:
+        &quot;&quot;&quot;服务注册表写入。重复注册且 replace=False → RuntimeError。&quot;&quot;&quot;
+
+    def get(self, name: str) -&gt; Any:
+        &quot;&quot;&quot;未注册即 KeyError,启动期 fail-fast。不做 DI 框架/生命周期/懒加载。&quot;&quot;&quot;
+
+    def on(self, event: str, handler: Callable[[Ctx], None], *, priority: int = 100) -&gt; None: ...
+
+    def emit(self, event: str, ctx: Ctx) -&gt; Ctx:
+        &quot;&quot;&quot;同步、按 priority 升序顺序调用。handler 可改 ctx.data 或 raise Denied。
+        无线程无队列——同步总线是保住 GIT_LOCK 与『派生索引同 commit』的前提。&quot;&quot;&quot;
+</code></pre>
+<h3 id="22-provider-协议typingprotocol实现零-import-内核">2.2 Provider 协议(typing.Protocol,实现零 import 内核)</h3>
+<p>全部用 <code>typing.Protocol</code> 结构化鸭子类型——现有模块(vcs.py/blobstore.py)原样即是合格实现,照抄库内唯一完成态 seam <code>blobstore.get_blobstore()</code> 的模式。</p>
+<h4 id="modeladapter服务名-model">ModelAdapter(服务名 <code>model</code>)</h4>
+<pre><code class="language-python">class ModelAdapter(Protocol):
+    def available(self) -&gt; bool: ...
+    def check(self) -&gt; dict: ...
+    def complete(self, system: str, prompt: str, *, effort: str = 'high',
+                 max_tokens: int = 32000) -&gt; str: ...
+    def complete_blocks(self, system: str, content: list, *, effort: str = 'high',
+                        max_tokens: int = 32000) -&gt; str: ...
+    def chat(self, system: str, messages: list[dict], *, effort: str = 'medium',
+             max_tokens: int = 8000, web: bool = False) -&gt; dict: ...
+    def complete_json(self, system: str, prompt: str, schema: dict,
+                      *, effort: str = 'high') -&gt; dict: ...
+</code></pre>
+<ul>
+<li>唯一实现 <code>AnthropicAdapter</code>(= 现 kb/llm.py 的 SDK 代码整体搬入 <code>kb/providers/model_anthropic.py</code>);<code>LLMUnavailable</code> 降级协议原样保留(无 key 时确定性功能照跑)。</li>
+<li>CI 门禁:<code>grep -r 'import anthropic' kb/</code> 只允许命中 <code>providers/model_anthropic.py</code> 一个文件。</li>
+</ul>
+<h4 id="storage服务名-storage-现-vcspy-278-行整体包装">Storage(服务名 <code>storage</code>,= 现 vcs.py 278 行整体包装)</h4>
+<pre><code class="language-python">class Storage(Protocol):
+    def write_txn(self) -&gt; ContextManager[None]:
+        &quot;&quot;&quot;= GIT_LOCK(进程级 RLock)。不变量写进 docstring:
+        ① LLM 调用绝不进 write_txn;② 派生索引重建在同一 txn 同一 commit。
+        # ponytail: 单进程锁,多 worker 需求出现再换文件锁。&quot;&quot;&quot;
+    def holds_write_lock(self) -&gt; bool:
+        &quot;&quot;&quot;RLock owner 探针(当前线程是否持锁)。LLMPipeline 执行前断言用。&quot;&quot;&quot;
+    def snapshot(self, paths: list[str], message: str, author: str) -&gt; str: ...
+    def show(self, rev: str, path: str) -&gt; str: ...
+    def diff(self, path: str, rev_a: str | None, rev_b: str | None) -&gt; str: ...
+    def history(self, path: str, limit: int = 50) -&gt; list['Commit']: ...
+    def tag(self, name: str, message: str, author: str) -&gt; None: ...
+    def freeze_versions(self, slug: str) -&gt; list[str]: ...
+    def next_freeze_version(self, slug: str, fork_base: str | None) -&gt; str: ...
+    def restore_to(self, path: str, rev: str, author: str) -&gt; str: ...
+    def deleted_paths(self, limit: int) -&gt; list[tuple]: ...
+</code></pre>
+<p>freeze tag 格式 <code>kb-freeze/&lt;safe_slug&gt;/vN</code> 是<strong>对外契约</strong>(版本下拉/历史快照/编译读冻结版/小版本分叉四处依赖),一字不动。</p>
+<h4 id="sessionlog服务名-sessionlog">SessionLog(服务名 <code>sessionlog</code>)</h4>
+<pre><code class="language-python">class SessionLog(Protocol):
+    def append(self, user: str, type: str, data: dict, *, session: str) -&gt; str:
+        &quot;&quot;&quot;返回事件 id。open(path,'a') 单行 json.dumps+\\n,永远在 GIT_LOCK 外。&quot;&quot;&quot;
+    def derive_messages(self, user: str, session: str) -&gt; list[dict]:
+        &quot;&quot;&quot;重放 session.* 事件;遇 session.compaction 取摘要+未压缩尾部;
+        执行 _pending 滤除、matched/web citations 剥离(既有清洗规则平移)。&quot;&quot;&quot;
+    def iter(self, user: str, since: str | None = None) -&gt; Iterator[dict]: ...
+    def new_session(self, user: str, doc_path: str | None) -&gt; str: ...
+</code></pre>
+<h4 id="identity服务名-identity-现-authpy-升格">Identity(服务名 <code>identity</code>,= 现 auth.py 升格)</h4>
+<pre><code class="language-python">class Identity(Protocol):
+    def verify_login(self, username: str, password: str) -&gt; str | None: ...
+    def make_token(self, username: str, ttl: int = SESSION_TTL) -&gt; str: ...
+    def verify_token(self, token: str) -&gt; str | None: ...
+    def get_role(self, username: str) -&gt; str: ...   # 每请求从 users.yaml 读(改角色即时生效,既有特性保留)
+    def add_user(self, username: str, password: str, role: str) -&gt; None: ...
+    def set_role(self, username: str, role: str) -&gt; None: ...
+</code></pre>
+<p>token 格式(<code>username.expiry.sig</code>,pbkdf2+HMAC)不动——不全员登出。</p>
+<h4 id="permissions服务名-permissions">Permissions(服务名 <code>permissions</code>)</h4>
+<pre><code class="language-python">class Decision(NamedTuple):
+    allow: bool
+    reason: str | None = None
+
+class Permissions(Protocol):
+    def check(self, user: str, role: str, action: str,
+              resource_owner: str | None = None) -&gt; Decision: ...
+</code></pre>
+<p>实现是两张静态表:<code>ACTION_MIN_ROLE: dict[str, str]</code>(~50 个 action = 路由名/CLI 子命令名 → 最低角色)与 <code>ACTION_OWNER_SCOPED: set[str]</code>(owner-or-admin 细则)。详见 §5。</p>
+<h4 id="blobstore服务名-blobs现-blobstorepy-零改动只换注册方式">BlobStore(服务名 <code>blobs</code>,现 blobstore.py 零改动,只换注册方式)</h4>
+<pre><code class="language-python">class BlobStore(Protocol):
+    def put(self, ns: str, name: str, data: bytes) -&gt; str: ...
+    def get(self, ns: str, name: str) -&gt; bytes: ...
+    def delete(self, ns: str, name: str) -&gt; None: ...
+    def list(self, ns: str) -&gt; list[str]: ...
+</code></pre>
+<h4 id="sandbox服务名-sandbox从零立的-seam">Sandbox(服务名 <code>sandbox</code>,从零立的 seam)</h4>
+<pre><code class="language-python">class Sandbox(Protocol):
+    def run(self, argv: list[str], *, stdin: bytes = b'', timeout: int = 60,
+            cwd: Path | None = None) -&gt; subprocess.CompletedProcess: ...
+</code></pre>
+<p>默认实现 <code>LocalSubprocessSandbox</code> = <code>subprocess.run</code> 加两项实质增强(嫁接自方案3):
+1. <strong>timeout</strong>(现状没有);
+2. <strong>剥离子进程环境中的密钥</strong>:<code>env = {k: v for k, v in os.environ.items() if k not in ('ANTHROPIC_API_KEY', 'KB_SECRET')}</code>——extract 的 antiword/libreoffice 不需要也不应继承密钥。</p>
+<p><code># ponytail: 无真隔离,出现不可信代码执行需求再上容器/seatbelt。</code></p>
+<h3 id="23-功能插件全部在-kbplugins各模块一个-registerkernel">2.3 功能插件(全部在 kb/plugins/,各模块一个 register(kernel))</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>插件</th>
+<th>职责</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>web</strong></td>
+<td>FastAPI 装配:create_app 工厂、鉴权管线、异常映射</td>
+<td>自己零业务路由。各功能插件 append <code>RouteSpec(method, path, handler, action)</code> 到 <code>kernel.get('web.routes')</code>;create_app 遍历注册,每条自动套 <code>Depends(current_user)</code>(设置 CALL_CTX)+ <code>permissions.check(action)</code>。<strong>注册期断言(嫁接):action 不在 ACTION_MIN_ROLE 表内 → 启动失败(默认拒)</strong>。8s 轮询 /api/version 保留。</td>
+</tr>
+<tr>
+<td><strong>docs</strong></td>
+<td>文档生命周期:save(乐观锁 409)/draft/compile/critic/deposit/extract_from_raw/folder/contract/canonical/freeze;lint+oq 门禁</td>
+<td>构造注入 <code>DocsPlugin(storage, llm, blobs)</code>。freeze:lint errors==0 且 oq.gate 通过 → <code>with storage.write_txn(): status=Frozen; snapshot(); storage.tag(freeze_tag, msg_with_semantic_diff)</code>。保存后 <code>kernel.emit('doc.saved', ctx)</code> <strong>在 txn 内</strong>。</td>
+</tr>
+<tr>
+<td><strong>chat</strong></td>
+<td>文档对话 + 全库 ask 合并进 LLMPipeline</td>
+<td>历史从 40 条覆盖写 JSON 换成 session log 投影(替换 load_chat/save_chat/_chat_file 三函数);BM25 选段、matched 跳转、web citations 字段原样保留;/api/ask 从此也落盘。</td>
+</tr>
+<tr>
+<td><strong>graph</strong></td>
+<td>星图投影唯一生产者</td>
+<td>详见 §7。</td>
+</tr>
+<tr>
+<td><strong>memory</strong></td>
+<td>全库派生记忆(entities/index/conflicts)确定性重建 + 每用户记忆投影</td>
+<td><code>kernel.on('doc.saved', refresh, priority=50)</code>——同步、在 write_txn 内,保「派生索引与正文同 commit」铁律。用户记忆 = 会话日志 compaction 摘要投影,不另设存储。</td>
+</tr>
+<tr>
+<td><strong>extract</strong></td>
+<td>上传文本抽取</td>
+<td><code>EXTRACTORS: dict[str, Callable]</code> 注册表化;.doc 路径走 Sandbox provider。</td>
+</tr>
+<tr>
+<td><strong>cli</strong></td>
+<td>CLI 收编进同一管线</td>
+<td>main() 经 kernel 启动(profile='cli'),解析 --by 后查 users.yaml 角色并 <code>CALL_CTX.set(...)</code>;无此用户即拒。dispatch 前走同一 Permissions 表;serve 子命令保持单 worker 硬编码。</td>
+</tr>
+<tr>
+<td><strong>admin</strong></td>
+<td>账号与角色管理</td>
+<td>/api/users CRUD(action='admin.users');API key 改写 <code>&lt;ws&gt;/.kb/config.yaml</code> patch 层并 <code>kernel.provide('model', AnthropicAdapter(cfg), replace=True)</code> 热重建——杀掉 /api/apikey 写 os.environ 的模式。</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="3-事件模型">3. 事件模型</h2>
+<p>三类事件,点分命名,<strong>全部同步分发</strong>(单进程,与 GIT_LOCK 共存是硬前提)。</p>
+<h3 id="31-session持久化类唯一会写盘的事件">3.1 session.*(持久化类,唯一会写盘的事件)</h3>
+<p><code>session.user_message / session.model_request / session.model_response / session.model_error / session.tool_result / session.compaction / session.imported</code></p>
+<p>唯一消费者是 SessionLog provider,按用户 append 到 JSONL——<strong>事件即日志行</strong>。失败补记:execute 抛异常时 post 段仍 append <code>session.model_error</code>,日志结构永远成对完整(dsh 的 tool-result 补记模式)。</p>
+<h3 id="32-llmpre-llmpost可拦截管线类">3.2 llm.pre / llm.post(可拦截管线类)</h3>
+<p>handler 可改写 <code>ctx.data</code>(脱敏改写发给模型的最终文本)或 <code>raise Denied</code>(权限/配额拒绝)。挂载:RedactionHook(priority=10)、PermissionHook(priority=0)。</p>
+<h3 id="33-领域类-doc-folder-user">3.3 领域类 doc.<em> / folder.</em> / user.*</h3>
+<p><code>doc.saved / doc.frozen / doc.deleted / doc.moved / folder.created / user.role_changed</code></p>
+<p><strong>不持久化</strong>(git 历史即记录),用于插件间解耦:memory.refresh 订阅 doc.saved(同步、txn 内);graph 无需订阅(读时投影)。</p>
+<h3 id="34-分发机制">3.4 分发机制</h3>
+<p>内核一张 <code>dict[str, list[(priority, handler)]]</code>,emit 按 priority 升序顺序调用。
+<code># ponytail: 同步总线,吞吐瓶颈出现再上队列,且那之前必须先把 GIT_LOCK 换成文件锁。</code>
+前端新鲜度仍用 /api/version 轮询(令牌瘦身为 git HEAD),不引入 SSE。</p>
+<hr />
+<h2 id="4-统一-llm-管线与脱敏">4. 统一 LLM 管线与脱敏</h2><ol class="flow">
+<li><b>读调用上下文</b>未设置 → 直接报错,不存在匿名调用</li>
+<li><b>断言未持写锁</b>模型调用绝不进 git 写锁</li>
+<li><b>llm.pre</b>权限检查 → 脱敏改写</li>
+<li><b>记录请求</b>写入脱敏后的内容</li>
+<li><b>调用模型</b>无 key 时原样降级</li>
+<li><b>记录响应或错误</b>失败也补记,日志成对</li>
+<li><b>llm.post</b>返回结果</li>
+</ol>
+<h3 id="41-入口与数据结构">4.1 入口与数据结构</h3>
+<pre><code class="language-python"># kb/pipeline.py(由内核以服务名 'llm' 提供)
+@dataclass
+class LLMRequest:
+    purpose: str      # 'doc_chat'|'ask'|'draft'|'compile'|'critic'|'deposit'
+                      # |'extract'|'semantic_diff'|'insight'|'contradiction'
+    verb: str         # 'complete'|'complete_blocks'|'chat'|'complete_json'
+    system: str
+    payload: dict     # prompt / messages / content / schema 按 verb 取用
+    doc_path: str | None = None
+    # 注意:没有 user/origin 字段——身份一律从 CALL_CTX 读,防手工传参漏传。
+
+class LLMPipeline:
+    def execute(self, req: LLMRequest) -&gt; 'LLMResponse':
+        # 【第 0 行,fail-closed 两连,嫁接自方案2】
+        ctx = CALL_CTX.get()              # 未设置 → LookupError 直接炸:不存在匿名 LLM 调用
+        assert not storage.holds_write_lock(), &quot;LLM 调用禁止在 GIT_LOCK 内&quot;  # 持锁禁 LLM,P2 上线当天生效
+        # 【pre】
+        ectx = kernel.emit('llm.pre', Ctx('llm.pre', data={'req': req, 'call': ctx}))
+        sessionlog.append(ctx.user, 'session.model_request', redacted(req), session=ctx.session)
+        # 【execute】
+        try:
+            result = adapter_dispatch(req)        # ModelAdapter 对应 verb;LLMUnavailable 原样穿透
+        except Exception as e:
+            sessionlog.append(ctx.user, 'session.model_error',
+                              {'purpose': req.purpose, 'error': str(e)}, session=ctx.session)
+            raise                                  # 失败补记后原样 re-raise
+        # 【post】
+        sessionlog.append(ctx.user, 'session.model_response', {...}, session=ctx.session)
+        kernel.emit('llm.post', ...)
+        return result
+</code></pre>
+<h3 id="42-强制走此入口的手段四道全部机器强制">4.2 强制走此入口的手段(四道,全部机器强制)</h3>
+<ol>
+<li><strong>薄 shim 保签名(嫁接自方案2,废除方案1 的签名 churn)</strong>:<code>kb/llm.py</code> 的 <code>complete/complete_blocks/chat/complete_json</code> 四个模块级函数<strong>保留原签名</strong>,内部构造 LLMRequest 调 <code>pipeline.execute</code>——commands.py 的 10 个 call site <strong>零改动</strong>即被收编;真 SDK 代码移入 <code>providers/model_anthropic.py</code>。</li>
+<li><strong>contextvar fail-closed</strong>:execute 第一行读 CALL_CTX,未设置即炸。设置点只有 web 的 current_user 依赖与 cli.main 两处;新调用点漏设上下文会立刻 500 而不是悄悄产生无主日志。</li>
+<li><strong>持锁禁 LLM 运行时断言</strong>:<code>storage.holds_write_lock()</code>(RLock owner 探针)为真即 raise——「LLM 在锁外」从 15 处注释变成一行结构保证,<strong>P2 管线上线当天生效</strong>(评审点名:不等 P5)。</li>
+<li><strong>CI grep 守门</strong>:<code>import anthropic</code> 全仓库只出现在 adapter 一个文件。</li>
+</ol>
+<h3 id="43-脱敏llmpre-的-redactionhook">4.3 脱敏(llm.pre 的 RedactionHook)</h3>
+<p>作用于「发给模型的最终拼装文本」(system + payload),<strong>不改工作区原文</strong>。规则(确定性正则 + 字面匹配,按序):</p>
+<ol>
+<li><strong>环境密钥值字面精确剔除(嫁接自方案3)</strong>:启动时从 env 读 <code>ANTHROPIC_API_KEY</code>/<code>KB_SECRET</code> 实际值,在文本中做字面精确匹配替换 <code>[REDACTED:secret]</code>——防手滑把真 key 粘进对话。正则兜形状,字面匹配兜已知值。</li>
+<li>形状类正则:IPv4/IPv6、邮箱、<code>sk-ant-\S+</code> 及 32+ 位高熵 token、形如账号/卡号的长数字串 → <code>[REDACTED:&lt;type&gt;]</code>。</li>
+<li><strong>署名例外表</strong>:frontmatter 的 owner/author/source_person 与 git author 用户名是产品核心(溯源),保留用户名但剥离 <code>@kb.local</code> 域部分。</li>
+<li><strong>结构性保证</strong>:users.yaml、.kb/secret 的内容从不被任何 prompt 拼装函数读取(prompts.py 迁移时审计一次即固化,不靠正则兜)。</li>
+</ol>
+<p><strong>dry-run 一周(嫁接自方案2)</strong>:P2 上线首周 RedactionHook 只在日志中记录「将被替换的命中」(<code>session.model_request.data.redaction_hits</code>),<strong>不改实际发送内容</strong>;审计一周误伤(署名/正文合法邮箱样例)、迭代例外表后,切配置开关 <code>redaction.enforce: true</code> 转真脱敏。避免上线即污染日志或误伤溯源字段。</p>
+<h3 id="44-日志即模型可见内容">4.4 日志即模型可见内容</h3>
+<p>post 段记录的是<strong>脱敏后的请求</strong>——每次模型请求可从日志逐字节重建(「模型可见即已记录」的定义)。LLMUnavailable 降级分支照走:无模型时确定性功能(lint/freeze/浏览)不受连坐。</p>
+<hr />
+<h2 id="5-角色权限矩阵">5. 角色权限矩阵</h2>
+<h3 id="51-三级角色与-action-粒度矩阵">5.1 三级角色与 action 粒度矩阵</h3>
+<p>action = 路由名 / CLI 子命令名,静态表 <code>ACTION_MIN_ROLE: dict[str, str]</code>(~50 条):</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>能力</th>
+<th style="text-align: center;">viewer</th>
+<th style="text-align: center;">trainer</th>
+<th style="text-align: center;">admin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>读</strong>:GET /、/api/state、/api/me、/api/docs、/api/doc(含 version=vN 快照)、/api/diff、/api/export、/api/graph、/api/questions、/api/similar、/api/version、/api/search、/api/deleted</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+</tr>
+<tr>
+<td><strong>问答</strong>:POST /api/ask、/api/chat、/api/chat/clear(经 LLM 管线,PermissionHook 限 purpose ∈ {doc_chat, ask})</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+</tr>
+<tr>
+<td><strong>写</strong>:/api/save、/api/draft、/api/compile、/api/critic、/api/deposit、/api/extract、/api/doc/shell、/api/restore、/api/folder/*、/api/contract/new、/api/canonical/new、/api/link/*、/api/raw/*、/api/note、/api/oq/new、/api/oq/answer</td>
+<td class="n">–</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+</tr>
+<tr>
+<td><strong>owner 细则</strong>(第二维 <code>ACTION_OWNER_SCOPED: set[str]</code>):/api/restore_to、/api/fork、/api/delete、/api/doc/move、/api/doc/rename、/api/raw/delete、/api/oq/delete</td>
+<td class="n">–</td>
+<td class="o">仅本人</td>
+<td class="y">✓</td>
+</tr>
+<tr>
+<td><strong>定稿</strong>:/api/freeze</td>
+<td class="n">–</td>
+<td class="y">✓</td>
+<td class="y">✓</td>
+</tr>
+<tr>
+<td><strong>管理</strong>:/api/users CRUD、角色变更、/api/apikey(改走 config patch)、/api/llm/check、邀请码管理</td>
+<td class="n">–</td>
+<td class="n">–</td>
+<td class="y">✓</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="52-检查点位置三道闸全在管线业务-handler-零权限代码">5.2 检查点位置(三道闸,全在管线,业务 handler 零权限代码)</h3>
+<ol>
+<li><strong>web 侧唯一收口</strong>:web 插件装配路由时自动附加 <code>Depends(require(action))</code>;<strong>装配 RouteSpec 时断言 action ∈ ACTION_MIN_ROLE,否则启动失败(默认拒,嫁接)</strong>——新路由漏定级直接起不来,取代方案1 原稿的「3角色×全路由测试矩阵」人工穷举(测试矩阵保留为回归网,但不再是唯一防线)。</li>
+<li><strong>CLI 侧</strong>:kernel 分发器 dispatch 前同一 <code>permissions.check</code>。</li>
+<li><strong>LLM 侧第三道闸</strong>:llm.pre 的 PermissionHook(viewer 只允许 purpose ∈ {doc_chat, ask}),防任何路径漏定级时 viewer 借问答入口触发生成类 purpose。</li>
+</ol>
+<h3 id="53-apime-回传-caps嫁接自方案3">5.3 /api/me 回传 caps(嫁接自方案3)</h3>
+<pre><code class="language-json">GET /api/me → {&quot;username&quot;: &quot;...&quot;, &quot;role&quot;: &quot;trainer&quot;,
+               &quot;caps&quot;: [&quot;read&quot;, &quot;ask&quot;, &quot;write&quot;, &quot;freeze&quot;]}
+</code></pre>
+<p>前端按 caps 显隐按钮,<strong>替代</strong> canEdit/canAdmin 硬编码谓词——权限矩阵改动不再要求同步改 SPA 谓词逻辑;后端 403 是真闸,前端显隐只是体验。</p>
+<h3 id="54-存量迁移与存储">5.4 存量迁移与存储</h3>
+<ul>
+<li>role 存 users.yaml,枚举 <code>viewer/trainer/admin</code>;存量 <code>member</code> 一次性迁移为 <code>trainer</code>(行为不收紧,无人突然失权);新注册(邀请码)默认 <code>viewer</code>;admin 只能由 admin 授予。</li>
+<li>token 只含 username,role 每请求从盘上读——改角色即时生效(既有特性,别优化掉)。</li>
+</ul>
+<hr />
+<h2 id="6-会话日志与每用户记忆">6. 会话日志与每用户记忆</h2>
+<h3 id="61-格式与布局">6.1 格式与布局</h3>
+<p>每行一个 JSON 对象,UTF-8,append-only:</p>
+<pre><code class="language-json">{&quot;v&quot;: 1, &quot;id&quot;: &quot;&lt;uuid7&gt;&quot;, &quot;ts&quot;: &quot;&lt;ISO8601&gt;&quot;, &quot;session&quot;: &quot;&lt;session_id&gt;&quot;,
+ &quot;type&quot;: &quot;session.model_request&quot;, &quot;user&quot;: &quot;&lt;name&gt;&quot;, &quot;origin&quot;: &quot;web&quot;,
+ &quot;data&quot;: {&quot;purpose&quot;: &quot;doc_chat&quot;, &quot;verb&quot;: &quot;chat&quot;, &quot;system_redacted&quot;: &quot;...&quot;,
+          &quot;messages_redacted&quot;: [...], &quot;doc&quot;: &quot;经验/xx/经验.md&quot;}}
+</code></pre>
+<ul>
+<li>布局:<code>&lt;ws&gt;/.kb/sessions/&lt;safe_user&gt;/&lt;session_id&gt;.jsonl</code>(safe_user 复用 blobstore.safe_name;目录 0700)。按用户目录隔离,读 API 只允许 <code>ctx.user == 目标用户</code>,admin 不开后门。</li>
+<li><code>.kb/</code> 已在工作区 .gitignore 内——<strong>会话日志绝不进 git</strong>;P5a 加测试断言 <code>.kb/sessions</code> 被 ignore(误提交 = 聊天记录永久入库,git 按设计不物删)。</li>
+<li>写入:<code>open(path, 'a')</code> 单行写,单进程单 worker 下 append 原子,<strong>永远在 GIT_LOCK 外</strong>。</li>
+<li>session_id 按 (user, doc_path) 或显式新会话生成。</li>
+</ul>
+<h3 id="62-版本化dsh-代际规则">6.2 版本化(dsh 代际规则)</h3>
+<p><code>v</code> 字段只向前迁移:读到旧 v 用迁移函数升格后投影;<strong>已写行永不改写、不重命名</strong>。</p>
+<h3 id="63-compaction-本身是日志事件claude-code-模式">6.3 compaction 本身是日志事件(Claude Code 模式)</h3>
+<p><code>derive_messages(user, session)</code> 顺序重放 <code>session.user_message / session.model_response</code> 行;遇 <code>session.compaction</code> 行(<code>data = {summary, tail_from_id}</code>)则取摘要 + 未压缩尾部替代之前全部。压缩是日志事件,所以<strong>任何时刻的模型输入都可从日志逐字节重建</strong>。投影时执行既有清洗规则:_pending 滤除、matched/web citations 剥离(不喂模型)。</p>
+<h3 id="64-每用户记忆">6.4 每用户记忆</h3>
+<p>用户级记忆 = 该用户各会话最近 compaction 摘要的<strong>只读投影</strong>,由 chat 插件组装 LLMRequest 时拼入(经 llm.pre 脱敏)——不设第二存储,文档仍是唯一真相源。</p>
+<h3 id="65-旧数据断代">6.5 旧数据断代</h3>
+<p>旧 <code>.kb/chats/&lt;user&gt;/&lt;sha1&gt;.json</code>(40 条覆盖写)只读归档至 <code>.kb/archive/chats/</code>;附一次性导入脚本把存量转成 <code>type=session.imported</code> 行,用户可选执行。draft/compile/critic/deposit/ask 的历史本无日志可迁,从 P2 上线起「可见即已记录」成立。</p>
+<hr />
+<h2 id="6a-agent-loop对齐-deepseek-harness-agent-loop-compaction-subagent-与-claude-code">6A. Agent loop(对齐 deepseek-harness agent-loop / compaction / subagent 与 Claude Code)</h2>
+<p>原方案只有单发管线(pre → execute → post)。实现时补上了 agent loop:<strong>turn → step</strong>,一个 step = 一次模型调用 +
+它发起的全部工具调用;没有工具调用即结束本 turn。代码在 <code>kb/agent.py</code>(循环、工具、子 agent)与 <code>kb/compaction.py</code>。</p>
+<h3 id="6a1-循环与工具">6A.1 循环与工具</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>模型调用</td>
+<td>每一步都走 §4 统一管线(<code>purpose</code> 透传),循环里没有管线外的调用;助手内容块(含思考块)原样回传下一轮</td>
+</tr>
+<tr>
+<td>工具注册表</td>
+<td>内核服务 <code>tools</code>;每个工具带最低角色。<code>search_kb</code> / <code>read_doc</code> / <code>delegate</code> = viewer,<code>edit_doc</code> = trainer</td>
+</tr>
+<tr>
+<td>两道权限</td>
+<td>① 发给模型的工具表先按角色过滤(使用者根本看不到 <code>edit_doc</code>);② 执行前 <code>tool.pre</code> 钩子再校验,硬调也拒</td>
+</tr>
+<tr>
+<td>失败语义</td>
+<td>工具报错/被拒 → 作为 <code>is_error</code> 的 tool_result 还给模型,循环继续,不中断整轮</td>
+</tr>
+<tr>
+<td>沙箱</td>
+<td>工具只能碰工作区内 <code>.md</code>;挡目录穿越与 <code>.kb/</code>、<code>.git/</code></td>
+</tr>
+<tr>
+<td>写入</td>
+<td><code>edit_doc</code>:精确替换(old 必须恰好出现 1 次)→ 写盘 → 提交(署名=调用者)。锁内不调模型</td>
+</tr>
+<tr>
+<td>日志</td>
+<td>每次工具调用/结果各一行:<code>session.tool_call</code> / <code>session.tool_result</code></td>
+</tr>
+<tr>
+<td>上限</td>
+<td>主 agent 8 步,子 agent 6 步;到上限给出已有结论并说明停在哪</td>
+</tr>
+<tr>
+<td>入口</td>
+<td><code>/api/ask</code>(星图问答)与 <code>/api/chat/edit</code>(训练者对话修改)都跑这个循环</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="6a2-上下文压缩对齐-dsh-compaction-seam-claude-code-auto-compact-microcompact">6A.2 上下文压缩(对齐 dsh compaction seam / Claude Code auto-compact + microcompact)</h3>
+<ul>
+<li><strong>时机</strong>:每一步成功之后、下一次请求之前检查压力(不是每 turn 一次——工具密集的一轮自己就会撑大上下文)。
+  占用取上一次调用的真实 usage(无则按字数估),预算 <code>context_budget</code>(默认 150k,可配)。</li>
+<li><strong>先裁剪后摘要</strong>:占用 ≥ 80% → 先把保留段之外的大块工具结果原地裁短(不调模型);裁完已低于阈值就不再摘要。</li>
+<li><strong>保留走查</strong>:从尾往头原样保留约 16% 预算的尾部;切点必须工具配对平衡(不拆开 tool_use 和它的 tool_result),最新的不可分单元永远保留。</li>
+<li><strong>头部单检查点</strong>:被压掉的部分(含旧检查点)合并成一段摘要,以 user 消息放在最前;摘要必须比被替换内容小,否则放弃。</li>
+<li><strong>溢出恢复</strong>:模型适配器把「上下文超限」归一化为 <code>ContextOverflow</code>;循环收到后强制做一次最大裁减(只留最新单元)并重试一次;
+  没有压出任何变化就原样抛出原错误。</li>
+<li><strong>记录</strong>:每次压缩写 <code>session.compaction</code>(trigger、裁剪数、前后大小、摘要)。agent 运行内的压缩带 <code>scope=agent</code>,不影响文档对话的 UI 历史投影。</li>
+<li>文档对话的多轮历史改用同一个 <code>compaction</code> 服务(按预算的 1/3 判断压力),替代原来的「满 40 条压一次」。</li>
+</ul>
+<h3 id="6a3-子-agent对齐-dsh-subagent-seam-claude-code-task-工具">6A.3 子 agent(对齐 dsh subagent seam / Claude Code Task 工具)</h3>
+<ul>
+<li>工具 <code>delegate(task)</code>:把一个独立调研子任务交给子 agent,父上下文里只出现这次调用和子 agent 的最终报告。</li>
+<li><strong>全新上下文</strong>(spawn,不 fork 父对话);<strong>身份与角色原样继承、只能收窄不能放大</strong>(同 dsh policy inheritance);
+  子 agent 只拿只读工具(<code>search_kb</code>/<code>read_doc</code>),深度上限 1(不能再派子 agent)。</li>
+<li>出处表与父共享,<code>[来源 N]</code> 编号全局一致。</li>
+<li>子过程写独立会话文件 <code>&lt;父会话&gt;.sub-*.jsonl</code>,带 <code>session.subagent_start/end</code>;父日志只有 tool_call/tool_result。</li>
+<li>暂不做:后台/可续跑子 agent、并行写入型子 agent、跨进程子 agent——等真有长任务需求再加。</li>
+</ul>
+<hr />
+<h2 id="7-星空图谱-folder-层级数据契约">7. 星空图谱 folder 层级数据契约</h2>
+<h3 id="71-api-契约">7.1 API 契约</h3>
+<p><code>GET /api/graph</code> 信封不变:<code>{report, nodes, edges}</code>。</p>
+<pre><code>nodes: [{id, kind: 'Folder'|'Doc', subkind, title, summary, status, deg}]
+edges: [{s, d, rel}]            # 新增 rel='contains'(folder → 成员文档)
+</code></pre>
+<ul>
+<li><strong>Folder 大星</strong>:<code>id='folder/&lt;name&gt;'</code>,title=folder 名,summary=成员列表摘要,deg=成员数(驱动星体大小)。</li>
+<li><strong>Doc 小星</strong>:kind 统一为 <code>'Doc'</code>;原 Experience/Engineering/Research/… 保留为 <code>subkind</code> 字段供 hover/过滤。</li>
+<li>原 attaches_to/supersedes/references/… 边保留(仍是知识关联的真相)。</li>
+<li>无 folder 的文档挂到按顶级类型目录生成的<strong>隐式 folder</strong>,保证每颗小星有大星。</li>
+</ul>
+<h3 id="72-数据源与铁律">7.2 数据源与铁律</h3>
+<p>数据源 = <code>memory/folders.json</code> + <code>frontmatter.folder</code>(已有登记,<strong>零迁移</strong>)。磁盘 <code>&lt;类型&gt;/&lt;slug&gt;/</code> 布局<strong>绝不动</strong>——否则旧 freeze tag 路径全部失效(侦察红线)。</p>
+<h3 id="73-改动面">7.3 改动面</h3>
+<ul>
+<li>后端:<code>graph.build()</code>(读 folders.json、产 Folder 节点与 contains 边)+ <code>to_dict()</code> + <code>app._node_hover</code> 补 Folder 分支,共一个文件 + 一处 hover。</li>
+<li>前端 4 处:<code>galaxy.src.js</code> 节点映射段(L149-161,轨道从 idx%3 改为按 contains 边分簇:folder 居环、成员绕其排列)与 KIND 色表(L13,按 kind 二值着色);<code>index.html</code> 的 GKIND 图例(L1426)与 starmapMarkup/_gLayout SVG 回退。</li>
+<li><strong>isDoc 根治(嫁接自方案3)</strong>:从 id 正则 <code>/^(经验|工程转化|调研)\//</code> 改为 <code>node.kind === 'Doc'</code> 判定——顺手拆雷,去掉隐式命名契约,而不是用 'folder/' 前缀绕开正则(前缀仍保留,但不再是正确性依赖)。</li>
+<li><strong>工程纪律固化(嫁接)</strong>:esbuild 重打包命令写进 <strong>Makefile</strong>(<code>make galaxy</code>),「只改 src 页面无变化」的已知陷阱变成一条 make 目标。</li>
+<li>保留三个既有行为:节点上限 400、edges 先按已知 id 过滤、mount 前自 unmount 释放 WebGL 上下文。</li>
+<li><strong>性能预案(嫁接)</strong>:graph.build 首页全量重算,若 folder 聚合加重导致 8s 轮询卡顿,给 /api/graph 加 <strong>HEAD-keyed 缓存</strong>(按 git rev 失效的一行 lru)。预案,不预先实现。</li>
+</ul>
+<p>视觉逼真化(黑洞等)属另一轨道,本设计只锁数据契约(kind 二档已为其预留)。</p>
+<hr />
+<h2 id="8-拆审查清单与定稿">8. 拆审查清单与定稿</h2>
+<h3 id="81-删除清单">8.1 删除清单</h3>
+<ol>
+<li><code>kb/review.py</code> 整文件(162 行:Proposal dataclass + propose/approve/reject/lazy_eligible/resolve_pending)。</li>
+<li>app.py 路由:/api/propose、/api/approve、/api/reject、/api/proposals、/api/merge(approve 语义已无对象);/api/doc 响应的 <code>pending{raw,since,mine}</code> 与 <code>proposals[]</code> 两字段;/api/docs 的 <code>pending_review</code> 标记;/api/version 新鲜度令牌中的 proposals 目录 mtime 分量(只剩 git HEAD)。</li>
+<li>cli.py 三个子命令:cmd_propose / cmd_approve / cmd_review_list。</li>
+<li>index.html:pendingBanner()(L762)、propose/submitPropose/approve/reject/approveDoc 函数族及对应按钮(单文件 SPA 无模块隔离,漏删引用会整页白屏——删后全页冒烟)。</li>
+<li>vcs.py 的 merged_baseline/set_merged 与 <code>kb-merged/&lt;slug&gt;</code> 可移动 tag <strong>停止推进</strong>(函数先留着给历史 tag 读,下个大版本删);推进点只剩 freeze 与 fork。</li>
+<li>存量数据:<code>kb-workspace/.kb/proposals/P1-P14.json</code> 一次性归档到 <code>.kb/archive/proposals/</code>(用户数据,只移不删)。</li>
+</ol>
+<h3 id="82-定稿只是状态标记2026-12-用户修订">8.2 定稿只是状态标记(2026-12 用户修订)</h3>
+<p>原方案保留的 freeze tag 全链路<strong>一并删除</strong>:不再有版本下拉、历史快照(<code>git show tag:path</code>)、编译读冻结版、forkbase 小版本分叉,
+也不再打 <code>kb-freeze/\*</code> / <code>kb-merged/\*</code> tag。「定稿」= 门禁(lint error 清零 + oq.gate)通过 → <code>status=Frozen</code> → 提交;
+之后正文再被改动(编辑或对话修改),状态自动回到 Draft。编译读当前内容。回滚兜底 = git 历史 + restore_to(已存在)。</p>
+<h3 id="83-能力平移">8.3 能力平移</h3>
+<p>review 里唯一有用的能力 <strong>semantic_diff</strong> 仍作为独立能力保留(经统一管线)。lazy-approval 语义消失。</p>
+<hr />
+<h2 id="9-配置分层">9. 配置分层</h2>
+<pre><code class="language-python"># kb/config.py
+@dataclass(frozen=True)
+class Config:
+    workspace: Path
+    profile: str                 # 'web' | 'cli' | 'headless'
+    plugins: list[str]           # 装载清单,顺序即依赖
+    model: str
+    secret_path: Path
+    redaction_enforce: bool      # False = dry-run 只记命中
+    ...
+
+def load(profile: str = 'web') -&gt; Config:
+    &quot;&quot;&quot;defaults ← profile ← &lt;ws&gt;/.kb/config.yaml(patch 层) ← 环境变量(KB_* 自动映射)。
+    dict 深合并。&quot;&quot;&quot;
+
+def dump(self) -&gt; dict:
+    &quot;&quot;&quot;含每个键的来源层——dump-config 子命令的可观测输出。&quot;&quot;&quot;
+</code></pre>
+<ul>
+<li>收拢现散落的 <code>KB_WORKSPACE / KB_SECRET / KB_MODEL / KB_INVITE_CODE / ANTHROPIC_API_KEY</code> 等 os.environ.get;现有键名全部保留为 env 覆盖层,零部署变更。</li>
+<li><strong>杀掉 /api/apikey 写 os.environ 的模式</strong>:key 只经 Config 进 ModelAdapter 构造器;admin 改 key = 写 .kb/config.yaml patch 层(0600)+ 热重建 adapter(<code>provide(..., replace=True)</code>)。</li>
+<li>不做 dsh 式 bundle 多宿主分层:单部署形态,defaults/profile/patch/env 四层够用。</li>
+</ul>
+<hr />
+<h2 id="10-迁移路线图每期独立可发布每期一个可-revert-的提交序列">10. 迁移路线图(每期独立可发布,每期一个可 revert 的提交序列)</h2><div class="gantt"><div class="g gh"><span class="gl"></span><span class="gt"><u style="left:0.00%">0</u><u style="left:16.67%">2</u><u style="left:33.33%">4</u><u style="left:50.00%">6</u><u style="left:66.67%">8</u><u style="left:83.33%">10</u><u style="left:100.00%">12</u></span></div><div class="g"><span class="gl"><b>P0</b> 抢救与回归网</span><span class="gt"><em style="left:0.00%;width:8.33%">1 周</em></span></div><div class="g"><span class="gl"><b>P1</b> 内核 + 配置(休眠共存)</span><span class="gt"><em style="left:8.33%;width:12.50%">1.5 周</em></span></div><div class="g"><span class="gl"><b>P2</b> 统一 LLM 管线 + 会话日志</span><span class="gt"><em style="left:20.83%;width:16.67%">2 周</em></span></div><div class="g"><span class="gl"><b>P3</b> 三级角色</span><span class="gt"><em style="left:37.50%;width:12.50%">1.5 周</em></span></div><div class="g"><span class="gl"><b>P4</b> 拆评审队列</span><span class="gt"><em style="left:50.00%;width:8.33%">1 周</em></span></div><div class="g"><span class="gl"><b>P5a</b> 四个 provider 升格</span><span class="gt"><em style="left:58.33%;width:12.50%">1.5 周</em></span></div><div class="g"><span class="gl"><b>P5b</b> 功能插件化 + 事件订阅</span><span class="gt"><em style="left:70.83%;width:16.67%">2 周</em></span></div><div class="g"><span class="gl"><b>P6</b> 星图层级数据模型</span><span class="gt"><em style="left:87.50%;width:12.50%">1.5 周</em></span></div><p class="cap">横轴为周;安全项(P2 管线、P3 角色)排在结构重组(P5)之前。</p></div>
+<p>总工期 <strong>12 周</strong>。方案1 原 P5(3 周单阶段)按绞杀节奏拆为 P5a/P5b 两个独立发布(嫁接自方案2),消掉最大单阶段爆炸半径;代价 +0.5 周,诚实计入。丢失的 ~10 个未推送提交(黑洞视觉等)按 P0 清单<strong>另行排期,不计入本表</strong>。</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>期</th>
+<th>内容</th>
+<th>周</th>
+<th>依赖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>P0 抢救与回归网</strong></td>
+<td>从 origin(33d45f4)重克隆恢复本地仓库,迁出 iCloud Desktop;对照 DESIGN.md 登记丢失的 ~10 个未推送提交清单(单独排期);<strong>轮换 .env 里暴露的 ANTHROPIC_API_KEY</strong>;改掉 admin/0086 与默认邀请码;补行为快照测试:lint 门禁、乐观锁 409、freeze tag 读快照+safe_slug、reindex 幂等且同 commit、登录 token 往返、/api/doc 聚合体形状。不改任何架构。发布 = 能跑的 v1 + 测试。</td>
+<td>1</td>
+<td>–</td>
+</tr>
+<tr>
+<td><strong>P1 内核+配置落地(休眠共存)</strong></td>
+<td>kb/kernel.py + kb/config.py 入库;app.py/cli.py 启动改为 kernel.load(cfg) 但所有功能仍直接 import,行为零变化;dump-config 子命令;os.environ 散读收拢进 Config。</td>
+<td>1.5</td>
+<td>P0</td>
+</tr>
+<tr>
+<td><strong>P2 统一 LLM 管线+JSONL 会话日志</strong></td>
+<td>llm.py 四动词 SDK 代码移入 AnthropicAdapter provider,<strong>四个模块级函数保留为薄 shim(签名不变,commands.py 10 个 call site 零改动)</strong>;LLMPipeline 上线:<strong>CALL_CTX fail-closed(web Depends 与 cli.main 各设一次)</strong>、<strong>持锁禁 LLM 断言当天生效</strong>、失败补记;<strong>RedactionHook dry-run 一周后切真脱敏</strong>;chat 历史断代切 JSONL(旧 json 归档+可选导入脚本);/api/ask 从此落盘;CLI 收编同管线;CI grep 守门。对用户唯一可见变化:对话历史从 40 条上限变完整。</td>
+<td>2</td>
+<td>P1</td>
+</tr>
+<tr>
+<td><strong>P3 三级角色</strong></td>
+<td>auth.py role 枚举 viewer/trainer/admin,存量 member→trainer;Permissions 静态表 + require(action) Depends 替换 app.py ~15 处内联判定;<strong>路由注册期断言:无 action 定级即启动失败</strong>;CLI dispatch 同表检查;<strong>GET /api/me 回传 role+caps,SPA 按 caps 显隐</strong>;新注册默认 viewer;3角色×全路由测试矩阵作回归网。token 格式不动(不登出)。<strong>回滚说明(发布说明里明示):revert 后 users.yaml 的新 role 值对旧代码 get_role 仍可读,viewer 将暂时获得 member(=trainer)权限,直到再次前滚。</strong></td>
+<td>1.5</td>
+<td>P2</td>
+</tr>
+<tr>
+<td><strong>P4 拆评审队列</strong></td>
+<td>删 review.py、5 条路由、CLI 3 子命令、SPA pendingBanner 一族与 pending/proposals 字段;kb-merged tag 停止推进;存量 P*.json 归档;semantic_diff 平移为 freeze tag 变更摘要;freeze 链路与 tag 格式原样保留;/api/version 令牌瘦身。回滚 = revert + 归档目录移回。</td>
+<td>1</td>
+<td>P3</td>
+</tr>
+<tr>
+<td><strong>P5a 四 provider 升格注册(行为零变化)</strong></td>
+<td>vcs→Storage(含 write_txn/holds_write_lock 契约)、blobstore→BlobStore、auth→Identity、extract 的 subprocess→Sandbox(<strong>含剥离 ANTHROPIC_API_KEY/KB_SECRET env + timeout</strong>)注册进内核;调用方改经 kernel.get;加测试断言 .kb/sessions 被 gitignore。纯接线,每 provider 一个独立提交,逐个可 revert。</td>
+<td>1.5</td>
+<td>P4</td>
+</tr>
+<tr>
+<td><strong>P5b 功能插件化+事件订阅制</strong></td>
+<td>commands.py 拆为 docs/chat/graph/memory/extract 插件,web 路由表声明式化(RouteSpec+注册期断言已在 P3 就位);doc.saved 等领域事件上线,memory.refresh 改订阅制(同步、txn 内,同 commit 铁律用测试锁死);Workspace.for_user(u) 隔离 .kb/sessions 与用户记忆投影;admin 插件(/api/apikey 改 config patch)。行为不变,结构换血。</td>
+<td>2</td>
+<td>P5a</td>
+</tr>
+<tr>
+<td><strong>P6 星图层级数据模型</strong></td>
+<td>graph.build/to_dict 产出 Folder 大星+contains 边+kind 二值化(subkind 保留);隐式 folder 覆盖无归属文档;galaxy.src.js 分簇布局+色表,<strong>isDoc 改 kind 判定</strong>;index.html GKIND 图例与 SVG 回退;<strong>esbuild 重打包命令进 Makefile</strong>;若轮询卡顿按预案加 HEAD-keyed 缓存。</td>
+<td>1.5</td>
+<td>P5b</td>
+</tr>
+</tbody>
+</table></div>
+<p>关键顺序决策:安全项(管线收口 P2、角色 P3)在结构重组(P5)<strong>之前</strong>完成——fail-closed 三件套(contextvar、注册期断言、持锁断言)最迟 P3 全部在位,不等最危险的 P5b 才补。</p>
+<hr />
+<h2 id="11-风险与回滚">11. 风险与回滚</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>风险</th>
+<th>缓解</th>
+<th>回滚</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>源码丢失不可恢复</strong>(本地 .git 损毁,origin 33d45f4 可能落后丢失的本地 master)</td>
+<td>P0 先行;与用户确认无其它机器副本;丢失特性按 DESIGN.md 清单重做,不混入迁移</td>
+<td>不适用(P0 本身是恢复)</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>GIT_LOCK 语义</strong>:多 worker/异步会击穿单进程 RLock,index.lock 竞态、提案重号、users.yaml 丢写</td>
+<td>事件总线同步;serve 硬编码单 worker;write_txn 协议 docstring 写明不变量;P0 快照测试</td>
+<td>revert 任何引入并发的提交</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>慢 LLM 拖进写锁冻住全员保存</strong>(有既往 bug 先例)</td>
+<td><code>holds_write_lock()</code> 断言 P2 当天生效;管线不包事务,维持「先 LLM 后锁」两段式</td>
+<td>断言本身零行为变化,无需回滚</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>派生索引与正文分属两 commit</strong>(事件化 reindex 的诱惑)</td>
+<td>memory.refresh 订阅同步、在 txn 内;测试锁死「同 commit」</td>
+<td>revert P5b 对应提交</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>脱敏误伤署名/正文合法邮箱</strong></td>
+<td>dry-run 一周只记命中;署名例外表迭代;enforce 是配置开关</td>
+<td>关 <code>redaction.enforce</code> 即回 dry-run,日志仍齐全</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>角色定级漏一条 = 越权或误 403</strong></td>
+<td>注册期断言(无 action 不启动)+ llm.pre 第三道闸 + 3角色×全路由测试矩阵</td>
+<td>revert P3;<strong>副作用明示:viewer 暂获 member 权限,发布说明已写</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>乐观锁哈希链断裂</strong>:frontmatter.Document.save 字节保真与 sha256[:16] 任何变化 → 全员保存误报 409</td>
+<td>P5b 明令不动 frontmatter 序列化;P0 快照测试含 409 路径</td>
+<td>revert</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>freeze tag/safe_slug 失配</strong> → 历史冻结版全部失联</td>
+<td>tag 格式与 safe_slug 定为对外契约写进 Storage 协议;P0 快照测试</td>
+<td>不发生(契约不动)</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>kb-merged 基线摘除波及</strong> /api/doc diff、authors_since、next_freeze_version</td>
+<td>P4 三处同步摘除;forkbase 判定回归测试(P0 覆盖)</td>
+<td>revert P4 + 归档移回</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>会话日志误入 git</strong>(密码哈希/聊天永久入库且不可物删)</td>
+<td>.kb/ gitignore 既有防线不动;P5a 测试断言;目录 0700</td>
+<td>预防性,不可回滚故前置断言</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong>前端陷阱</strong>:只改 galaxy.src.js 不重打包页面无变化;单文件 SPA 漏删引用白屏</td>
+<td>Makefile 固化 esbuild 命令;P4/P6 全页冒烟</td>
+<td>revert(旧前端可渲染新数据,未知 kind 落 '?' 色)</td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong>chat 清洗规则丢失污染模型输入</strong>(_pending/matched/web)</td>
+<td>规则平移进 derive_messages,P2 测试断言投影输出不含这些字段</td>
+<td>revert P2</td>
+</tr>
+<tr>
+<td>13</td>
+<td><strong>contextvar fail-closed 上线初期把漏设调用点炸成 500</strong></td>
+<td>设计意图:越权与漏记的代价高于显式报错;P2 全命令冒烟覆盖 web+CLI 两个设置点</td>
+<td>无需回滚,修漏设点即可</td>
+</tr>
+<tr>
+<td>14</td>
+<td><strong>graph.build 加 folder 后变重,8s 轮询卡顿</strong></td>
+<td>contains 边 O(文档数)可控;预案 HEAD-keyed lru 缓存一行</td>
+<td>加缓存而非回滚</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="接受的代价定稿确认">接受的代价(定稿确认)</h3>
+<ol>
+<li>总工期 12 周,比「借鉴模式」路线长——换来边界从此清晰,每个 seam 可独立替换、独立测试。</li>
+<li>同步总线 + 单进程是吞吐天花板;升级路径收在 Storage.write_txn 后面。</li>
+<li>自研 400 行内核无社区文档,靠内核极小(两张 dict)兜住可维护性。</li>
+<li>脱敏正则会有漏网与误伤,但确定性、可审计;NER 是将来 llm.pre 一行注册的事。</li>
+<li>会话历史断代(导入脚本可选),换 JSONL 代际干净。</li>
+<li>viewer 收紧的好处要等管理员手动降级才兑现(存量全为 trainer)。</li>
+<li>前端 SPA 不重构;丢失提交按文档重做、单独排期。</li>
+</ol></main></div><script>const L=[...document.querySelectorAll('nav a')],H=L.map(a=>document.getElementById(decodeURIComponent(a.hash.slice(1))));
+addEventListener('scroll',()=>{let k=0;H.forEach((h,i)=>{if(h&&h.getBoundingClientRect().top<90)k=i});L.forEach((a,i)=>a.classList.toggle('on',i===k))},{passive:true});</script></body></html>
