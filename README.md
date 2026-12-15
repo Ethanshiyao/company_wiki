@@ -109,29 +109,19 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 
 ## 部署给团队用(Linux 服务器,生产模式)
 
-**一键脚本**(检查依赖 → 建虚拟环境 → 装依赖 → 准备工作区 → 启动):
+**一键安装 / 更新(AWS EC2:Amazon Linux 2023 或 Ubuntu 22.04+)** —— 新机器和更新旧版本都是这一条,重复跑安全:
 
 ```bash
-# 服务器上(Python>=3.10 即可,脚本会检查并提示)
-cd /srv/kb                       # 项目目录
-cp .env.example .env && vi .env  # 配 KB_WORKSPACE / KB_HOST / KB_PORT / ANTHROPIC_API_KEY / DB_*
-./deploy.sh                      # 一键:检查+安装+准备+启动(前台)
+curl -fsSL https://raw.githubusercontent.com/Ethanshiyao/company_wiki/master/install.sh | sudo bash
 ```
 
-子命令:
-- `./deploy.sh check` — 只检查依赖/环境(不安装、不启动)
-- `./deploy.sh setup` — 检查 + 建 venv + 装依赖 + 准备工作区(不启动,给 systemd 用)
-- `./deploy.sh start` — 只启动(已 setup 过)
+- **第一次**:装好系统包、建服务账号 `kb`、把代码拉到 `/srv/kb`、装依赖,然后生成 `/srv/kb/.env`(会话密钥和初始管理员密码已自动填好)就停下。
+  按提示 `sudo nano /srv/kb/.env` 填数据库(`DB_*`、`KB_STORE_DB`)和模型 key,**再跑一次同一条命令**即完成:建实例、构建统计分析沙箱镜像、注册 systemd 服务(开机自启、崩溃重启)、健康检查。
+- **以后更新**:还是同一条命令(或 `sudo bash /srv/kb/install.sh`)。拉最新代码 → 更新依赖 → 升级实例 → 重启服务;`.env` 和数据不动。
+- 部署别的分支或 tag:`curl … | sudo KB_REF=v1.2 bash`;不要统计分析沙箱(不装 Docker):`sudo KB_SANDBOX=off bash …`。
+- 日志 `journalctl -u kb -f`,状态 `systemctl status kb`。EC2 安全组要放行 `KB_PORT`(默认 8000),或者前面挂 nginx/Caddy 走 443。
 
-**常驻(开机自启、崩溃重启)** —— 用 systemd:
-
-```bash
-./deploy.sh setup                                       # 先装好
-sudo cp deploy/kb.service.example /etc/systemd/system/kb.service
-sudo vi /etc/systemd/system/kb.service                  # 改 User / 路径 / 端口
-sudo systemctl daemon-reload && sudo systemctl enable --now kb
-journalctl -u kb -f                                     # 看日志
-```
+**手动 / 前台运行**(不用 systemd 时):`./deploy.sh`(检查+装依赖+准备工作区+前台启动),子命令 `check` / `setup` / `start`。
 
 **Docker**(另一条路):
 
