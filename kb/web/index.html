@@ -93,7 +93,7 @@
   aside .grp:first-child { border-top:none; }
   .mini { background:transparent; border:1px solid var(--line); color:var(--acc); border-radius:7px; padding:2px 8px; font-size:11px; cursor:pointer; transition:.15s; }
   .mini:hover { border-color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent); }
-  .sidetools { padding:12px 13px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter:blur(8px); z-index:1; }
+  .sidetools { padding:12px 13px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); z-index:1; }
   .sidetools .sx { width:100%; margin:0; background:var(--panel2); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:7px 9px; font-size:12px; }
   .sidetools .row { margin-top:6px; flex-wrap:nowrap; }
   .sidetools .row .sx { flex:1; min-width:0; }
@@ -654,8 +654,10 @@ function onSideFilter(v){ filter=v.trim().toLowerCase(); renderTreeList(); clear
   const q=v.trim(), box=$("#bodyHits"); if(q.length<2){ box.innerHTML=""; return; }
   _sfT=setTimeout(async ()=>{ let j; try{ j=await api("/api/search?q="+encodeURIComponent(q)); }catch(e){ return; }
     if($("#sideFilter").value.trim()!==q) return;
-    box.innerHTML = j.hits.length ? `<div class="navsec">正文命中 ${j.hits.length}</div>` + j.hits.map(h=>`<div class="navhit" onclick="openDoc('${sq(h.path)}')"><b>${esc(h.title)}</b>
-      <span class="hint">${esc(h.heading||"")}${h.heading?' · ':''}${esc((h.snippet||"").slice(0,80))}</span></div>`).join("") + `<div class="navsec">目录</div>` : ""; }, 250); }
+    const byTitle = new Set(tree.docs.filter(d=>(d.title+" "+d.owner+" "+d.path).toLowerCase().includes(filter)).map(d=>d.path));
+    const hits = j.hits.filter((h,i,a)=>!byTitle.has(h.path) && a.findIndex(x=>x.path===h.path)===i);   // 目录里已经列出来的、同一篇的多段,不重复列
+    box.innerHTML = hits.length ? `<div class="navsec">正文命中 ${hits.length}</div>` + hits.map(h=>`<div class="navhit" onclick="openDoc('${sq(h.path)}')"><b>${esc(h.title)}</b>
+      <span class="hint">${h.heading&&h.heading!=="(开头)"?esc(h.heading)+' · ':''}${esc((h.snippet||"").slice(0,80))}</span></div>`).join("") + `<div class="navsec">目录</div>` : ""; }, 250); }
 function renderTreeList(){
   const root=_node();
   let h = `<div class="tree-root"><span>知识库 · ${tree.docs.length} 篇</span>
