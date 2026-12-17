@@ -186,6 +186,7 @@ Wants=network-online.target
 User=$KB_USER
 Group=$KB_USER
 WorkingDirectory=$KB_DIR
+Environment=PYTHONUNBUFFERED=1
 ExecStart=$KB_DIR/.venv/bin/python -m kb.cli serve --host $HOST --port $PORT
 Restart=always
 RestartSec=3

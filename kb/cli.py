@@ -55,6 +55,22 @@ def cmd_refresh(args) -> int:
     return 1 if r["errors"] else 0
 
 
+def cmd_sources(args) -> int:
+    """逐个检查 KB_OPENAPI_URLS 里的接口文档能不能读到(含登录),不做整轮刷新。"""
+    from . import apitool
+    if not apitool.configured():
+        print("没有配置 KB_OPENAPI_URLS"); return 1
+    bad = 0
+    for name, url in apitool.sources():
+        try:
+            n = len((apitool.spec(url, name).get("paths") or {}))
+            print(f"✓ {name}: {n} 个路径" + ("  (已登录)" if apitool.login_conf(name) else ""))
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print(f"✗ {name}: {type(e).__name__}: {e}")
+    return 1 if bad else 0
+
+
 def cmd_users(args) -> int:
     root = ws.discover().root
     if args.action == "add":
@@ -105,6 +121,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_users)
     s = sub.add_parser("refresh", help="按数据库表结构 / OpenAPI 规格刷新「系统/」下的文档(服务里会定时自动跑)")
     s.set_defaults(func=cmd_refresh)
+    s = sub.add_parser("sources", help="逐个检查接口文档地址能不能读到(含登录),不做整轮刷新")
+    s.set_defaults(func=cmd_sources)
     s = sub.add_parser("dump-config", help="打印生效配置及每项来源(密钥打码)")
     s.set_defaults(func=cmd_dump_config)
     return p

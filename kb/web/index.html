@@ -1097,7 +1097,8 @@ const fmtTs = s => s ? new Date(s*1000).toLocaleString("zh-CN",{hour12:false}).s
 function refreshLine(r){
   if(!r) return "";
   if(r.running) return r.phase==="解读中" ? `正在解读 ${r.done} / ${r.total} 篇…` : `正在刷新(${r.phase||"准备"})…`;
-  return `上次解读:${fmtTs(r.last_interp)} · 上次刷新:${fmtTs(r.last_refresh)} · ${r.next_refresh ? '下次刷新:约 '+fmtTs(r.next_refresh) : '自动刷新:关'}`; }
+  return `上次解读:${fmtTs(r.last_interp)} · 上次刷新:${fmtTs(r.last_refresh)} · ${r.next_refresh ? '下次刷新:约 '+fmtTs(r.next_refresh) : '自动刷新:关'}`
+    + ((r.errors||[]).length ? `<br><span class="err">上次刷新有 ${r.errors.length} 个数据源失败:</span>` + r.errors.map(e=>`<br><span class="err">· ${esc(e.slice(0,200))}</span>`).join("") : ""); }
 async function pollRefresh(){
   const ds = await api("/api/datasources").catch(()=>null); if(!ds) return;
   const r = ds.refresh || {}, pill = $("#llmPill");

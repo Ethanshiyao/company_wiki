@@ -167,7 +167,7 @@ def _interpret(title: str, body: str, inp: dict) -> str:
 
 
 # 进度(给「LLM」徽章看)。ponytail: 只在本进程内可见;CLI 另起进程跑的 kb refresh 看不到进度,只看得到完成时间
-STATUS = {"running": False, "phase": "", "done": 0, "total": 0, "started": 0}
+STATUS = {"running": False, "phase": "", "done": 0, "total": 0, "started": 0, "errors": []}   # errors:上一轮哪些数据源失败
 _LOCK = threading.Lock()
 _TICK = threading.Lock()
 
@@ -213,7 +213,12 @@ def run(w: ws.Workspace) -> dict:
         raise Busy("正在刷新中,稍后再试")
     STATUS.update(running=True, phase="同步结构", done=0, total=0, started=int(time.time()))
     try:
-        return _run(w)
+        r = _run(w)
+        STATUS["errors"] = r["errors"]
+        return r
+    except Exception as e:
+        STATUS["errors"] = [f"{type(e).__name__}: {e}"]
+        raise
     finally:
         STATUS.update(running=False, phase="")
         _LOCK.release()
