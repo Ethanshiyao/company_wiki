@@ -295,3 +295,51 @@ def test_api_calls_offered_only_with_credential(root, api, monkeypatch):
     assert apitool.find("订单").startswith("(当前没有配置接口调用凭证") and "GET /orders/{id}  [订单服务 · 订单] 订单详情  参数: id(path*)  (只能查看说明" in apitool.find("订单")
     monkeypatch.setenv("KB_API_TOKEN", "ro"); K.boot(config.load("headless", root))
     assert apitool.can_call() and agent.TOOLS["api_get"].when()
+
+
+def test_login_cookie_source(root, monkeypatch):
+    """像 import office:先 POST /api/auth/login 拿 cookie,文档和接口都要带 cookie;cookie 失效时自动重登。"""
+    import http.server, threading
+    from kb import apitool
+    state = {"logins": 0, "valid": set()}
+    spec_doc = {"openapi": "3.0.0", "info": {"title": "IO"}, "servers": [{"url": "/"}],
+                "paths": {"/api/items": {"get": {"summary": "清单", "tags": ["清单"]}}, "/api/items/save": {"post": {"summary": "保存"}}}}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def _send(self, code, body, cookie=None):
+            self.send_response(code); self.send_header("Content-Type", "application/json")
+            if cookie: self.send_header("Set-Cookie", f"sid={cookie}; Path=/")
+            self.end_headers(); self.wfile.write(json.dumps(body).encode())
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/auth/login" and body == {"username": "kb-bot", "password": "s3cret-pass"}:
+                state["logins"] += 1; sid = f"c{state['logins']}"; state["valid"].add(sid)
+                return self._send(200, {"ok": True}, cookie=sid)
+            self._send(401, {"detail": "bad login"})
+        def do_GET(self):
+            sid = (self.headers.get("Cookie") or "").replace("sid=", "")
+            if sid not in state["valid"]:
+                return self._send(401, {"detail": "login required"})
+            self._send(200, spec_doc if self.path == "/openapi.json" else {"items": [1, 2]})
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        monkeypatch.setenv("KB_OPENAPI_URLS", f"ImportOffice={base}/docs"); monkeypatch.delenv("KB_API_TOKEN", raising=False)
+        K.boot(config.load("headless", root)); apitool._cache.clear(); apitool._openers.clear()
+        assert "401" in apitool.find("清单")                                   # 没配账号:文档都读不到
+        monkeypatch.setenv("KB_API_IMPORTOFFICE_USER", "kb-bot"); monkeypatch.setenv("KB_API_IMPORTOFFICE_PASSWORD", "s3cret-pass")
+        apitool._cache.clear()
+        found = apitool.find("")
+        assert "GET /api/items" in found and "POST /api/items/save" in found and apitool.can_call()
+        assert '"items"' in apitool.get("/api/items")
+        state["valid"].clear()                                                  # cookie 过期
+        assert '"items"' in apitool.get("/api/items") and state["logins"] == 2  # 自动重登一次
+        with pytest.raises(ValueError, match="只开放了 POST"):
+            apitool.get("/api/items/save")
+        monkeypatch.setenv("KB_API_IMPORTOFFICE_PASSWORD", "wrong-password"); apitool._cache.clear(); apitool._openers.clear()
+        assert "登录失败(HTTP 401)" in apitool.find("") and "wrong-password" not in apitool.find("")
+    finally:
+        srv.shutdown()

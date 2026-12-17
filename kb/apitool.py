@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
+import os
 import re
 import time
 import urllib.error
@@ -56,15 +58,67 @@ def configured() -> bool:
     return bool(urls())
 
 
+# --- 登录型凭证:先用平台账号 POST 登录接口拿 cookie,再看文档/调接口(如 import office 的 /api/auth/login)---
+# .env 里按名称配:KB_API_<名称>_USER / KB_API_<名称>_PASSWORD,可选 KB_API_<名称>_LOGIN_URL(默认 <站点>/api/auth/login)
+# 名称就是 KB_OPENAPI_URLS 里「名称=地址」的名称,转大写、非字母数字换成 _,如 ImportOffice → KB_API_IMPORTOFFICE_USER
+
+def _env_key(name: str) -> str:
+    return re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_")
+
+
+def login_conf(name: str) -> tuple[str, str, str] | None:
+    k = _env_key(name)
+    user, pw = os.environ.get(f"KB_API_{k}_USER", ""), os.environ.get(f"KB_API_{k}_PASSWORD", "")
+    return (os.environ.get(f"KB_API_{k}_LOGIN_URL", ""), user, pw) if user and pw else None
+
+
+_openers: dict[str, urllib.request.OpenerDirector] = {}     # 名称 → 带 cookie 的会话(只在内存里;过期/401 时重新登录)
+
+
+def _opener(name: str, site: str):
+    conf = login_conf(name)
+    if not conf:
+        return None
+    if name not in _openers:
+        p = urllib.parse.urlsplit(site)
+        login = conf[0] or f"{p.scheme}://{p.netloc}/api/auth/login"
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        req = urllib.request.Request(login, data=json.dumps({"username": conf[1], "password": conf[2]}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+        try:
+            op.open(req, timeout=TIMEOUT_S).close()
+        except urllib.error.HTTPError as e:
+            raise ValueError(f"{name} 登录失败(HTTP {e.code}),检查 KB_API_{_env_key(name)}_USER / _PASSWORD") from None
+        _openers[name] = op
+    return _openers[name]
+
+
+def _open(name: str, url: str, headers: dict):
+    """GET:有登录配置就带 cookie 发;cookie 失效(401/403)时重登一次再发(新请求,旧 Cookie 头不能带过去)。"""
+    req = lambda: urllib.request.Request(url, headers=headers, method="GET")  # noqa: E731
+    op = _opener(name, url) if name else None
+    try:
+        return (op.open if op else urllib.request.urlopen)(req(), timeout=TIMEOUT_S)
+    except urllib.error.HTTPError as e:
+        if op is None or e.code not in (401, 403):
+            raise
+        _openers.pop(name, None)
+        return _opener(name, url).open(req(), timeout=TIMEOUT_S)
+
+
+def _callable(e: dict) -> bool:
+    return e["method"] == "GET" and bool(getattr(K.current().cfg, "api_token", "") or login_conf(e["api"]))
+
+
 def can_call() -> bool:
-    """配了调用凭证(KB_API_TOKEN)才给 AI 实际调 GET;各系统接口基本都要登录,没凭证调了也是 401。"""
-    return configured() and bool(getattr(K.current().cfg, "api_token", ""))
+    """有调用凭证(KB_API_TOKEN,或某个系统配了登录账号)才给 AI 实际调 GET;没凭证调了也是 401。"""
+    return configured() and bool(getattr(K.current().cfg, "api_token", "") or any(login_conf(n) for n, _ in sources()))
 
 
-def _fetch(url: str) -> bytes:
+def _fetch(url: str, name: str = "") -> bytes:
     if not re.match(r"https?://", url):
         return Path(url).read_bytes()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=TIMEOUT_S) as r:
+    with _open(name, url, {"Accept": "application/json"}) as r:
         return r.read()
 
 
@@ -72,25 +126,25 @@ def _fetch(url: str) -> bytes:
 _SPEC_GUESSES = ("openapi.json", "v2/api-docs", "v3/api-docs")
 
 
-def _load(url: str):
+def _load(url: str, name: str = ""):
     try:
-        s = yaml.safe_load(_fetch(url))          # YAML 是 JSON 的超集,两种规格都能读
+        s = yaml.safe_load(_fetch(url, name))          # YAML 是 JSON 的超集,两种规格都能读
     except (yaml.YAMLError, UnicodeDecodeError):
         return None
     return s if isinstance(s, dict) and isinstance(s.get("paths"), dict) else None
 
 
-def spec(url: str) -> dict:
+def spec(url: str, name: str = "") -> dict:
     hit = _cache.get(url)
     if hit and time.time() - hit[0] < SPEC_TTL:
         return hit[1]
-    s, last = _load(url), None
+    s, last = _load(url, name), None
     if s is None and re.match(r"https?://", url):
         p = urllib.parse.urlsplit(url)
         page = f"{p.scheme}://{p.netloc}{p.path.rsplit('/', 1)[0]}/"
         for g in _SPEC_GUESSES:
             try:
-                s = _load(page + g)
+                s = _load(page + g, name)
             except urllib.error.HTTPError as e:
                 if last is None or e.code in (401, 403):     # 优先报「要登录」,比 404 有用
                     last = e
@@ -118,7 +172,7 @@ def endpoints() -> list[dict]:
     out = []
     for title, url in sources():
         try:
-            s = spec(url)
+            s = spec(url, title)
         except Exception as e:  # noqa: BLE001 — 某个规格拉不到,不影响其它项目
             out.append({"error": f"{url}: {type(e).__name__}: {e}", "api": title})
             continue
@@ -138,7 +192,7 @@ def endpoints() -> list[dict]:
 def _line(e: dict) -> str:
     ps = ", ".join(f"{p.get('name')}({p.get('in')}{'*' if p.get('required') else ''})" for p in e["params"] if p.get("name"))
     return (f"{e['method']} {e['path']}  [{e['api']} · {e['tag']}] {e['summary']}" + (f"  参数: {ps}" if ps else "")
-            + ("" if e["method"] == "GET" and can_call() else "  (只能查看说明,不能调用)"))
+            + ("" if _callable(e) else "  (只能查看说明,不能调用)"))
 
 
 def find(keyword: str) -> str:
@@ -166,15 +220,17 @@ def get(path: str, params: dict | None = None) -> str:
         same = [x for x in eps if x["re"].match(path)]
         why = f"这个路径只开放了 {', '.join(x['method'] for x in same)},只读模式只能调 GET" if same else "规格里没有这个 GET 接口"
         raise ValueError(f"{why}。可用 api_find 按关键词找接口。")
+    if not _callable(e):
+        raise ValueError(f"{e['api']} 没有配置调用凭证,只能看接口说明,不能实际调用")
     url = e["base"].rstrip("/") + path
     if params:
         url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
     headers = {"Accept": "application/json"}
     token = getattr(K.current().cfg, "api_token", "")
-    if token:
+    if token and not login_conf(e["api"]):
         headers["Authorization"] = f"Bearer {token}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers, method="GET"), timeout=TIMEOUT_S) as r:
+        with _open(e["api"], url, headers) as r:
             body, status = r.read(OUT_LIMIT * 4), r.status
     except urllib.error.HTTPError as err:
         raise RuntimeError(f"HTTP {err.code}: {err.read(400).decode('utf-8', 'replace')}") from None
