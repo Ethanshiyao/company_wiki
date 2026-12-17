@@ -475,10 +475,6 @@
   .brandtag { font:500 9.5px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.22em; color:var(--mut); padding:4px 7px; border:1px solid var(--line); border-radius:6px; }
   kbd { font:500 10.5px/1 "JetBrains Mono",ui-monospace,monospace; color:var(--mut); padding:3px 6px; border-radius:5px; border:1px solid var(--line2);
         background:color-mix(in srgb, var(--fg) 6%, transparent); box-shadow:inset 0 -1px 0 var(--line2); }
-  .cmdk { display:flex; align-items:center; gap:9px; width:min(380px, 34vw); height:34px; padding:0 8px 0 12px; border-radius:11px; color:var(--mut); font-size:12.5px;
-          background:color-mix(in srgb, var(--panel2) 55%, transparent); border:1px solid var(--line); }
-  .cmdk span { flex:1; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .cmdk:hover { color:var(--fg); border-color:color-mix(in srgb, var(--acc) 50%, transparent); box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 12%, transparent); }
   .hpill { position:relative; overflow:hidden; display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 12px; border-radius:999px; font-size:12px; color:var(--mut);
            background:color-mix(in srgb, var(--panel2) 50%, transparent); border:1px solid var(--line); }
   .hpill:hover { color:var(--fg); border-color:var(--line2); }
@@ -496,12 +492,14 @@
   .ibtn:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 8%, transparent); border-color:var(--line); }
   .ibtn.sm { width:26px; height:26px; border-radius:7px; }
   button:active:not(:disabled) { transform:scale(.97); }
-  button:focus-visible, .cmdk:focus-visible { outline:2px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset:2px; }
+  button:focus-visible { outline:2px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset:2px; }
   /* 侧栏:检索框 + 树 */
   .sxwrap > .ic { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--mut); pointer-events:none; }
   .sidetools .sx { padding:8px 28px 8px 31px; border-radius:10px; font-size:12.5px; }
   .sxclear { display:none; align-items:center; justify-content:center; }
   .sxwrap.has .sxclear { display:flex; }
+  .sxkey { position:absolute; right:8px; top:50%; transform:translateY(-50%); pointer-events:none; }
+  .sxwrap.has .sxkey, .sx:focus ~ .sxkey { display:none; }
   .tree-root { padding:12px 13px 6px 16px; font:600 10.5px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.14em; text-transform:uppercase; }
   .tree-root span { flex:0 0 auto; }
   .tree-root .cnt { font-style:normal; font-weight:500; letter-spacing:0; color:var(--fg); opacity:.8; padding:2px 7px; border-radius:999px; background:color-mix(in srgb, var(--fg) 8%, transparent); }
@@ -574,25 +572,6 @@
   .seg.slide.t::before { transform:translateX(100%); background:color-mix(in srgb, var(--acc2) 34%, transparent); }
   .seg.slide span { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:4px 11px; background:none !important; border-radius:999px; }
   .seg.slide span.sel { color:var(--fg); }
-  /* 命令面板 */
-  #palette { position:fixed; inset:0; z-index:70; display:none; align-items:flex-start; justify-content:center; padding-top:13vh;
-             background:color-mix(in srgb, #000 45%, transparent); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
-  #palette.on { display:flex; }
-  .palbox { width:min(640px, 92vw); border-radius:18px; overflow:hidden; border:1px solid var(--line2);
-            background:color-mix(in srgb, var(--panel) 86%, transparent); backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
-            box-shadow:0 40px 100px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.03), 0 0 60px color-mix(in srgb, var(--acc) 14%, transparent); animation:fadeIn .2s cubic-bezier(.16,1,.3,1); }
-  .palin { display:flex; align-items:center; gap:11px; padding:14px 16px; border-bottom:1px solid var(--line); color:var(--mut); }
-  .palin input { flex:1; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:15px; }
-  #pallist { max-height:min(52vh, 420px); overflow:auto; padding:6px; }
-  .palsec { padding:8px 10px 4px; font:600 10px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.14em; color:var(--mut); }
-  .palit { display:flex; align-items:center; gap:11px; padding:9px 10px; border-radius:10px; cursor:pointer; color:var(--mut); }
-  .palit .pt { flex:1; min-width:0; color:var(--fg); font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .palit .pt small { display:block; color:var(--mut); font-size:11.5px; }
-  .palit.on { background:linear-gradient(90deg, color-mix(in srgb, var(--acc) 22%, transparent), color-mix(in srgb, var(--acc) 6%, transparent)); color:var(--fg); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--acc) 35%, transparent); }
-  .palempty { padding:22px; text-align:center; color:var(--mut); font-size:13px; }
-  .palfoot { display:flex; gap:16px; padding:9px 16px; border-top:1px solid var(--line); font-size:11.5px; color:var(--mut); }
-  .palfoot span { display:inline-flex; align-items:center; gap:4px; }
-
   /* ===== 文档视图 ===== */
   .docclose.ibtn { width:34px; height:34px; }
   .crumbs { display:flex; align-items:center; flex-wrap:wrap; gap:2px; font-size:12px; color:var(--mut); margin:2px 44px 6px 0; }
@@ -667,7 +646,7 @@
   .composebox { border-radius:18px; padding:5px 5px 5px 14px; position:relative; transition:box-shadow .2s, border-color .2s; }
   .composebox:focus-within { box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent), 0 0 30px color-mix(in srgb, var(--acc) 14%, transparent); }
   .composebox .send { width:34px; height:34px; padding:0; border-radius:50%; }
-  @media (max-width:900px){ .cmdk span, .brandtag, .hh-hint { display:none; } .cmdk { width:auto; } }
+  @media (max-width:900px){ .brandtag, .hh-hint { display:none; } }
   @media (prefers-reduced-motion: reduce){ *, *::before, *::after { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -681,7 +660,6 @@
     <h1>企业知识库</h1><span class="brandtag">KNOWLEDGE COSMOS</span>
   </div>
   <span class="spacer"></span>
-  <button class="cmdk" id="cmdkBtn" style="display:none" onclick="openPalette()" title="搜索文档、执行操作或提问"><i data-ic="search"></i><span>搜索文档、跳转或提问…</span><kbd id="cmdkKey">⌘K</kbd></button>
   <button class="hpill" id="apiPill" style="display:none" onclick="openApi()" title="API 密钥与接口文档"><i data-ic="key"></i>API</button>
   <button class="hpill" id="llmPill" style="display:none" onclick="openKey()" title="模型与数据源"><i class="dot"></i><span id="llmTxt">LLM</span><i class="pbar"><b></b></i></button>
 </header>
@@ -804,7 +782,6 @@ async function boot(){
   if(!state.authenticated) return renderLogin();
   const m=document.querySelector('main'); m.style.gridTemplateColumns="";
   $("#whoami").innerHTML = `<span class="ava">${esc((state.user||"?")[0].toUpperCase())}</span><span class="who"><b>${esc(state.user)}</b><em class="role r-${esc(state.role)}">${esc(ROLE_LABEL[state.role]||state.role)}</em></span>`;
-  $("#cmdkBtn").style.display="";
   document.body.classList.toggle("no-write", !can("write"));
   document.body.classList.add("authed"); restorePanels();
   $("#logoutBtn").style.display=""; $("#apiPill").style.display="";
@@ -855,7 +832,7 @@ function renderLogin(){
     </form>
    </div><div class="lx-credit">Milky Way · ESO/S. Brunier</div></div>`;
   setTimeout(() => $("#lu") && $("#lu").focus(), 50);
-  $("#whoami").textContent=""; $("#logoutBtn").style.display="none"; $("#cmdkBtn").style.display="none"; closePalette();
+  $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
   clearInterval(refreshPoll); $("#usersBtn").style.display="none"; $("#llmPill").style.display="none"; $("#apiPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
 }
@@ -899,7 +876,7 @@ document.addEventListener("mousedown", e=>{
 // ---------- 文件夹树 ----------
 async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
 function renderSidebar(){
-  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap">${ico("search",14)}<input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">${ico("x",12)}</button></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap">${ico("search",14)}<input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">${ico("x",12)}</button><kbd class="sxkey">${KEYK}</kbd></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
 function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   const get = path => { let n=root; if(!path) return n; let acc="";
@@ -999,44 +976,10 @@ async function openDoc(path){
   document.body.classList.add("has-doc"); renderTreeList(); render(); }
 function closeDoc(){ goHome(); }
 function goHome(){ if(!state.authenticated) return; cur=null; document.body.classList.remove("has-doc"); renderTreeList(); return showHome(); }
-// ---------- 命令面板(⌘K / Ctrl+K):搜文档、执行操作、直接向 AI 提问 ----------
-let pal = {items:[], i:0};
-function openPalette(){ if(!state || !state.authenticated) return;
-  let el=$("#palette");
-  if(!el){ el=document.createElement("div"); el.id="palette"; el.onclick=closePalette;
-    el.innerHTML=`<div class="palbox" onclick="event.stopPropagation()"><div class="palin">${ico("search",18)}<input id="palq" placeholder="搜索文档、执行操作,或直接向 AI 提问…" autocomplete="off" spellcheck="false" oninput="pal.i=0;palRender()" onkeydown="palKey(event)"><kbd>Esc</kbd></div>
-      <div id="pallist"></div><div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 执行</span><span><kbd>Esc</kbd> 关闭</span></div></div>`;
-    document.body.appendChild(el); }
-  el.classList.add("on"); $("#palq").value=""; pal.i=0; palRender(); setTimeout(()=>$("#palq").focus(), 20); }
-function closePalette(){ const el=$("#palette"); if(el) el.classList.remove("on"); }
-function palActions(){ return [
-  {ic:"orbit", t:"回到知识星空", run:goHome},
-  can("write") && {ic:"filePlus", t:"新建文档", run:()=>newDoc("")},
-  can("write") && {ic:"folderPlus", t:"新建文件夹", run:()=>newFolder("")},
-  can("write") && {ic:"trash", t:"回收站", run:openTrash},
-  can("admin") && {ic:"users", t:"用户看板", run:openUsers},
-  {ic:"key", t:"API 密钥与接口文档", run:()=>openApi()},
-  can("admin") && {ic:"cpu", t:"模型与数据源", run:openKey},
-  {ic:"sun", t:"切换明暗主题", run:toggleTheme},
-].filter(Boolean); }
-function palRender(){ const q=$("#palq").value.trim(), ql=q.toLowerCase();
-  const docsHit = ql ? tree.docs.filter(d=>(d.title+" "+d.path).toLowerCase().includes(ql)).slice(0,8)
-    .map(d=>({ic:"file", t:d.title, sub:d.path, k:"文档", run:()=>openDoc(d.path)})) : [];
-  const ask = q ? [{ic:"msg", t:`问 AI:${q}`, sub:"在知识星空里作答,带出处", k:"提问", run:async ()=>{ if(cur || !$("#askLayer")) await goHome(); askOnMap(q); }}] : [];
-  const acts = palActions().filter(a=>!ql || a.t.toLowerCase().includes(ql)).map(a=>({...a, k:"操作"}));
-  pal.items = [...docsHit, ...ask, ...acts]; pal.i = Math.min(pal.i, Math.max(0, pal.items.length-1));
-  let last="", h="";
-  pal.items.forEach((it,i)=>{ if(it.k!==last){ h+=`<div class="palsec">${it.k}</div>`; last=it.k; }
-    h+=`<div class="palit${i===pal.i?' on':''}" onmouseenter="pal.i=${i};palMark()" onclick="palRun(${i})">${ico(it.ic,16)}<span class="pt">${esc(it.t)}${it.sub?`<small>${esc(it.sub)}</small>`:''}</span>${i===pal.i?'<kbd>↵</kbd>':''}</div>`; });
-  $("#pallist").innerHTML = h || `<div class="palempty">没有匹配的文档或操作</div>`; }
-function palMark(){ document.querySelectorAll("#pallist .palit").forEach((e,i)=>e.classList.toggle("on", i===pal.i)); }
-function palRun(i){ const it=pal.items[i]; if(!it) return; closePalette(); it.run(); }
-function palKey(e){
-  if(e.key==="ArrowDown" || e.key==="ArrowUp"){ e.preventDefault(); const n=pal.items.length; if(!n) return;
-    pal.i=(pal.i+(e.key==="ArrowDown"?1:-1)+n)%n; palRender(); const on=$("#pallist .palit.on"); on && on.scrollIntoView({block:"nearest"}); }
-  else if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); palRun(pal.i); }
-  else if(e.key==="Escape"){ closePalette(); } }
-document.addEventListener("keydown", e=>{ if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==="k"){ e.preventDefault(); $("#palette.on") ? closePalette() : openPalette(); } });
+const KEYK = navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K";
+// ⌘K / Ctrl+K:聚焦左侧搜索(侧栏收起时先展开)
+document.addEventListener("keydown", e=>{ if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==="k" && state && state.authenticated){ e.preventDefault();
+  if(document.body.classList.contains("side-collapsed")) toggleSide(); const f=$("#sideFilter"); if(f){ f.focus(); f.select(); } } });
 function render(){
   if(!cur) return;
   const d=cur, n=(d.attachments||[]).length;
@@ -1174,7 +1117,7 @@ async function showHome(){
   const folders=j.nodes.filter(n=>n.kind==="Folder").length, docsN=j.nodes.length-folders;
   $("#homeWrap").innerHTML=`<div class="homehead"><div class="hh-title"><h2>知识星空</h2><span class="hh-sub">KNOWLEDGE COSMOS</span></div>
       <div class="chips"><span class="chip">${ico("folder",13)}<b>${folders}</b>文件夹</span><span class="chip">${ico("spark",13)}<b>${docsN}</b>文档</span><span class="chip">${ico("link",13)}<b>${j.edges.length}</b>链接</span></div>
-      <span class="hh-hint" title="大星是文件夹,绕着它转的小星是其中的文档">点大星飞进星团 · 再点小星打开 · <kbd>${navigator.platform.includes("Mac")?"⌘":"Ctrl"} K</kbd> 快速跳转</span></div>
+      <span class="hh-hint" title="大星是文件夹,绕着它转的小星是其中的文档">点大星飞进星团 · 再点小星打开 · <kbd>${KEYK}</kbd> 搜索文档</span></div>
     <div class="homesky"><div id="galaxyHost"></div><div id="askLayer"></div></div>`;
   const host=$("#galaxyHost");
   if(!j.nodes.length){ host.style.display="grid"; host.innerHTML=`<div class="homeempty"><h2>知识库还是空的</h2>
@@ -1490,7 +1433,6 @@ function mdToHtml(md){
 function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.innerHTML = ico(t==="light"?"moon":"sun"); }
 function toggleTheme(){ applyTheme((document.documentElement.getAttribute("data-theme")||"dark")==="dark"?"light":"dark"); }
 paintIcons();
-if(!navigator.platform.includes("Mac")) $("#cmdkKey").textContent="Ctrl K";
 applyTheme(localStorage.getItem("kb-theme")||"dark");
 boot().catch(e=>{ document.body.classList.remove("booting"); document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${esc(e.message)}</p>`; });
 </script>
