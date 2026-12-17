@@ -1,5 +1,6 @@
 """HTTP 层:三级角色、默认拒、统一管线(脱敏 + 会话日志)、对话修改。"""
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -130,7 +131,10 @@ def test_ask_is_redacted_and_logged(setup, monkeypatch):
     monkeypatch.setenv("KB_REDACTION_ENFORCE", "1")
     c = client(setup, "vic")
     seen = fake_model([done("每秒 500 [来源 1]")])
-    r = c.post("/api/ask", json={"q": "令牌桶 服务器 10.20.30.40 联系 a.b@corp.com 账号 1410934254313483"}).json()
+    r = c.post("/api/ask", json={"q": "令牌桶 服务器 10.20.30.40 联系 a.b@corp.com 账号 1410934254313483"},
+               headers={"X-Forwarded-For": "203.0.113.9", "User-Agent": "UA-probe-77"}).json()
+    sent = json.dumps(seen, ensure_ascii=False)                              # 发给模型的全部内容(系统提示、消息、工具)
+    assert "203.0.113.9" not in sent and "UA-probe-77" not in sent and not re.search(r"\bvic\b", sent)   # 不带来访 IP、请求头、账号
     assert r["answer"].startswith("每秒 500") and r["sources"][0]["path"] == DOC
     prompt = seen[0]["messages"][0]["content"]
     assert "10.20.30.40" not in prompt and "a.b@corp.com" not in prompt and "1410934254313483" not in prompt
