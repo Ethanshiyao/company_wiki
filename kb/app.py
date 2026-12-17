@@ -17,7 +17,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import apitool, assistant, auth, config, docs, llm, mailer, permissions, refresh, search, sqltool
+from . import agent, apitool, assistant, auth, config, docs, llm, mailer, permissions, refresh, search, sessionlog, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -221,7 +221,19 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.post("/api/ask")
     def ask(body: dict = Body(...), user: str = Depends(current_user)):
         mode = _mode(body, user)
-        return _maybe_stream(body, lambda: assistant.ask(w, body.get("q", ""), user, mode, history=body.get("history")))
+        run = str(body.get("run") or "")[:64]
+        return _maybe_stream(body, lambda: assistant.ask(w, body.get("q", ""), user, mode, history=body.get("history"), run=run))
+
+    @app.post("/api/ask/inject")
+    def ask_inject(body: dict = Body(...), user: str = Depends(current_user)):
+        """回答进行中又说了一句:并进那次运行(只能并进自己的);已经答完则返回 ok=False,前端当成新问题接着问。"""
+        text = (body.get("text") or "").strip()
+        if not text:
+            raise HTTPException(400, "内容为空")
+        ok = agent.inject(user, str(body.get("run") or ""), text)
+        if ok:
+            sessionlog.SessionLog(root).append(user, "session.user_message", {"mode": "inject", "chars": len(text)}, session="ask")
+        return {"ok": ok}
 
     def _mode(body: dict, user: str) -> str:
         """训练模式只给训练者和管理员;使用者传 edit 直接 403(前端也不显示这个按钮)。"""

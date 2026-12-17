@@ -244,3 +244,32 @@ def test_admin_user_dashboard(setup):
     created = users["vic"]["created_at"]
     client(setup, "boss").post("/api/users", json={"username": "vic", "password": "newpass1", "role": "viewer"})
     assert next(u for u in client(setup, "boss").get("/api/users").json()["users"] if u["username"] == "vic")["created_at"] == created
+
+
+def test_follow_up_joins_running_answer(setup):
+    from kb import agent
+    c = client(setup, "vic")
+    seen = []
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def complete_json(self, *a, **k): raise RuntimeError("no board")
+        def tool_turn(self, system, messages, tools, **k):
+            seen.append(messages)
+            n = len(seen)
+            if n == 1:                                   # 第一步还在查:用户补了一句
+                assert agent.inject("vic", "r1", "只看 WMS 的") and not agent.inject("tom", "r1", "别人的运行")
+                return {"text": "", "tool_calls": [{"id": "t1", "name": "search_kb", "input": {"query": "限流"}}],
+                        "content": [{"type": "tool_use", "id": "t1", "name": "search_kb", "input": {"query": "限流"}}]}
+            if n == 2:                                   # 写完回答的同时又补了一句:不收尾,接着处理
+                assert "只看 WMS 的" in json.dumps(messages[-1], ensure_ascii=False)
+                agent.inject("vic", "r1", "顺便说下超限怎么办")
+                return done("草稿")
+            assert "顺便说下超限怎么办" in json.dumps(messages[-1], ensure_ascii=False)
+            return done("WMS 每秒 500,超限返回 429 [来源 1]")
+
+    K.current().provide("model", Fake(), replace=True)
+    r = c.post("/api/ask", json={"q": "限流多少?", "run": "r1"}).json()
+    assert r["answer"].startswith("WMS 每秒 500") and len(seen) == 3
+    assert c.post("/api/ask/inject", json={"run": "r1", "text": "晚了"}).json()["ok"] is False   # 已答完:前端改成排队

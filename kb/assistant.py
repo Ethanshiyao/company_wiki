@@ -123,7 +123,7 @@ def _board(question: str, answer: str, sources: list[dict]) -> dict | None:
             "followups": [str(f)[:40] for f in (b.get("followups") or [])][:3]} if cards else None
 
 
-def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None) -> dict:
+def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None, run: str = "") -> dict:
     """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。history:同一串追问的前几轮。"""
     q = (question or "").strip()
     if not q:
@@ -134,6 +134,8 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
     if not llm.available():
         return {"available": False, "answer": "", "sources": hits}      # 没接模型:退化成检索结果
     env = agent.Env(w, user)
+    if run:
+        agent.RUNS[(user, run)] = env
     try:
         train = mode == "edit"
         r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN if train else ""),
@@ -142,6 +144,10 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
                       only=None if train else agent.read_tools())
     except (llm.LLMUnavailable, RuntimeError):
         return {"available": False, "answer": "", "sources": hits}      # 模型调用失败(key 无效/网络):同样退化,错误已记进会话日志
+    finally:
+        with agent.INBOX_LOCK:
+            env.closed = True
+            agent.RUNS.pop((user, run), None)
     return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"],
             "board": _board(q, r["text"], env.sources)}
 

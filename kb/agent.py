@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -27,6 +28,38 @@ class Env:
     user: str
     sources: list = field(default_factory=list)   # 检索命中,按 [来源 N] 的 N-1 下标
     edits: list = field(default_factory=list)     # 已落盘的修改 [{path, rev}]
+    inbox: list = field(default_factory=list)     # 运行中用户追加的话(像 Claude Code 那样并入当前任务,不打断)
+    closed: bool = False                          # 已给出最终回答:再追加的话由调用方当新问题处理
+
+
+INBOX_LOCK = threading.Lock()
+RUNS: dict[tuple[str, str], Env] = {}             # (用户, 运行 id) → 正在跑的首页问答,供 /api/ask/inject 找到它
+
+
+def inject(user: str, run: str, text: str) -> bool:
+    """把一句话追加进该用户正在跑的那次回答;已结束(或不存在)返回 False。"""
+    with INBOX_LOCK:
+        env = RUNS.get((user, run))
+        if env is None or env.closed:
+            return False
+        env.inbox.append(text)
+        return True
+
+
+def _drain(env: Env, msgs: list) -> bool:
+    """把收件箱里的话并到最后一条 user 消息后面;没有就什么都不做。"""
+    with INBOX_LOCK:
+        got, env.inbox[:] = list(env.inbox), []
+    if not got:
+        return False
+    note = "\n\n".join(f"(用户在你处理期间补充:)\n{t}" for t in got) + "\n\n请把这些补充和原问题一起考虑,继续完成,不要丢掉之前的进展。"
+    last = msgs[-1]
+    if isinstance(last.get("content"), str):
+        msgs[-1] = {**last, "content": last["content"] + "\n\n" + note}
+    else:
+        msgs[-1] = {**last, "content": list(last["content"]) + [{"type": "text", "text": note}]}
+    K.stream({"t": "inject", "n": len(got)})
+    return True
 
 
 @dataclass
@@ -212,11 +245,19 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
     max_steps = max_steps or int(getattr(K.current().cfg, "max_steps", MAX_STEPS) or MAX_STEPS)
     for step in range(1, max_steps + 1):
         K.stream({"t": "step", "n": step})   # 浏览器据此清掉上一步的过程文字
+        _drain(env, msgs)
         r, msgs, used = _step(system, msgs, specs, purpose=purpose, session=session, doc=doc,
                               budget=budget, used=used, log=log, call=call)
         text = r.get("text", "")
         if not r.get("tool_calls"):
-            return {"text": text, "sources": env.sources, "edits": env.edits, "steps": step}
+            with INBOX_LOCK:
+                more = bool(env.inbox)
+                env.closed = not more
+            if not more:
+                return {"text": text, "sources": env.sources, "edits": env.edits, "steps": step}
+            msgs += [{"role": "assistant", "content": r["content"] or [{"type": "text", "text": text or "(处理中)"}]},
+                     {"role": "user", "content": "(上面是你刚才的回答草稿。)"}]      # 回答写完时又收到补充:接着写,下一步开头并入
+            continue
         msgs.append({"role": "assistant", "content": r["content"]})   # 原样回传(含思考块),不改不删
         results = []
         for c in r["tool_calls"]:
@@ -239,6 +280,8 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
                        session=session, origin=call.origin)
             results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out, "is_error": err})
         msgs.append({"role": "user", "content": results})
+    with INBOX_LOCK:
+        env.closed = True
     return {"text": (text + "\n\n" if text else "") + f"(已达到 {max_steps} 步上限,先停在这里。)",
             "sources": env.sources, "edits": env.edits, "steps": max_steps}
 
