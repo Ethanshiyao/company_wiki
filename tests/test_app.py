@@ -223,6 +223,12 @@ def test_api_key_access(setup):
     assert b.post("/api/save", json={"path": DOC, "body": d["body"] + "API 补充\n", "base_hash": d["content_hash"]}).status_code == 200
     assert b.get("/api/users").status_code == 403                                      # 权限 = 角色
     assert "Bearer" in b.get("/api/apidoc").json()["body"]
+    assert b.post("/api/keys", json={"name": "偷偷再建一把"}).status_code == 403            # 密钥不能自己生成新密钥
+    boss = client(setup, "boss"); bk = boss.post("/api/keys", json={"name": "运维"}).json()
+    bb = client(setup); bb.headers["Authorization"] = "Bearer " + bk["key"]
+    assert bb.get("/api/users").status_code == 200                                     # 管理员密钥能看看板
+    assert bb.post("/api/users", json={"username": "evil", "password": "evilpass1", "role": "admin"}).status_code == 403
+    assert bb.post("/api/users/delete", json={"username": "vic"}).status_code == 403   # 账号管理只能网页登录后做
     v = client(setup, "vic"); vk = v.post("/api/keys", json={"name": "x"}).json()
     vb = client(setup); vb.headers["Authorization"] = "Bearer " + vk["key"]
     assert vb.post("/api/save", json={"path": DOC, "body": "x", "base_hash": ""}).status_code == 403   # 使用者的密钥不能写

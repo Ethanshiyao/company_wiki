@@ -39,6 +39,9 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     auth.ensure_default_admin(root, password=cfg.admin_password)
     threading.Thread(target=search.tokens, args=("预热分词词典",), daemon=True).start()   # 首次提问省掉 ~0.5s 词典加载
 
+    # 凭证和账号只能在网页登录后管理:否则泄露的密钥能自己再生成新密钥/新管理员账号,删了旧密钥也收不回
+    WEB_ONLY = {"/api/keys", "/api/users", "/api/users/delete", "/api/apikey"}
+
     async def current_user(request: Request) -> str:
         """必须是 async:contextvar 设在请求任务里,之后在线程池跑的同步端点才看得到。"""
         authz = request.headers.get("authorization", "")
@@ -51,9 +54,12 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             raise HTTPException(401, "未登录或 API 密钥无效")
         role = auth.get_role(root, user)
         route = request.scope.get("route")
-        d = permissions.check_route(role, request.method, getattr(route, "path", request.url.path))
+        path = getattr(route, "path", request.url.path)
+        d = permissions.check_route(role, request.method, path)
         if not d.allow:
             raise HTTPException(403, d.reason)
+        if origin == "api" and request.method == "POST" and path in WEB_ONLY:
+            raise HTTPException(403, "API 密钥不能生成密钥、管理账号或改模型 key,请在网页登录后操作")
         K.CALL_CTX.set(K.CallCtx(user=user, role=role, origin=origin))
         return user
 
