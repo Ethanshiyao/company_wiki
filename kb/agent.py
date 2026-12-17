@@ -173,7 +173,7 @@ def _api_find(env: Env, keyword: str) -> str:
 
 @tool("api_get", "调用系统的只读 GET 接口(只限 OpenAPI 规格里声明过的),返回响应内容。路径参数直接写进 path。",
       {"path": {"type": "string", "description": "如 /orders/123"},
-       "params": {"type": "object", "description": "查询参数;没有就传 {}"}}, when=apitool.configured)
+       "params": {"type": "object", "description": "查询参数;没有就传 {}"}}, when=apitool.can_call)
 def _api_get(env: Env, path: str, params: dict) -> str:
     return apitool.get(path, params)
 

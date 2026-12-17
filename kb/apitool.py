@@ -56,6 +56,11 @@ def configured() -> bool:
     return bool(urls())
 
 
+def can_call() -> bool:
+    """配了调用凭证(KB_API_TOKEN)才给 AI 实际调 GET;各系统接口基本都要登录,没凭证调了也是 401。"""
+    return configured() and bool(getattr(K.current().cfg, "api_token", ""))
+
+
 def _fetch(url: str) -> bytes:
     if not re.match(r"https?://", url):
         return Path(url).read_bytes()
@@ -133,7 +138,7 @@ def endpoints() -> list[dict]:
 def _line(e: dict) -> str:
     ps = ", ".join(f"{p.get('name')}({p.get('in')}{'*' if p.get('required') else ''})" for p in e["params"] if p.get("name"))
     return (f"{e['method']} {e['path']}  [{e['api']} · {e['tag']}] {e['summary']}" + (f"  参数: {ps}" if ps else "")
-            + ("" if e["method"] == "GET" else "  (只能查看说明,不能调用)"))
+            + ("" if e["method"] == "GET" and can_call() else "  (只能查看说明,不能调用)"))
 
 
 def find(keyword: str) -> str:
@@ -144,6 +149,8 @@ def find(keyword: str) -> str:
             and all(k in f"{e['path']} {e['summary']} {e['tag']} {e['api']}".lower() for k in kws)]
     hits.sort(key=lambda e: e["method"] != "GET")
     text = "\n".join(_line(e) for e in hits[:40]) or "(没有匹配的接口)"
+    if not can_call():
+        text = "(当前没有配置接口调用凭证:下面的接口只能看说明,不能实际调用查数据。)\n" + text
     if len(hits) > 40:
         text += f"\n…还有 {len(hits) - 40} 个,换更具体的关键词"
     return text + ("\n\n规格拉取失败:" + "; ".join(errs) if errs else "")

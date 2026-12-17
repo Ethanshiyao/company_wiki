@@ -134,7 +134,6 @@ def api_docs(eps: list[dict]) -> tuple[dict[str, tuple[str, str]], set[str]]:
             ps = "\n".join(f"| `{_cell(p.get('name'))}` | {_cell(p.get('in'))} | {'是' if p.get('required') else ''} | "
                            f"{_cell(p.get('description'))} |" for p in e["params"] if p.get("name"))
             parts.append(f"## {e['method']} `{e['path']}`\n\n{_cell(e['summary'])}\n\n"
-                         + ("AI 可直接调用(只读)。\n\n" if e["method"] == "GET" else "")
                          + (f"| 参数 | 位置 | 必填 | 说明 |\n|---|---|---|---|\n{ps}\n" if ps else ""))
         out[f"{folder}/{docs._safe_filename(tag)}.md"] = _page(f"接口 {api} · {tag}", "接口规格(OpenAPI)", "\n".join(parts))
     return out, folders

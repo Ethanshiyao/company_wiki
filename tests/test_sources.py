@@ -104,7 +104,7 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
     assert d["title"] == "表 shop.orders" and "| `id` | bigint |" in d["body"] and "订单表" in d["body"]
     assert d["owner"] == "system" and "`shop`.`orders`" in d["body"]
     api_doc = docs.get(w, "系统/接口/订单服务/订单.md")["body"]
-    assert "## GET `/orders/{id}`" in api_doc and "AI 可直接调用" in api_doc and "## POST `/orders`" in api_doc
+    assert "## GET `/orders/{id}`" in api_doc and "AI 可直接调用" not in api_doc and "## POST `/orders`" in api_doc
     assert refresh.run(w)["rev"] == ""                                   # 没变化 → 不提交
     d = docs.get(w, "系统/数据库/shop/orders.md")                         # 人工补充:刷新后保留
     docs.save(w, d["path"], d["body"] + "\n## 人工补充\nstatus=9 表示已作废\n", d["content_hash"], "tom")
@@ -285,3 +285,13 @@ def test_scheduler_waits_unless_sources_changed(root, api, monkeypatch):
     assert refresh._get_raw(w, "refresh_sig") == refresh._sources_sig()          # 没改配置:重启后等满间隔
     monkeypatch.setenv("KB_OPENAPI_URLS", f"WMS={api}"); K.boot(config.load("headless", root))
     assert refresh._get_raw(w, "refresh_sig") != refresh._sources_sig()          # 改了接口地址/名字:重启后立刻刷新
+
+
+def test_api_calls_offered_only_with_credential(root, api, monkeypatch):
+    from kb import agent, apitool
+    monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); monkeypatch.delenv("KB_API_TOKEN", raising=False)
+    K.boot(config.load("headless", root))
+    assert not apitool.can_call() and not agent.TOOLS["api_get"].when()            # 没凭证:不给调用工具
+    assert apitool.find("订单").startswith("(当前没有配置接口调用凭证") and "GET /orders/{id}  [订单服务 · 订单] 订单详情  参数: id(path*)  (只能查看说明" in apitool.find("订单")
+    monkeypatch.setenv("KB_API_TOKEN", "ro"); K.boot(config.load("headless", root))
+    assert apitool.can_call() and agent.TOOLS["api_get"].when()
