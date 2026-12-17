@@ -163,7 +163,8 @@ def _sql_query(env: Env, sql: str) -> str:
     return sqltool.query(sql)
 
 
-@tool("api_find", "按关键词在各系统的 OpenAPI 规格里找可调用的只读(GET)接口,返回路径、说明和参数。",
+@tool("api_find", "按关键词在各系统的 OpenAPI 规格里找接口(所有方法:GET/POST/PUT/DELETE…),返回方法、路径、说明和参数。"
+                  "回答「有哪些功能/接口」时用它;其中只有 GET 能用 api_get 实际调用,其余只能看说明。",
       {"keyword": {"type": "string", "description": "空格分隔的关键词,如「订单 详情」;空串 = 列出全部"}},
       when=apitool.configured)
 def _api_find(env: Env, keyword: str) -> str:

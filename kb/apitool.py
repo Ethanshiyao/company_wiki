@@ -132,16 +132,18 @@ def endpoints() -> list[dict]:
 
 def _line(e: dict) -> str:
     ps = ", ".join(f"{p.get('name')}({p.get('in')}{'*' if p.get('required') else ''})" for p in e["params"] if p.get("name"))
-    return f"{e['method']} {e['path']}  [{e['api']} · {e['tag']}] {e['summary']}" + (f"  参数: {ps}" if ps else "")
+    return (f"{e['method']} {e['path']}  [{e['api']} · {e['tag']}] {e['summary']}" + (f"  参数: {ps}" if ps else "")
+            + ("" if e["method"] == "GET" else "  (只能查看说明,不能调用)"))
 
 
 def find(keyword: str) -> str:
     eps = endpoints()
     errs = [e["error"] for e in eps if "error" in e]
     kws = [k.lower() for k in (keyword or "").split() if k]
-    hits = [e for e in eps if "error" not in e and e["method"] == "GET"
+    hits = [e for e in eps if "error" not in e      # 找接口不限方法(问功能要看到全部);能调用的仍只有 GET,见 get()
             and all(k in f"{e['path']} {e['summary']} {e['tag']} {e['api']}".lower() for k in kws)]
-    text = "\n".join(_line(e) for e in hits[:40]) or "(没有匹配的 GET 接口)"
+    hits.sort(key=lambda e: e["method"] != "GET")
+    text = "\n".join(_line(e) for e in hits[:40]) or "(没有匹配的接口)"
     if len(hits) > 40:
         text += f"\n…还有 {len(hits) - 40} 个,换更具体的关键词"
     return text + ("\n\n规格拉取失败:" + "; ".join(errs) if errs else "")

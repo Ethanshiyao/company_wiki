@@ -64,7 +64,9 @@ def api(tmp_path):
 def test_api_only_calls_get_endpoints_declared_in_spec(root, api, monkeypatch):
     monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); monkeypatch.setenv("KB_API_TOKEN", "ro-token")
     K.boot(config.load("headless", root))
-    assert "GET /orders/{id}" in apitool.find("订单") and "下单" not in apitool.find("")
+    found = apitool.find("订单")                     # 找接口列出全部方法,非 GET 标明只能看不能调
+    assert "GET /orders/{id}" in found and "POST /orders" in found and "下单  (只能查看说明,不能调用)" in found
+    assert found.index("GET /orders/{id}") < found.index("POST /orders")
     out = apitool.get("/orders/42", {"fields": "status"})
     assert '"/api/orders/42?fields=status"' in out and "Bearer ro-token" in out
     for bad, why in [("/orders", "只开放了 POST"), ("/users/1", "规格里没有"), ("/orders/../admin", "不含"),
