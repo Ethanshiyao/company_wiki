@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import http.cookiejar
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -179,12 +180,18 @@ def _base(s: dict, url: str) -> str:
 
 
 def endpoints() -> list[dict]:
-    out = []
-    for title, url in sources():
+    def load(src):
         try:
-            s = spec(url, title)
+            return src, spec(src[1], src[0]), None
         except Exception as e:  # noqa: BLE001 — 某个规格拉不到,不影响其它项目
-            out.append({"error": f"{url}: {type(e).__name__}: {e}", "api": title})
+            return src, None, e
+    srcs = sources()                        # 各项目并行拉:一个超时(15 秒)不再拖慢其它项目
+    with ThreadPoolExecutor(max(1, min(8, len(srcs)))) as pool:
+        loaded = list(pool.map(load, srcs))
+    out = []
+    for (title, url), s, err in loaded:
+        if err is not None:
+            out.append({"error": f"{url}: {type(err).__name__}: {err}", "api": title})
             continue
         base = _base(s, url)
         for path, ops in (s.get("paths") or {}).items():

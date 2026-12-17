@@ -139,7 +139,22 @@ def api_docs(eps: list[dict]) -> tuple[dict[str, tuple[str, str]], set[str]]:
     return out, folders
 
 
-def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints: list) -> dict:
+class _BizIndex:
+    """业务文档(「系统/」以外)的段落,刷新开始时读一次、分好词;每篇表/接口文档只在内存里打分。
+    原来每篇都调 search.search:两次全文检索各拉 200 篇正文再分词,1000 多篇就是几十万次分词,刷新慢在这里。"""
+    def __init__(self, w):
+        self.rows = [(rel, title, h, text) for rel, title, body in docs.all_docs(w) if not rel.startswith("系统/")
+                     for h, text in search.sections(body) or [("(开头)", "")]]
+        self.toks = [search.tokens(f"{t} {h} {x}") for _, t, h, x in self.rows]
+
+    def top(self, query: str, k: int = 2) -> list[str]:
+        if not self.rows or not query.strip():
+            return []
+        scored = sorted(zip(self.rows, search.bm25(self.toks, search.tokens(query))), key=lambda z: -z[1])
+        return [f"{t} · {h}: {search._snippet(x)}" for (_, t, h, x), s in scored[:k] if s > 0]
+
+
+def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints: list, biz: "_BizIndex | None" = None) -> dict:
     ids = _ids(rel, body)
     related = {r: n for r, n in notes.items() if r != rel and any(i in n.lower() for i in ids)}
     if rel.startswith(DB_FOLDER + "/"):
@@ -148,9 +163,9 @@ def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints:
     else:
         paths = _norm(" ".join(p for _, p, _ in _endpoints(body)))
         linked = [f"{t}: {c}" for t, (stem, c) in sorted(tables.items()) if len(stem) >= 4 and stem in paths][:5]
-    hits = search.search(w, " ".join(sorted(ids)[:6]), k=6) if ids else []
-    biz = [f"{h['title']} · {h['heading']}: {h['snippet']}" for h in hits if not h["path"].startswith("系统/")][:2]
-    return {"own": notes.get(rel, ""), "related": related, "linked": linked, "biz": biz}
+    biz = biz or _BizIndex(w)
+    return {"own": notes.get(rel, ""), "related": related, "linked": linked,
+            "biz": biz.top(" ".join(sorted(ids)[:6])) if ids else []}
 
 
 def _interpret(title: str, body: str, inp: dict) -> str:
@@ -246,7 +261,8 @@ def _run(w: ws.Workspace) -> dict:
     else:
         failed = set()
     # 旧文档里的人工补充(人写的,原样接回)和上次的 AI 解读(输入没变就沿用)
-    olds = {r: b for r, b in w.db.q("SELECT path, body FROM kb_docs WHERE live = 1 AND path LIKE ?", ("系统/%",))}
+    rows = w.db.q("SELECT path, title, body FROM kb_docs WHERE live = 1 AND path LIKE ?", ("系统/%",))
+    olds, old_titles = {r: b for r, _, b in rows}, {r: t for r, t, _ in rows}
     manual, notes, prev = {}, {}, {}
     for rel, b in olds.items():
         m = MANUAL_RE.search(b)
@@ -264,9 +280,9 @@ def _run(w: ws.Workspace) -> dict:
     tables = {PurePosixPath(r).stem: (_table_stem(PurePosixPath(r).stem), t) for r, (t, _, _) in wanted.items()
               if r.startswith(DB_FOLDER + "/")}
     eps = [e for r, (_, _, b) in wanted.items() if r.startswith(API_FOLDER + "/") for e in _endpoints(b)]
-    plan = {}
+    plan, biz = {}, _BizIndex(w)
     for rel, (title, src, body) in wanted.items():
-        inp = _interp_inputs(w, rel, body, notes, tables, eps)
+        inp = _interp_inputs(w, rel, body, notes, tables, eps, biz)
         mark = hashlib.sha256(json.dumps([body, inp], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
         plan[rel] = (inp, mark)
 
@@ -287,7 +303,7 @@ def _run(w: ws.Workspace) -> dict:
                 finally:
                     with _TICK:
                         STATUS["done"] += 1
-            with ThreadPoolExecutor(4) as pool:
+            with ThreadPoolExecutor(8) as pool:
                 futs = [pool.submit(contextvars.copy_context().run, one, r) for r in todo]
                 fresh = {r: t for r, t in (f.result() for f in futs) if t}
         finally:
@@ -304,6 +320,8 @@ def _run(w: ws.Workspace) -> dict:
             interp, mark = prev.get(rel, ("", ""))
         full = _compose(title, src, body, interp, mark, manual.get(rel, ""))
         old = olds.get(rel)
+        if old == full and old_titles.get(rel) == title:
+            continue                            # 没变:不碰库(1000 多篇每篇省一次加锁事务)
         if old is not None and old != full and INTERP_RE.sub("", old) == INTERP_RE.sub("", full):
             docs.replace_body(w, rel, full)     # 只有 AI 解读变了:更新内容,不新增版本
             changed.append(rel)
