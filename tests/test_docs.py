@@ -82,11 +82,35 @@ def test_folder_rename_and_delete(w):
     assert {t["path"] for t in docs.trash(w)} == {"交易/限流.md", "交易/缓存策略.md"}
 
 
-def test_attachment_text(w):
-    docs.attach(w, "说明.md", "notes.txt", "附件里的事实".encode())
-    assert docs.attachment_text(w, "说明.md", "notes.txt") == "附件里的事实"
-    docs.detach(w, "说明.md", "notes.txt")
-    assert docs.attachments(w, "说明.md") == []
+def test_attachment_text(w, monkeypatch):
+    """附件上传即解析:文本类抽字,图片让模型转写;解析出的文字进检索、给 AI 读(图片连原图),删附件时一起清掉。"""
+    from kb import agent, attext, llm, search
+    for name, data in [("notes.txt", "附件里的事实"), ("job.py", "def settle(): pass  # 结算批处理入口"),
+                       ("页.html", "<p>运费险<b>七天</b>内可退</p>"), ("记.md", "# 纪要\n仓库盘点每月一次")]:
+        docs.attach(w, "说明.md", name, data.encode())
+        assert attext.index(w, "说明.md", name)["how"] == "text"
+    assert attext.read(w, "说明.md", "notes.txt")["text"] == "附件里的事实"
+    assert "<b>" not in attext.read(w, "说明.md", "页.html")["text"]
+    hit = search.search(w, "结算批处理入口")[0]
+    assert (hit["path"], hit["heading"]) == ("说明.md", "附件 job.py")
+
+    png, seen = b"\x89PNG\r\n\x1a\n" + b"0" * 32, []
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "complete_blocks", lambda system, content, **k: seen.append(content) or "退款超过 5000 元由财务总监审批")
+    docs.attach(w, "说明.md", "流程.png", png)
+    assert attext.index(w, "说明.md", "流程.png", png)["how"] == "vision" and seen[0][0]["type"] == "image"
+    assert search.search(w, "财务总监审批")[0]["heading"] == "附件 流程.png"
+    out = agent.TOOLS["read_attachment"].fn(agent.Env(workspace=w, user="tom"), "说明.md", "流程.png")
+    assert "财务总监" in out[0]["text"] and out[1]["type"] == "image"            # 文字 + 原图一起回给模型
+    docs.attach(w, "说明.md", "扫描.pdf", b"%PDF-1.4 no text")                    # 抽不出字的 PDF → 整份给模型看
+    assert attext.index(w, "说明.md", "扫描.pdf")["how"] == "vision" and seen[-1][0]["type"] == "document"
+
+    (w.root / ".kb" / "raw" / docs._ns(w, "说明.md") / "旧.txt").write_text("老附件没解析过")   # 功能上线前就有的附件
+    assert [a["how"] for a in docs.attachments(w, "说明.md") if a["name"] == "旧.txt"] == [""]
+    assert attext.backfill(w) == 1 and search.search(w, "老附件没解析过")[0]["heading"] == "附件 旧.txt"
+    docs.detach(w, "说明.md", "流程.png")
+    assert "附件 流程.png" not in [h["heading"] for h in search.search(w, "财务总监审批")]
+    assert "流程.png" not in [a["name"] for a in docs.attachments(w, "说明.md")]
 
 
 def test_graph_folders_are_big_stars(w):

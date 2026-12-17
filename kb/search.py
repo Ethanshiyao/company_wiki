@@ -127,7 +127,19 @@ def _corpus(w: ws.Workspace, q: str) -> list[tuple[str, str, str, str]]:
     for rel, title, body in rows:
         body += notes.section(attached.get(rel, []), rel)      # 条目拼在对象后面,成为它的「人工补充」一节
         out.extend((rel, title, h, text) for h, text in sections(body) or [("(开头)", "")])
+    for rel, title, name, text in _attached(w, q):             # 附件解析出的文字:按段进语料,命中的那一段当片段
+        out.extend((rel, title, f"附件 {name}", text[i:i + ATT_CHUNK]) for i in range(0, len(text), ATT_CHUNK - 100))
     return out
+
+
+ATT_CHUNK, ATT_DOCS = 1500, 20
+
+
+def _attached(w: ws.Workspace, q: str) -> list[tuple]:
+    sql = "SELECT d.path, d.title, a.name, a.body FROM kb_attach_text a JOIN kb_docs d ON d.id = a.doc_id AND d.live = 1 WHERE a.body <> ''"
+    if w.db.dialect != "mysql":      # ponytail: SQLite 全读进来打分,和文档一样;MySQL 走全文索引只取最相关的几个附件
+        return w.db.q(sql)
+    return w.db.q(sql + " AND MATCH(a.body) AGAINST (?) ORDER BY MATCH(a.body) AGAINST (?) DESC LIMIT ?", (q, q, ATT_DOCS))
 
 
 def _bigrams(s: str) -> set:

@@ -50,7 +50,7 @@ def _to_contents(messages: list) -> list[dict]:
                 text = c if isinstance(c, str) else "".join(_g(x, "text") or "" for x in (c or []))
                 parts.append({"functionResponse": {"name": names.get(_g(b, "tool_use_id"), "tool"),
                                                    "response": {"error" if _g(b, "is_error") else "content": text}}})
-            elif t == "image" and _g(_g(b, "source"), "type") == "base64":
+            elif t in ("image", "document") and _g(_g(b, "source"), "type") == "base64":     # 图片 / PDF
                 s = _g(b, "source")
                 parts.append({"inlineData": {"mimeType": _g(s, "media_type"), "data": _g(s, "data")}})
             # thinking / redacted_thinking:Claude 专用,丢掉

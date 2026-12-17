@@ -20,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
-from . import apitool, docs, llm, search, sqltool
+from . import apitool, attext, docs, llm, search, sqltool
 from . import notes as kbnotes
 from . import kernel as K
 from . import workspace as ws
@@ -426,6 +426,14 @@ def _run(w: ws.Workspace) -> dict:
         if rel in wanted and not any(n["body"].strip() == text for n in kbnotes.for_docs(w, [rel]).get(rel, [])):
             kbnotes.save(w, [rel], text[:4000], "迁移")
     kbnotes.replace_struct(w, _struct_links(wanted))
+    STATUS.update(phase="解析附件")
+    tok = K.CALL_CTX.set(K.CallCtx(user=AUTHOR, role="admin", origin="system"))
+    try:
+        attext.backfill(w)
+    except Exception as e:  # noqa: BLE001 — 附件补解析失败不影响表结构和接口的刷新
+        errors.append(f"解析附件: {type(e).__name__}: {e}")
+    finally:
+        K.CALL_CTX.reset(tok)
     items = []
     for rel in sorted(set(olds) & set(wanted)):
         d = _diff(rel, olds[rel], wanted[rel][2])

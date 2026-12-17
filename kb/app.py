@@ -22,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import agent, apitool, assistant, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool, uploads
+from . import agent, apitool, assistant, attext, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool, uploads
 from . import kernel as K
 from . import workspace as ws
 
@@ -429,8 +429,11 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/attachment/upload")
-    async def attachment_upload(path: str = Form(...), file: UploadFile = File(...), user: str = Depends(current_user)):
-        return docs.attach(w, path, file.filename or "file", await file.read())
+    def attachment_upload(path: str = Form(...), file: UploadFile = File(...), user: str = Depends(current_user)):
+        data = file.file.read()
+        out = docs.attach(w, path, file.filename or "file", data)
+        a = attext.index(w, path, out["name"], data)          # 解析成文字(图片、扫描件走模型识图):进检索、给 AI 读
+        return {**out, "how": a["how"], "err": a["err"], "chars": len(a["text"])}
 
     @app.post("/api/attachment/delete")
     def attachment_delete(body: dict = Body(...), user: str = Depends(current_user)):

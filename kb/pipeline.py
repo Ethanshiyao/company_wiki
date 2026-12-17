@@ -81,7 +81,7 @@ def _walk(obj, fn):
     if isinstance(obj, list):
         return [_walk(x, fn) for x in obj]
     if isinstance(obj, dict):
-        if obj.get("type") == "image":
+        if obj.get("type") in ("image", "document"):
             return obj
         return {k: (_walk(v, fn) if k in ("prompt", "messages", "content", "text") else v) for k, v in obj.items()}
     return obj
@@ -111,9 +111,9 @@ def _loggable(obj):
     if isinstance(obj, list):
         return [_loggable(x) for x in obj]
     if isinstance(obj, dict):
-        if obj.get("type") == "image":
+        if obj.get("type") in ("image", "document"):
             data = str((obj.get("source") or {}).get("data", ""))
-            return {"type": "image", "sha1": hashlib.sha1(data.encode()).hexdigest(), "b64_chars": len(data)}
+            return {"type": obj["type"], "sha1": hashlib.sha1(data.encode()).hexdigest(), "b64_chars": len(data)}
         return {k: _loggable(v) for k, v in obj.items()}
     return obj
 

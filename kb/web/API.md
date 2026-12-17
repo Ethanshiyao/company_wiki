@@ -171,7 +171,7 @@ Authorization: Bearer kbk_xxxxxxxx
 | `POST /api/folder/new` | `{"path": "订单/售后"}` | `{"ok": true}` |
 | `POST /api/folder/rename` | `{"path": "订单/售后", "name": "退换货"}` | `{"path": "订单/退换货"}` |
 | `POST /api/folder/delete` | `{"path": "…"}` | `{"ok": true}` |
-| `POST /api/attachment/upload` | 表单:`path` + `file` | 附件信息 |
+| `POST /api/attachment/upload` | 表单:`path` + `file` | 附件信息,外加解析结果:`how`(`text` 抽取文字 / `vision` 识图转写 / `none` 没读出来)、`err`、`chars`。图片和扫描件要调模型,可能要十几秒 |
 | `POST /api/attachment/delete` | `{"path": "…", "name": "文件名"}` | `{"ok": true}` |
 
 每次修改都会署上你的名字,记一个版本,可以在历史里对比和还原。

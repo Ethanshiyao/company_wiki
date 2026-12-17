@@ -175,11 +175,13 @@
   .navask { color:var(--acc); border-top:1px solid var(--line); margin-top:4px; border-radius:0 0 8px 8px; }
   .navsec { font-size:11px; color:var(--mut); padding:6px 10px 2px; letter-spacing:.03em; }
   /* 原始依据(raw)清单 */
-  .rawrow { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; margin:6px 0; background:color-mix(in srgb, var(--panel) 50%, transparent); }
+  .rawrow { display:flex; align-items:flex-start; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; margin:6px 0; background:color-mix(in srgb, var(--panel) 50%, transparent); }
   .rawico { font-size:18px; flex:0 0 auto; }
   .rawmeta { flex:1; min-width:0; }
   .rawmeta a { color:var(--fg); text-decoration:none; } .rawmeta a:hover { color:var(--acc); }
   .rawmeta .hint { display:block; margin-top:1px; }
+  .attext summary { cursor:pointer; font-size:12px; color:var(--acc); margin-top:4px; }
+  .attext pre { white-space:pre-wrap; word-break:break-word; font-size:12px; line-height:1.6; max-height:320px; overflow:auto; margin:6px 0 2px; padding:8px 10px; border-radius:8px; background:color-mix(in srgb, var(--fg) 5%, transparent); }
   body.no-write .w { display:none !important; }
   .glegend span { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-size:12px; color:var(--mut); }
   .glegend i { width:9px; height:9px; border-radius:50%; display:inline-block; border:1px solid color-mix(in srgb, var(--fg) 45%, transparent); }
@@ -1117,16 +1119,18 @@ function downloadMd(){ const a=document.createElement("a"); a.href=URL.createObj
 const ICON = {pdf:'file',image:'image',video:'file',audio:'file',table:'table',doc:'file',text:'file',html:'link',other:'clip'};
 function attachView(d){
   const url = a => `/api/attachment?path=${encodeURIComponent(d.path)}&name=${encodeURIComponent(a.name)}`;
-  let h = `<p class="hint">附件是这篇知识的原始依据(PDF、Word、表格、压缩包、图片…)。AI 回答时会按需读取其中的文字;图片里的内容 AI 读不到,要点请写进「人工补充」。</p>
+  let h = `<p class="hint">附件是这篇知识的原始依据(PDF、Word、表格、图片、压缩包、.md / .html / .py 等)。上传时会解析成文字:图片和扫描件由 AI 识图转写,其余直接抽字。解析出的文字进入检索,AI 回答时能查到并引用;原件原样保留。下面可以展开核对 AI 读到了什么。</p>
     <div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
       <button class="primary" onclick="$('#upfile').click()">${ico("upload",14)}上传附件</button></div><div class="docscroll">`;
   h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ico(ICON[a.type]||'clip',18)}</span>
-      <div class="rawmeta"><a href="${url(a)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="hint">${(a.size/1024).toFixed(1)} KB</span></div>
+      <div class="rawmeta"><a href="${url(a)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="hint">${(a.size/1024).toFixed(1)} KB · ${
+        a.chars ? `AI 已读出 ${a.chars} 字(${a.how==="vision"?"识图转写":"抽取文字"})` : a.how==="none" ? `没读出内容:${esc(a.err||"空文件")}` : a.how ? "没有文字" : "还没解析(下次每日刷新时补上,或 AI 读到它时解析)"}</span>${
+        a.chars ? `<details class="attext"><summary>看 AI 读到的内容</summary><pre>${esc(a.text)}${a.chars>a.text.length?"\n…(只显示开头,全文 "+a.chars+" 字)":""}</pre></details>` : ""}</div>
       <button class="mini w" onclick="detach('${sq(a.name)}')">删除</button></div>`).join("") || `<p class="muted">还没有附件。</p>`;
   return h + `</div>`; }
 async function uploadFiles(input){
   for(const f of input.files){ const fd=new FormData(); fd.append("path",cur.path); fd.append("file",f);
-    try{ aiBusy("上传 "+f.name); await api("/api/attachment/upload",{method:"POST", body:fd}); }catch(e){ toast(e.message,false); } finally{ aiDone(); } }
+    try{ aiBusy("上传并解析 "+f.name); const r=await api("/api/attachment/upload",{method:"POST", body:fd}); if(r.how==="none") toast(`${f.name} 已保存,但没读出内容:${r.err||"空文件"}`, false); }catch(e){ toast(e.message,false); } finally{ aiDone(); } }
   toast("已上传 ✓"); await openDoc(cur.path); tab="附件"; render(); }
 async function detach(name){ if(!await uiConfirm(`删除附件「${name}」?`, {okText:"删除", danger:true})) return;
   try{ await post("/api/attachment/delete",{path:cur.path, name}); await openDoc(cur.path); }catch(e){ toast(e.message,false); } }
@@ -1237,7 +1241,7 @@ let askState=null, askThread=[], askHist=[], askQueue=[];
 let upFiles=[];                                    // 已传到服务器、等下一条消息带走的文件 [{id,name}]
 function upChips(){ return upFiles.map((f,i)=>`<span class="upchip" title="${esc(f.name)}">${ico("clip",12)}<i>${esc(f.name)}</i><b title="移除" onclick="upFiles.splice(${i},1);upPaint()">×</b></span>`).join(""); }
 function upPaint(){ document.querySelectorAll(".upchips").forEach(el=>el.innerHTML=upChips()); const t=$("#askq")||$("#chatInput"); if(t) autoGrow(t); }
-function upBtn(){ return `<button type="button" class="clipbtn" title="上传文件:PDF、图片、表格、压缩包…(也可以直接粘贴或拖进来)" aria-label="上传文件" onclick="this.nextElementSibling.click()">${ico("clip",16)}</button><input type="file" multiple hidden onchange="addUploads([...this.files]);this.value=''">`; }
+function upBtn(){ return `<button type="button" class="clipbtn" title="上传文件:PDF、Word、图片、表格、压缩包、.md / .html / .py 等文本和代码(也可以直接粘贴或拖进来)" aria-label="上传文件" onclick="this.nextElementSibling.click()">${ico("clip",16)}</button><input type="file" multiple hidden onchange="addUploads([...this.files]);this.value=''">`; }
 function upPaste(e){ const fs=[...((e.clipboardData||{}).files||[])]; if(fs.length){ e.preventDefault(); addUploads(fs); } }
 function upDrop(e){ e.preventDefault(); addUploads([...e.dataTransfer.files]); }
 async function shrinkImage(f){   // 模型接口不收太大的图:超限的先缩到长边 2400 再传

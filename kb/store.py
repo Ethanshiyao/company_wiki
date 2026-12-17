@@ -58,6 +58,13 @@ _MYSQL_DDL = [
         why VARCHAR(500) NOT NULL DEFAULT '', note_id BIGINT NULL,
         UNIQUE KEY uk_link (src(191), dst(191), kind, origin), KEY k_dst (dst(191)), KEY k_note (note_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    # 附件的机器可读副本:上传时解析一次(抽字或模型识图),检索和 AI 读它;原件仍在 .kb/raw/
+    """CREATE TABLE IF NOT EXISTS kb_attach_text (
+        doc_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL, how VARCHAR(16) NOT NULL, err VARCHAR(300) NOT NULL DEFAULT '',
+        body MEDIUMTEXT NOT NULL, parsed_at DATETIME NOT NULL,
+        UNIQUE KEY uk_att (doc_id, name),
+        FULLTEXT KEY ft_att (body) WITH PARSER ngram
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
     """CREATE TABLE IF NOT EXISTS kb_users (
         username VARCHAR(64) NOT NULL PRIMARY KEY, password_hash VARCHAR(255) NOT NULL,
         role VARCHAR(16) NOT NULL, created_at DATETIME NOT NULL

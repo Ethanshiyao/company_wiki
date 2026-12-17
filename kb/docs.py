@@ -14,7 +14,7 @@ import posixpath
 import re
 from pathlib import Path
 
-from . import blobstore, extract, notes
+from . import blobstore, notes
 from . import workspace as ws
 from .frontmatter import Document
 
@@ -353,6 +353,9 @@ def folder_delete(w: ws.Workspace, rel: str, user: str) -> None:
 # --- 附件(原始依据):字节在 .kb/raw/doc-<id>/ 下 ---
 # ponytail: 附件在本机磁盘;多台服务器共用时换成共享盘或对象存储
 
+ATTACH_PREVIEW = 4000     # 附件页给人核对的「AI 读到的内容」预览字数
+
+
 def _ns(w: ws.Workspace, rel: str) -> str:
     return f"doc-{_row(w, rel)[0]}"
 
@@ -361,8 +364,14 @@ def attachments(w: ws.Workspace, rel: str) -> list[dict]:
     d = w.root / ".kb" / "raw" / _ns(w, rel)
     if not d.is_dir():
         return []
-    return [{"name": f.name, "size": f.stat().st_size, "type": blobstore.guess_type(f.name)}
-            for f in sorted(d.iterdir()) if f.is_file()]
+    read = {r[0]: r[1:] for r in w.db.q("SELECT name, how, err, body FROM kb_attach_text WHERE doc_id = ?", (int(d.name[4:]),))}
+    out = []
+    for f in sorted(d.iterdir()):
+        if f.is_file():
+            how, err, text = read.get(f.name, ("", "", ""))      # how 为空 = 还没解析过(老附件,下轮刷新会补)
+            out.append({"name": f.name, "size": f.stat().st_size, "type": blobstore.guess_type(f.name),
+                        "how": how, "err": err, "chars": len(text), "text": text[:ATTACH_PREVIEW]})
+    return out
 
 
 def attach(w: ws.Workspace, rel: str, filename: str, data: bytes) -> dict:
@@ -380,12 +389,8 @@ def attachment_path(w: ws.Workspace, rel: str, name: str) -> Path:
 
 def detach(w: ws.Workspace, rel: str, name: str) -> None:
     blobstore.LocalBlobStore(w.root).delete(_ns(w, rel), name)
+    w.db.q("DELETE FROM kb_attach_text WHERE doc_id = ? AND name = ?", (_row(w, rel)[0], blobstore.safe_name(name)))
     w.db.bump()
-
-
-def attachment_text(w: ws.Workspace, rel: str, name: str) -> str:
-    p = attachment_path(w, rel, name)
-    return extract.extract_text(p.name, p.read_bytes())
 
 
 # --- 星图:顶层文件夹 = 大星,其下文档 = 围绕它的小星;文档间链接 = 连线 ---

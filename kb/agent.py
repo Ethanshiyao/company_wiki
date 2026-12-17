@@ -9,15 +9,17 @@
 
 from __future__ import annotations
 
+import base64
 import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import apitool, docs, llm, notes, permissions, sandbox, search, sessionlog, sqltool
+from . import apitool, attext, docs, llm, notes, permissions, sandbox, search, sessionlog, sqltool, uploads
 from . import kernel as K
 from . import workspace as ws
 
 MAX_STEPS = 20           # 兜底防死循环;正常跑到模型不再调工具为止。部署可用 KB_MAX_STEPS 调
+IMG_EXT = {e.lstrip(".") for e in uploads.IMAGE}
 READ_LIMIT = 12000       # 单次读文档回给模型的字符上限
 
 
@@ -76,10 +78,10 @@ class Tool:
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(name: str, description: str, props: dict, min_role: str = "viewer", when=None):
+def tool(name: str, description: str, props: dict, min_role: str = "viewer", when=None, required=None):
     def deco(fn):
         TOOLS[name] = Tool(name, description, {"type": "object", "properties": props,
-                                               "required": list(props), "additionalProperties": False}, min_role, fn, when)
+                                               "required": required or list(props), "additionalProperties": False}, min_role, fn, when)
         return fn
     return deco
 
@@ -131,15 +133,27 @@ def _read_doc(env: Env, path: str) -> str:
         text += "\n\n<相关对象(改动这里可能影响它们)>\n" + "\n".join(
             f"- {x['title']} ({x['path']}) · {x['kind']}" + (f" · {x['why']}" if x["origin"] == "human" and x["why"] else "") for x in d["links"][:15])
     if d["attachments"]:
-        text += "\n\n<附件(可用 read_attachment 读取)>\n" + "\n".join(f"- {a['name']}" for a in d["attachments"])
+        text += "\n\n<附件(原始依据;用 read_attachment 读内容,图片会连画面一起给你)>\n" + "\n".join(
+            f"- {a['name']}" + (f"({a['chars']} 字)" if a["chars"] else "") for a in d["attachments"])
     return f"# {d['title']}({path})\n\n{text}"
 
 
-@tool("read_attachment", "读取文档附件(原始依据:PDF / Word / 网页 / 表格 xlsx·csv / 压缩包 / 文本)抽出的文字。图片附件读不出内容。",
-      {"path": {"type": "string", "description": "附件所属文档的路径"}, "name": {"type": "string", "description": "附件文件名"}})
-def _read_attachment(env: Env, path: str, name: str) -> str:
-    text = docs.attachment_text(env.workspace, path, name)
-    return text[:READ_LIMIT] + ("\n…(已截断)" if len(text) > READ_LIMIT else "")
+@tool("read_attachment", "读取文档附件(原始依据)的内容:PDF / Word / 网页 / 表格 / 压缩包 / 代码和文本给抽出的文字;"
+                         "图片和扫描件给转写出的文字,图片还会把原图一起给你看。长附件分段读:用 offset 接着读。",
+      {"path": {"type": "string", "description": "附件所属文档的路径"}, "name": {"type": "string", "description": "附件文件名"},
+       "offset": {"type": "integer", "description": "从第几个字开始读,默认 0"}}, required=["path", "name"])
+def _read_attachment(env: Env, path: str, name: str, offset: int = 0):
+    a = attext.read(env.workspace, path, name)
+    offset = max(0, int(offset or 0))
+    rest = len(a["text"]) - offset - READ_LIMIT
+    text = a["text"][offset:offset + READ_LIMIT] + (f"\n…(后面还有 {rest} 字,用 offset={offset + READ_LIMIT} 接着读)" if rest > 0 else "")
+    text = text or f"(没有读出文字{':' + a['err'] if a['err'] else ''})"
+    data = docs.attachment_path(env.workspace, path, a["name"]).read_bytes() if not offset and a["name"].rsplit(".", 1)[-1].lower() in IMG_EXT else b""
+    mime = uploads._image_mime(data) if data and len(data) <= uploads.IMAGE_BYTES else None
+    if not mime:
+        return text
+    return [{"type": "text", "text": f"<转写的文字>\n{text}\n</转写的文字>\n原图如下,以原图为准:"},
+            {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(data).decode()}}]
 
 
 @tool("attach_upload", "把用户这次随消息上传的一个文件,原样保存为某篇文档的附件(原始依据)。用户让你保存/归档这个文件时使用;"
@@ -151,8 +165,10 @@ def _attach_upload(env: Env, name: str, path: str) -> str:
         raise ValueError(f"这条消息里没有上传 {name};有的是: " + ("、".join(env.uploads) or "(无)"))
     docs.get(env.workspace, path)                 # 文档不存在就报错,不凭空建目录
     out = docs.attach(env.workspace, path, name, env.uploads[name])
+    a = attext.index(env.workspace, path, out["name"], env.uploads[name])  # 解析成文字:进检索,以后别人问也读得到
     env.edits.append({"path": path, "rev": f"附件 {out['name']}"})
-    return f"已把 {out['name']} 存为 {path} 的附件"
+    return f"已把 {out['name']} 存为 {path} 的附件;" + (
+        f"内容已解析成 {len(a['text'])} 字并进入检索,以后提问能查到。" if a["text"] else f"但没读出文字({a['err'] or '空文件'}),要点请另外写成文字。")
 
 
 @tool("edit_doc", "修改一篇知识文档:把正文里原样存在且只出现一次的 old 替换成 new(新增=在 new 里保留 old 并接上新内容;"
@@ -331,7 +347,8 @@ def run(workspace: ws.Workspace, system: str, messages: list[dict], *, purpose: 
                 k.emit("tool.post", K.Ctx("tool.post", {"tool": t, "input": c["input"], "call": call, "output": out}))
             except Exception as e:  # noqa: BLE001 — 工具失败/被拒是给模型的反馈,不是整轮崩溃
                 out, err = f"{type(e).__name__}: {e}", True
-            log.append(call.user, "session.tool_result", {"name": c["name"], "output": out[:4000], "is_error": err},
+            seen = out if isinstance(out, str) else "".join(b.get("text", "") for b in out) + "(附原图)"   # 工具也可以回内容块(图片)
+            log.append(call.user, "session.tool_result", {"name": c["name"], "output": seen[:4000], "is_error": err},
                        session=session, origin=call.origin)
             results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out, "is_error": err})
         msgs.append({"role": "user", "content": results})
