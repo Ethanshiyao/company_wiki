@@ -95,6 +95,13 @@
   .mini:hover { border-color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent); }
   .sidetools { padding:12px 13px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); z-index:1; }
   .sidetools .sx { width:100%; margin:0; background:var(--panel2); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:7px 9px; font-size:12px; -webkit-appearance:none; appearance:none; }
+  .sxwrap { position:relative; }
+  .sxwrap .sx { padding-right:28px; }
+  .sx::-webkit-search-cancel-button { display:none; }
+  .sxclear { display:none; position:absolute; right:5px; top:50%; transform:translateY(-50%); width:20px; height:20px; padding:0; border:0; border-radius:50%;
+             background:var(--line); color:var(--fg); font-size:10px; line-height:20px; cursor:pointer; opacity:.75; }
+  .sxclear:hover { opacity:1; background:var(--acc); color:#fff; }
+  .sxwrap.has .sxclear { display:block; }
   .sidetools .row { margin-top:6px; flex-wrap:nowrap; }
   .sidetools .row .sx { flex:1; min-width:0; }
   .grpclick { cursor:pointer; user-select:none; }
@@ -643,7 +650,7 @@ document.addEventListener("mousedown", e=>{
 // ---------- 文件夹树 ----------
 async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
 function renderSidebar(){
-  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value)" onkeydown="if(event.key==='Escape'){this.value='';onSideFilter('')}"></div><div id="bodyHits"></div><div id="treeList"></div>`;
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap"><input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">✕</button></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
 function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   const get = path => { let n=root; if(!path) return n; let acc="";
@@ -654,6 +661,7 @@ function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
 function _count(n){ return n.docs.length + Object.values(n.kids).reduce((a,k)=>a+_count(k),0); }
 // 侧栏一个框两件事:即时按标题/作者筛目录树;停手 250ms 后再全文检索正文,命中列在树上方
 let _sfT=null;
+function clearSideFilter(){ const f=$("#sideFilter"); f.value=""; f.parentNode.classList.remove("has"); onSideFilter(""); f.focus(); }
 function onSideFilter(v){ filter=v.trim().toLowerCase(); renderTreeList(); clearTimeout(_sfT);
   const q=v.trim(), box=$("#bodyHits"); if(q.length<2){ box.innerHTML=""; return; }
   _sfT=setTimeout(async ()=>{ let j; try{ j=await api("/api/search?q="+encodeURIComponent(q)); }catch(e){ return; }
