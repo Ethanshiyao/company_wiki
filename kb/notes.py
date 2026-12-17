@@ -178,5 +178,9 @@ def neighbors(w: ws.Workspace, path: str, limit: int = 30) -> list[dict]:
     return out[:limit]
 
 
-def edges(w: ws.Workspace) -> list[tuple[str, str]]:
-    return [(s, d) for s, d in w.db.q("SELECT DISTINCT src, dst FROM kb_links")]
+def edges(w: ws.Workspace) -> dict[tuple[str, str], bool]:
+    """{(a, b): 是否只是结构推断}。有人确认过的关系算「实」的。"""
+    out: dict[tuple[str, str], bool] = {}
+    for s, d, o in w.db.q("SELECT src, dst, origin FROM kb_links"):
+        out[(s, d)] = out.get((s, d), True) and o == "struct"
+    return out

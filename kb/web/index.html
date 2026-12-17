@@ -293,6 +293,22 @@
   #toast { z-index:80 !important; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line2); padding:11px 18px; border-radius:10px; display:none; z-index:30; max-width:80vw; box-shadow:0 12px 34px rgba(0,0,0,.45); }
   code { background:var(--panel2); padding:1px 6px; border-radius:5px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:.92em; }
   .hint { color:var(--mut); font-size:12px; margin:6px 0; }
+  .know { margin-top:28px; padding-top:18px; border-top:1px solid var(--line); }
+  .knowhead { display:flex; align-items:center; gap:7px; margin-bottom:10px; } .knowhead .hint { margin:0 0 0 4px; }
+  .note { border:1px solid var(--line); border-left:3px solid var(--acc); border-radius:10px; padding:9px 12px; margin:8px 0; background:color-mix(in srgb, var(--acc) 4%, transparent); }
+  .note.review { border-left-color:#e0a030; background:color-mix(in srgb, #e0a030 7%, transparent); } .note.void { border-left-color:var(--mut); opacity:.6; }
+  .notehead { display:flex; align-items:center; gap:7px; flex-wrap:wrap; } .notehead .hint { margin:0; } .notehead .mini { margin-left:2px; }
+  .nid { font:600 11px ui-monospace,monospace; color:var(--mut); }
+  .nst { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); } .nst.active { color:#3fb37f; } .nst.review { color:#e0a030; }
+  .notebody { margin-top:6px; white-space:pre-wrap; line-height:1.6; } .notebody textarea, .noteadd textarea { width:100%; margin:0; min-height:0; height:64px; }
+  .note a, .chg a { color:var(--acc); cursor:pointer; }
+  .noteadd { display:flex; gap:8px; align-items:flex-end; margin-top:10px; } .noteadd textarea { flex:1; resize:vertical; }
+  .rels { display:flex; flex-wrap:wrap; gap:6px; }
+  .rel { border:1px solid var(--line); border-radius:99px; padding:3px 10px; font-size:12.5px; cursor:pointer; transition:.15s; }
+  .rel:hover { border-color:var(--acc); color:var(--acc); } .rel em { font-style:normal; color:var(--mut); margin-left:6px; font-size:11px; }
+  .rel.struct { border-style:dashed; }
+  .chg { padding:7px 0; border-top:1px dashed var(--line); } .chg .hint { margin:2px 0; }
+  .mini.danger { color:#e06060; }
   /* 人类可读的 diff:绿=新增,红=删除,灰=未变;不显示 git 元数据 */
   .diff { font:13px/1.6 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:pre-wrap; word-break:break-word;
           border:1px solid var(--line); border-radius:12px; overflow:auto; max-height:52vh; }
@@ -667,6 +683,7 @@
   <button class="hpill" id="llmPill" style="display:none" onclick="openKey()" title="模型与数据源"><i class="dot"></i><span id="llmTxt">LLM</span><i class="pbar"><b></b></i></button>
 </header>
 <div id="toolDock"><div class="dockbar">
+  <button class="dockbtn" id="notesBtn" onclick="openNotes()" data-tip="知识条目" aria-label="知识条目"><i data-ic="pencil"></i></button>
   <button class="dockbtn w" id="trashBtn" onclick="openTrash()" data-tip="回收站" aria-label="回收站"><i data-ic="trash"></i></button>
   <button class="dockbtn" id="usersBtn" onclick="openUsers()" data-tip="用户看板" aria-label="用户看板" style="display:none"><i data-ic="users"></i></button>
 </div></div>
@@ -1013,11 +1030,65 @@ function render(){
         <span class="${vm==='edit'?'sel':''}" onclick="setView('edit')">${ico("pencil",13)}编辑</span></div>
       <span style="flex:1"></span><button class="ghost" onclick="downloadMd()">${ico("download",14)}导出 .md</button></div>`;
     if(vm==="edit") h += editorBox();
-    else h += `<div class="mdbody read-pane docscroll">${mdToHtml(d.body)}</div>`;
+    else h += `<div class="mdbody read-pane docscroll">${mdToHtml(d.body)}${knowBox(d)}</div>`;
   } else if(tab==="附件") h += attachView(d);
   else h += `<div class="docscroll" id="histArea">${histView(d)}</div>`;
   $("#content").innerHTML = h + `</div>`;
   renderRail(); }
+const NOTE_ST = {active:"有效", review:"待复核", void:"已作废"};
+function noteCard(n, here){
+  const fields=(n.targets||[]).filter(t=>here && t.split("#")[0]===here && t.includes("#")).map(t=>t.split("#")[1]);
+  const others=(n.targets||[]).map(t=>t.split("#")[0]).filter((t,i,a)=>t!==here && a.indexOf(t)===i);
+  let act="";
+  if(can("write")){
+    if(n.status!=="active") act+=`<button class="mini" onclick="noteStatus(${n.id},'active')">${n.status==="review"?"仍然正确":"恢复"}</button>`;
+    if(n.status!=="void") act+=`<button class="mini" onclick="noteEdit(${n.id})">修改</button><button class="mini danger" onclick="noteStatus(${n.id},'void')">作废</button>`;
+  }
+  return `<div class="note ${n.status}"><div class="notehead"><span class="nid">#${n.id}</span><span class="nst ${n.status}">${NOTE_ST[n.status]||n.status}</span>
+      ${fields.map(f=>`<code>${esc(f)}</code>`).join("")}<span class="hint">${esc(n.author)} · ${esc(n.date)}</span><span style="flex:1"></span>${act}</div>
+    <div class="notebody" id="nb${n.id}">${esc(n.body)}</div>
+    ${n.status!=="active"&&n.reason?`<div class="hint">${n.status==="review"?"可能过期: ":""}${esc(n.reason)}</div>`:""}
+    ${others.length?`<div class="hint">${here?"同时挂在":"挂在"}: ${others.map(t=>`<a onclick="closeModal();openDoc('${sq(t)}')">${esc(t.split("/").pop().replace(/\.md$/,""))}</a>${here?"":(n.targets.filter(x=>x.startsWith(t+"#")).map(x=>` <code>${esc(x.split("#")[1])}</code>`).join(""))}`).join("、")}</div>`:""}</div>`; }
+function knowBox(d){
+  const ns=(d.notes||[]).filter(n=>n.status!=="void"), old=(d.notes||[]).length-ns.length, ls=d.links||[];
+  if(!ns.length && !ls.length && !old && !can("write")) return "";
+  let h=`<div class="know"><div class="knowhead">${ico("pencil",14)}<b>人工补充</b><span class="hint">人确认过的知识,优先于 AI 解读;所有人提问时都会用到</span></div>`;
+  h+= ns.length ? ns.map(n=>noteCard(n,d.path)).join("") : `<p class="hint">这篇文档还没有人工补充。</p>`;
+  if(old) h+=`<p class="hint">另有 ${old} 条已作废,在「知识条目」里可以查看。</p>`;
+  if(can("write")) h+=`<div class="noteadd"><textarea id="noteNew" rows="2" placeholder="补充或纠正一条:只写一件事,比如「pay_status=2 表示已退款」。也可以在训练模式里直接告诉 AI。"></textarea>
+      <button class="primary" onclick="noteAdd()">记下</button></div>`;
+  if(ls.length) h+=`<div class="knowhead" style="margin-top:16px">${ico("link",14)}<b>相关对象</b><span class="hint">这里改了,可能影响它们</span></div>
+    <div class="rels">${ls.map(x=>`<span class="rel ${x.origin}" onclick="openDoc('${sq(x.path)}')" title="${esc(x.why||"")}">${esc(x.title)}<em>${esc(x.kind)}</em></span>`).join("")}</div>`;
+  return h+`</div>`; }
+async function noteAdd(){ const t=$("#noteNew").value.trim(); if(!t) return;
+  try{ await post("/api/note",{targets:[cur.path], body:t}); await openDoc(cur.path); toast("已记下,立即生效"); }catch(e){ toast(e.message); } }
+async function noteStatus(id, st){
+  if(st==="void" && !confirm("作废这条?作废后不再被使用,历史保留。")) return;
+  try{ await post("/api/note/status",{id, status:st}); await afterNote(); }catch(e){ toast(e.message); } }
+async function noteEdit(id){
+  const el=$("#nb"+id), n=(_notes||[]).concat((cur&&cur.notes)||[]).find(x=>x.id===id); if(!el||!n) return;
+  el.innerHTML=`<textarea id="ne${id}" rows="3">${esc(n.body)}</textarea><div class="row" style="gap:6px;margin-top:6px">
+    <button class="primary" onclick="noteReplace(${id})">保存(取代旧条目)</button><button class="ghost" onclick="afterNote()">取消</button></div>`; }
+async function noteReplace(id){
+  const n=(_notes||[]).concat((cur&&cur.notes)||[]).find(x=>x.id===id), t=$("#ne"+id).value.trim(); if(!t||!n) return;
+  try{ await post("/api/note",{targets:n.targets, body:t, replaces:id}); await afterNote(); }catch(e){ toast(e.message); } }
+async function afterNote(){ if($("#modalBg").style.display==="flex" && _notes) await openNotes(_noteFilter); else if(cur) await openDoc(cur.path); }
+let _notes=null, _noteFilter="";
+async function openNotes(st=""){
+  _noteFilter=st; const j=await api("/api/notes"+(st?"?status="+st:"")); _notes=j.notes;
+  const all=st?null:j.notes, rep=j.report, cnt=k=>all?all.filter(n=>n.status===k).length:"";
+  let h=`<h3>知识条目</h3><p class="hint">训练者记下的修正和补充。一条只记一件事,挂在它说的表、字段或接口上;所有人提问时都会用到。</p>
+    <div class="row" style="gap:6px;margin:8px 0 12px">${[["","全部"],["active","有效"],["review","待复核"],["void","已作废"]].map(([k,l])=>
+      `<button class="${st===k?'primary':'ghost'}" onclick="openNotes('${k}')">${l}${k&&all?` ${cnt(k)}`:""}</button>`).join("")}</div>`;
+  if(rep && rep.items && rep.items.length && st!=="void" && st!=="active") h+=`<details class="card" ${st==="review"?"open":""}><summary><b>最近一次结构变化</b>
+      <span class="hint">${new Date(rep.at*1000).toLocaleString()} · ${rep.items.length+(rep.more||0)} 个对象</span></summary>
+    ${rep.items.map(it=>`<div class="chg"><a onclick="closeModal();openDoc('${sq(it.path)}')">${esc(it.title)}</a>
+      ${it.added.length?`<div class="hint">新增: ${esc(it.added.join(", "))}</div>`:""}${it.removed.length?`<div class="hint">删除: ${esc(it.removed.join(", "))}</div>`:""}
+      ${it.changed.length?`<div class="hint">变更: ${esc(it.changed.join("; "))}</div>`:""}
+      ${it.notes.length?`<div class="hint">受影响的条目: ${it.notes.map(i=>"#"+i).join(" ")}</div>`:""}
+      ${it.affected.length?`<div class="hint">可能受影响: ${it.affected.map(p=>esc(p.split("/").pop().replace(/\.md$/,""))).join("、")}</div>`:""}</div>`).join("")}</details>`;
+  h+= j.notes.length ? j.notes.map(n=>noteCard(n,"")).join("") : `<p class="muted">没有${st?NOTE_ST[st]+"的":""}条目。</p>`;
+  showModal(`<style>.modal{width:min(820px,94vw)}</style>`+h); }
 function setTab(t){ tab=t; render(); }
 function setView(m){ if(viewMode!=="read" && m==="read" && editBuf!==cur.body && !confirm("有未保存的修改,放弃吗?")) return;
   if(m!=="read" && viewMode==="read") editBuf=cur.body; viewMode=m; render(); const e=$("#ed"); if(e) e.focus(); }
@@ -1395,7 +1466,7 @@ function showModal(html){ const m=$("#modal"); m.innerHTML=html;
   const own=m.querySelector(".modalfoot"), foot=own || Object.assign(document.createElement("div"),{className:"modalfoot"});
   if(!own) m.appendChild(foot); const b=document.createElement("button"); b.textContent=own?"取消":"关闭"; b.onclick=closeModal; foot.appendChild(b);
   $("#modalBg").style.display="flex"; }
-function closeModal(){ $("#modalBg").style.display="none"; }
+function closeModal(){ $("#modalBg").style.display="none"; _notes=null; }
 $("#modalBg").addEventListener("click", e=>{ if(e.target===$("#modalBg")) closeModal(); });
 let _dlgRes=null;
 function _dlgResolve(kind){ const res=_dlgRes; _dlgRes=null; let out=kind;

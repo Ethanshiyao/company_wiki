@@ -431,7 +431,10 @@ def graph(w: ws.Workspace) -> dict:
         for name in _WIKI_LINK.findall(body):
             if name.strip() in by_title:
                 edges.add((rel, by_title[name.strip()]))
-    for a_, b_ in notes.edges(w):              # 关联层:训练者说的关系、一条知识同时挂的对象、结构推断
-        if a_ in paths and b_ in paths and (b_, a_) not in edges:
+    weak = set()                               # 关联层:训练者说的关系、一条知识同时挂的对象;结构推断的标 weak(星图里悬停才显示)
+    for (a_, b_), inferred in notes.edges(w).items():
+        if a_ in paths and b_ in paths and (b_, a_) not in edges and (a_, b_) not in edges:
             edges.add((a_, b_))
-    return {"nodes": nodes, "edges": [{"s": s, "d": t} for s, t in sorted(edges) if s != t]}
+            if inferred:
+                weak.add((a_, b_))
+    return {"nodes": nodes, "edges": [{"s": s, "d": t} | ({"weak": 1} if (s, t) in weak else {}) for s, t in sorted(edges) if s != t]}

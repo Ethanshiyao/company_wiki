@@ -150,7 +150,8 @@ function mount(container, data, cb) {
   const byId = {}; nodes.forEach(n => byId[n.id] = n);
   const bigs = nodes.filter(n => n.big), dots = nodes.filter(n => !n.big);
   const conns = {}; nodes.forEach(n => conns[n.id] = []);
-  edges.forEach(e => { if (conns[e.s]) conns[e.s].push(e.d); });
+  const weak = new Set();   // 结构推断的关联:平时不画(上千条会糊成一片),悬停或聚焦到两端时才显示
+  edges.forEach(e => { if (conns[e.s]) { conns[e.s].push(e.d); if (e.weak) weak.add(e.s + '\n' + e.d); } });
 
   let width = container.clientWidth || 800, height = container.clientHeight || 600;
   const c3d = document.createElement('canvas');
@@ -358,6 +359,7 @@ function mount(container, data, cb) {
     nodes.forEach(n => conns[n.id].forEach(tid => {
       const t = byId[tid]; if (!t) return;
       const hl = hoverId === n.id || hoverId === tid, both = F && F.has(n.id) && F.has(tid);
+      if (!hl && !both && weak.has(n.id + '\n' + tid)) return;
       const c = hl || both ? [0.6, 0.75, 1.0] : [0.25, 0.32, 0.45], k = F && !both && !hl ? 0.25 : 1;
       lp.push(n.x, n.y, n.z, t.x, t.y, t.z); lc.push(c[0] * k, c[1] * k, c[2] * k, c[0] * k, c[1] * k, c[2] * k);
     }));

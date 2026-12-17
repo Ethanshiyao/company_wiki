@@ -334,3 +334,16 @@ def test_login_with_email_prefix(setup):
     assert c.post("/api/login", json={"username": "Ann", "password": "pw12"}).json()["user"] == "ann@tolead.com"
     assert c.post("/api/login", json={"username": "vic", "password": "pw12"}).status_code == 200      # 非邮箱账号照旧
     assert c.post("/api/login", json={"username": "ann", "password": "bad"}).status_code == 401
+
+
+def test_notes_api_roles(setup):
+    v, t = client(setup, "vic"), client(setup, "tom")
+    path = t.get("/api/tree").json()["docs"][0]["path"]
+    assert v.post("/api/note", json={"targets": [path], "body": "x"}).status_code == 403      # 使用者只能看
+    nid = t.post("/api/note", json={"targets": [path], "body": "这里的金额单位是分"}).json()["id"]
+    assert t.post("/api/note", json={"targets": ["没有.md"], "body": "x"}).status_code == 400
+    d = v.get("/api/doc", params={"path": path}).json()
+    assert [n["id"] for n in d["notes"]] == [nid] and v.get("/api/notes").json()["notes"][0]["body"] == "这里的金额单位是分"
+    assert v.post("/api/note/status", json={"id": nid, "status": "void"}).status_code == 403
+    assert t.post("/api/note/status", json={"id": nid, "status": "void"}).status_code == 200
+    assert v.get("/api/notes", params={"status": "active"}).json()["notes"] == []
