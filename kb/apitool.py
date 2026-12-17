@@ -73,6 +73,9 @@ def login_conf(name: str) -> tuple[str, str, str] | None:
 
 
 _openers: dict[str, urllib.request.OpenerDirector] = {}     # 名称 → 带 cookie 的会话(只在内存里;过期/401 时重新登录)
+_login_failed: dict[str, tuple[float, tuple]] = {}          # 名称 → (失败时间, 当时的账号配置)
+LOGIN_BACKOFF_S = 1800
+# 平台「15 分钟内失败 10 次锁号 15 分钟」:密码错了就停手 30 分钟,不拿这个账号反复撞(改了 .env 里的账号/密码立即重试)
 
 
 def _opener(name: str, site: str):
@@ -80,6 +83,10 @@ def _opener(name: str, site: str):
     if not conf:
         return None
     if name not in _openers:
+        failed = _login_failed.get(name)
+        if failed and failed[1] == conf and time.time() - failed[0] < LOGIN_BACKOFF_S:
+            left = int((LOGIN_BACKOFF_S - (time.time() - failed[0])) / 60) + 1
+            raise ValueError(f"{name} 上次登录失败,为免账号被锁暂停重试({left} 分钟后再试;改了账号密码会立即重试)")
         p = urllib.parse.urlsplit(site)
         login = conf[0] or f"{p.scheme}://{p.netloc}/api/auth/login"
         op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -88,7 +95,10 @@ def _opener(name: str, site: str):
         try:
             op.open(req, timeout=TIMEOUT_S).close()
         except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 422, 423):          # 账号/密码/格式不对才停手;网络抖动、5xx 下次照常重试
+                _login_failed[name] = (time.time(), conf)
             raise ValueError(f"{name} 登录失败(HTTP {e.code}),检查 KB_API_{_env_key(name)}_USER / _PASSWORD") from None
+        _login_failed.pop(name, None)
         _openers[name] = op
     return _openers[name]
 

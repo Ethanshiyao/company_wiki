@@ -340,6 +340,11 @@ def test_login_cookie_source(root, monkeypatch):
         with pytest.raises(ValueError, match="只开放了 POST"):
             apitool.get("/api/items/save")
         monkeypatch.setenv("KB_API_IMPORTOFFICE_PASSWORD", "wrong-password"); apitool._cache.clear(); apitool._openers.clear()
-        assert "登录失败(HTTP 401)" in apitool.find("") and "wrong-password" not in apitool.find("")
+        assert "登录失败(HTTP 401)" in apitool.find("") and state["logins"] == 2
+        n = state["logins"]; apitool._cache.clear()
+        for _ in range(5):                                                      # 密码错了不反复撞(防锁号)
+            assert "暂停重试" in apitool.find("") and "wrong-password" not in apitool.find("")
+        monkeypatch.setenv("KB_API_IMPORTOFFICE_PASSWORD", "s3cret-pass"); apitool._cache.clear()
+        assert "GET /api/items" in apitool.find("") and state["logins"] == n + 1     # 改对密码立即重试
     finally:
         srv.shutdown()
