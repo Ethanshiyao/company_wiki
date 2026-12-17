@@ -15,6 +15,7 @@ import json
 import re
 import queue
 import threading
+import time
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
@@ -98,6 +99,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return WEB.read_text(encoding="utf-8")
 
     _gz: dict[str, bytes] = {}          # etag → gzip 后的内容(只留最新几份)
+    _boot = format(time.time_ns(), "x")  # 每次启动不同:升级后浏览器旧缓存的星图不会被 304 沿用
 
     def _cached(request: Request, etag: str, build, media: str) -> Response:
         h = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
@@ -175,6 +177,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def login(request: Request, response: Response, body: dict = Body(...)):
         name = (body.get("username") or "").strip()
         name = name.lower() if "@" in name else name           # 邮箱不分大小写
+        if "@" not in name and not auth.user_exists(root, name):  # 只填邮箱前缀:补上公司域名
+            name = f"{name.lower()}@{cfg.email_domain.lower()}"
         role = auth.verify_login(root, name, body.get("password", ""))
         if not role:
             raise HTTPException(401, "账号或密码错误")
@@ -258,7 +262,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.get("/api/graph")
     def graph(request: Request, user: str = Depends(current_user)):
         # 星图对所有人一样;按写入版本号缓存,没人改过就 304,不再每次重读上千篇正文
-        return _cached(request, f'"g{w.db.version()}"', lambda: json.dumps(docs.graph(w), ensure_ascii=False).encode(), "application/json")
+        return _cached(request, f'"g{_boot}-{w.db.version()}"', lambda: json.dumps(docs.graph(w), ensure_ascii=False).encode(), "application/json")
 
     @app.get("/api/search")
     def do_search(q: str, user: str = Depends(current_user)):

@@ -325,3 +325,12 @@ def test_avatar_upload(setup):
     assert v.get("/api/avatar", params={"u": "vic"}).status_code == 200        # 失败的上传不影响原头像
     v.post("/api/avatar", json={"data": ""})
     assert v.get("/api/avatar", params={"u": "vic"}).status_code == 404
+
+
+def test_login_with_email_prefix(setup):
+    from kb import auth as A
+    A.add_user(setup.root, "ann@tolead.com", "pw12", role="viewer")
+    c = client(setup)
+    assert c.post("/api/login", json={"username": "Ann", "password": "pw12"}).json()["user"] == "ann@tolead.com"
+    assert c.post("/api/login", json={"username": "vic", "password": "pw12"}).status_code == 200      # 非邮箱账号照旧
+    assert c.post("/api/login", json={"username": "ann", "password": "bad"}).status_code == 401

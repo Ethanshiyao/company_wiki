@@ -388,20 +388,32 @@ _MD_LINK = re.compile(r"\]\(([^)#\s]+\.md)\)")
 _WIKI_LINK = re.compile(r"\[\[([^\]|#]+)")
 
 
+SYS_ROOT = "系统"     # 自动生成的 系统/接口/<系统>、系统/数据库/<库>
+
+
 def graph(w: ws.Workspace) -> dict:
     rows = all_docs(w)    # ponytail: 每次全量读正文算链接;文档上万时把链接在保存时落表
+    def star(rel: str) -> str | None:
+        """文档归属的大星:系统/接口/<系统>、系统/数据库/<库> 各成一颗,其余按顶层文件夹。"""
+        parts = rel.split("/")[:-1]
+        if not parts:
+            return None
+        return "/".join(parts[:3]) if parts[0] == SYS_ROOT and len(parts) >= 3 else parts[0]
+    owner = {rel: star(rel) for rel, _, _ in rows}
+    tops = {f.split("/")[0] for f in tree(w)["folders"]} - {SYS_ROOT}      # 空的顶层文件夹也显示
+    stars = sorted(tops | {s for s in owner.values() if s})
+    count = {f: 0 for f in stars}
+    for s_ in owner.values():
+        if s_:
+            count[s_] += 1
+    kind_cn = {"接口": "接口", "数据库": "数据库"}
     nodes = []
-    tops = sorted({f.split("/")[0] for f in tree(w)["folders"]})
-    for f in tops:
-        nodes.append({"id": f, "kind": "Folder", "title": f, "summary": ""})
+    for f in stars:
+        parts = f.split("/")
+        label = kind_cn.get(parts[1], parts[1]) + " · " if len(parts) == 3 else ""
+        nodes.append({"id": f, "kind": "Folder", "title": parts[-1], "summary": f"{label}{count[f]} 篇文档", "size": count[f]})
     for rel, title, body in rows:
-        nodes.append({"id": rel, "kind": "Doc", "title": title, "summary": gist(body),
-                      "parent": rel.split("/")[0] if "/" in rel else None})
-    count = {f: sum(1 for n in nodes if n.get("parent") == f) for f in tops}
-    for n in nodes:
-        if n["kind"] == "Folder":
-            n["summary"] = f"{count[n['id']]} 篇文档"
-            n["size"] = count[n["id"]]
+        nodes.append({"id": rel, "kind": "Doc", "title": title, "summary": gist(body), "parent": owner[rel]})
     paths = {r[0] for r in rows}
     by_title = {t: p for p, t, _ in rows} | {p.rsplit("/", 1)[-1][:-3]: p for p, _, _ in rows}
     edges = set()

@@ -121,3 +121,13 @@ def test_english_search(w):
              "guides/shipping.md": "# Shipping\n\nLabels are printed at the warehouse.\n"})
     assert search.search(w, "order cancellation")[0]["path"] == "guides/refund.md"   # orders ↔ order
     assert search.search(w, "label printing", per_doc=True)[0]["path"] == "guides/shipping.md"
+
+
+def test_graph_each_system_and_db_is_a_star(w):
+    for rel in ["系统/接口/WMS/入库.md", "系统/接口/WMS/出库.md", "系统/接口/CBS/订单.md", "系统/数据库/prd_cbs/t_order.md"]:
+        docs.upsert(w, rel, rel.rsplit("/", 1)[-1][:-3], "内容", "system", "seed")
+    n = {x["id"]: x for x in docs.graph(w)["nodes"]}
+    assert n["系统/接口/WMS"]["kind"] == "Folder" and n["系统/接口/WMS"]["size"] == 2 and n["系统/接口/WMS"]["title"] == "WMS"
+    assert n["系统/数据库/prd_cbs"]["summary"].startswith("数据库 · 1")
+    assert n["系统/接口/CBS/订单.md"]["parent"] == "系统/接口/CBS" and "系统" not in n     # 不再有一整颗「系统」大星
+    assert n["订单"]["kind"] == "Folder"                                                      # 普通顶层文件夹照旧

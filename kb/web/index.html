@@ -828,7 +828,7 @@ function renderLogin(){
         <button type="button" class="lx-code" id="codeBtn" onclick="sendCode()">获取验证码</button></div></div>
       <div class="lx-f"><label>设置密码</label><div class="lx-in2"><input id="lp" type="password" placeholder="至少 8 位" autocomplete="new-password" ${enter}></div></div>`
       : `
-      <div class="lx-f"><label>账号</label><div class="lx-in2"><input id="lu" placeholder="公司邮箱或用户名" autocomplete="username" ${enter}></div></div>
+      <div class="lx-f"><label>账号</label><div class="lx-in2"><input id="lu" placeholder="公司邮箱(@tolead.com 可省略)" autocomplete="username" ${enter}></div></div>
       <div class="lx-f"><label>密码</label><div class="lx-in2"><input id="lp" type="password" placeholder="••••••••" autocomplete="current-password" ${enter}></div></div>`}
       <button type="button" class="lx-go" onclick="${go}">${reg ? "注册并进入" : "登 录"}</button>
       <p class="lx-note">${reg ? "一个邮箱只能注册一个账号 · 注册后为「使用者」,可查阅和提问" : "还没有账号?切到「注册」,用公司邮箱自助开通"}</p>
