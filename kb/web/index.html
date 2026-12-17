@@ -94,7 +94,7 @@
   .mini { background:transparent; border:1px solid var(--line); color:var(--acc); border-radius:7px; padding:2px 8px; font-size:11px; cursor:pointer; transition:.15s; }
   .mini:hover { border-color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent); }
   .sidetools { padding:12px 13px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--panel); z-index:1; }
-  .sidetools .sx { width:100%; margin:0; background:var(--panel2); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:7px 9px; font-size:12px; }
+  .sidetools .sx { width:100%; margin:0; background:var(--panel2); border:1px solid var(--line); color:var(--fg); border-radius:8px; padding:7px 9px; font-size:12px; -webkit-appearance:none; appearance:none; }
   .sidetools .row { margin-top:6px; flex-wrap:nowrap; }
   .sidetools .row .sx { flex:1; min-width:0; }
   .grpclick { cursor:pointer; user-select:none; }
@@ -643,7 +643,7 @@ document.addEventListener("mousedown", e=>{
 // ---------- 文件夹树 ----------
 async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
 function renderSidebar(){
-  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value)" onkeydown="if(event.key==='Escape'){this.value='';onSideFilter('')}"></div><div id="bodyHits"></div><div id="treeList"></div>`;
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value)" onkeydown="if(event.key==='Escape'){this.value='';onSideFilter('')}"></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
 function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   const get = path => { let n=root; if(!path) return n; let acc="";
@@ -1082,7 +1082,7 @@ async function openKey(){
   const st = ok => ok ? '<span class="ok">已配置</span>' : '<span class="muted">未配置</span>';
   showModal(`<h3>模型与数据源</h3>
   <p class="hint">模型:${state.llm_available?'<span class="ok">已接入</span>':'<span class="err">未接入</span>'}。粘贴 Anthropic API key 接入或更换(存在服务端 .kb/config.yaml,权限 0600)。</p>
-  <input class="txt" id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…">
+  <input class="txt" id="apikey" type="text" autocomplete="off" spellcheck="false" style="-webkit-text-security:disc" placeholder="sk-ant-…">
   <div class="row" style="justify-content:flex-end"><button onclick="checkKey()">自检</button><button class="primary" onclick="setKey()">接入</button></div>
   <h4 style="margin:18px 0 6px">实时数据源(只读)</h4>
   <div class="hint">数据库 MySQL:${st(ds.mysql)} · OpenAPI 规格:${(ds.openapi||[]).length ? (ds.openapi||[]).length+' 个' : st(false)}
