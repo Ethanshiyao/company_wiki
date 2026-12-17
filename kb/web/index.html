@@ -462,26 +462,240 @@
   .dochead { display:flex; align-items:center; gap:10px; padding-right:40px; flex-wrap:wrap; }
   .dochead .crumb { color:var(--mut); font-size:12px; }
   .msrc { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  /* ===== 2026 UI 刷新:SVG 图标 · 品牌顶栏 · ⌘K · 树 · 芯片 · 坞 · 提问栏 ===== */
+  .ic { flex:0 0 auto; display:block; }
+  @keyframes kpulse { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--c, var(--green)) 55%, transparent); } 100% { box-shadow:0 0 0 7px transparent; } }
+  @keyframes kindet { 0% { transform:translateX(-100%); } 100% { transform:translateX(250%); } }
+  @keyframes kspin { to { transform:rotate(360deg); } }
+  header { gap:12px; padding:10px 18px; }
+  .brand { display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none; }
+  .brandmark { width:26px; height:26px; filter:drop-shadow(0 0 10px rgba(139,92,246,.45)); transition:transform .6s cubic-bezier(.16,1,.3,1); }
+  .brand:hover .brandmark { transform:rotate(-24deg) scale(1.06); }
+  .brand h1 { font-size:15.5px; font-weight:650; letter-spacing:.01em; background:linear-gradient(90deg, var(--fg), color-mix(in srgb, var(--fg) 70%, var(--acc2))); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .brandtag { font:500 9.5px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.22em; color:var(--mut); padding:4px 7px; border:1px solid var(--line); border-radius:6px; }
+  kbd { font:500 10.5px/1 "JetBrains Mono",ui-monospace,monospace; color:var(--mut); padding:3px 6px; border-radius:5px; border:1px solid var(--line2);
+        background:color-mix(in srgb, var(--fg) 6%, transparent); box-shadow:inset 0 -1px 0 var(--line2); }
+  .cmdk { display:flex; align-items:center; gap:9px; width:min(380px, 34vw); height:34px; padding:0 8px 0 12px; border-radius:11px; color:var(--mut); font-size:12.5px;
+          background:color-mix(in srgb, var(--panel2) 55%, transparent); border:1px solid var(--line); }
+  .cmdk span { flex:1; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .cmdk:hover { color:var(--fg); border-color:color-mix(in srgb, var(--acc) 50%, transparent); box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 12%, transparent); }
+  .hpill { position:relative; overflow:hidden; display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 12px; border-radius:999px; font-size:12px; color:var(--mut);
+           background:color-mix(in srgb, var(--panel2) 50%, transparent); border:1px solid var(--line); }
+  .hpill:hover { color:var(--fg); border-color:var(--line2); }
+  .hpill .dot { width:7px; height:7px; border-radius:50%; background:var(--mut); }
+  .hpill.on { color:var(--fg); border-color:color-mix(in srgb, var(--green) 35%, transparent); }
+  .hpill.on .dot { --c:var(--green); background:var(--green); animation:kpulse 2.4s infinite; }
+  .hpill.running { border-color:color-mix(in srgb, var(--acc) 50%, transparent); }
+  .hpill.running .dot { --c:var(--acc); background:var(--acc); animation:kpulse 1s infinite; }
+  .hpill .pbar { display:none; position:absolute; left:0; right:0; bottom:0; height:2px; background:color-mix(in srgb, var(--acc) 15%, transparent); }
+  .hpill.running .pbar { display:block; }
+  .hpill .pbar b { display:block; height:100%; width:var(--p, 0%); background:linear-gradient(90deg, var(--acc), var(--acc2), #22d3ee); transition:width .8s; }
+  .hpill.indet .pbar b { width:40%; animation:kindet 1.3s ease-in-out infinite; }
+  /* 通用图标按钮 */
+  .ibtn { width:32px; height:32px; padding:0; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; color:var(--mut); background:transparent; border:1px solid transparent; }
+  .ibtn:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 8%, transparent); border-color:var(--line); }
+  .ibtn.sm { width:26px; height:26px; border-radius:7px; }
+  button:active:not(:disabled) { transform:scale(.97); }
+  button:focus-visible, .cmdk:focus-visible { outline:2px solid color-mix(in srgb, var(--acc) 70%, transparent); outline-offset:2px; }
+  /* 侧栏:检索框 + 树 */
+  .sxwrap > .ic { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--mut); pointer-events:none; }
+  .sidetools .sx { padding:8px 28px 8px 31px; border-radius:10px; font-size:12.5px; }
+  .sxclear { display:none; align-items:center; justify-content:center; }
+  .sxwrap.has .sxclear { display:flex; }
+  .tree-root { padding:12px 13px 6px 16px; font:600 10.5px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.14em; text-transform:uppercase; }
+  .tree-root span { flex:0 0 auto; }
+  .tree-root .cnt { font-style:normal; font-weight:500; letter-spacing:0; color:var(--fg); opacity:.8; padding:2px 7px; border-radius:999px; background:color-mix(in srgb, var(--fg) 8%, transparent); }
+  .folder { position:relative; justify-content:flex-start; gap:6px; margin:1px 8px; padding-top:6px; padding-bottom:6px; padding-right:8px; border-radius:8px; font-size:13px; }
+  .folder:hover { background:color-mix(in srgb, var(--fg) 6%, transparent); }
+  .folder .chev { width:13px; color:var(--mut); display:inline-flex; transition:transform .18s cubic-bezier(.16,1,.3,1); }
+  .folder .chev.open { transform:rotate(90deg); }
+  .folder .fico { display:inline-flex; color:color-mix(in srgb, var(--acc) 72%, var(--fg)); }
+  .folder .fcount { flex:0 0 auto; min-width:22px; text-align:center; font:500 10.5px/1 "JetBrains Mono",ui-monospace,monospace; color:var(--mut);
+                    padding:3px 6px; border-radius:999px; background:color-mix(in srgb, var(--fg) 6%, transparent); }
+  .facts, .docacts { display:inline-flex; gap:1px; opacity:0; transform:translateX(4px); transition:opacity .15s, transform .15s; pointer-events:none; }
+  .folder:hover .facts, .doc:hover .docacts { opacity:1; transform:none; pointer-events:auto; }
+  .fbtn, .docacts .fbtn { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border-radius:6px; background:transparent; border:0; color:var(--mut); opacity:1; }
+  .fbtn:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 12%, transparent); }
+  .fbtn.danger:hover { color:var(--red); background:color-mix(in srgb, var(--red) 14%, transparent); }
+  .doc { display:flex; align-items:flex-start; gap:8px; margin:1px 8px; padding:7px 8px 7px 0; border-radius:8px; border-left:0; }
+  .doc:hover { background:color-mix(in srgb, var(--fg) 5%, transparent); }
+  .doc .dico { display:inline-flex; color:var(--mut); margin-top:2px; }
+  .doc .dtxt { flex:1; min-width:0; }
+  .doc .t { padding-right:0; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .doc .s { font-size:11.5px; }
+  .doc.sel { background:linear-gradient(90deg, color-mix(in srgb, var(--acc) 22%, transparent), color-mix(in srgb, var(--acc) 6%, transparent)); box-shadow:inset 2px 0 0 var(--acc); }
+  .doc.sel .dico { color:var(--acc); }
+  .docacts { position:static; align-self:center; }
+  .docacts button { background:transparent; }
+  /* 页脚:头像 + 角色 */
+  #sideFoot { padding:10px 12px; gap:6px; }
+  #whoami { display:flex; align-items:center; gap:9px; min-width:0; }
+  .ava { flex:0 0 auto; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font:600 13px/1 "Space Grotesk",sans-serif; color:#fff;
+         background:conic-gradient(from 210deg, #6366f1, #8b5cf6, #22d3ee, #6366f1); box-shadow:0 0 0 2px color-mix(in srgb, var(--bg) 80%, transparent), 0 0 14px rgba(139,92,246,.35); }
+  .who { display:flex; flex-direction:column; min-width:0; line-height:1.25; }
+  .who b { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .role { font-style:normal; font-size:10.5px; color:var(--mut); }
+  .role.r-admin { color:#c4b5fd; } .role.r-trainer { color:#67e8f9; }
+  /* 首页标题 */
+  .homehead { align-items:center; gap:14px; margin-bottom:6px; }
+  .hh-title { display:flex; align-items:baseline; gap:10px; }
+  .homehead h2 { font-size:19px; }
+  .hh-sub { font:500 9.5px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.22em; color:var(--mut); }
+  .chips { display:flex; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:999px; font-size:12px; color:var(--mut);
+          border:1px solid var(--line); background:color-mix(in srgb, var(--panel2) 45%, transparent); }
+  .chip b { color:var(--fg); font:600 12.5px/1 "Space Grotesk",sans-serif; }
+  .chip .ic { color:color-mix(in srgb, var(--acc) 70%, var(--fg)); }
+  .hh-hint { margin-left:auto; font-size:11.5px; color:var(--mut); display:inline-flex; align-items:center; gap:6px; }
+  .homesky { border-radius:18px; overflow:hidden; border:1px solid var(--line); box-shadow:0 20px 60px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.02); }
+  /* 工具坞:玻璃 + 悬浮提示 */
+  .dockbar { padding:6px; gap:4px; border-radius:15px; }
+  .dockbtn { width:40px; height:40px; color:var(--mut); }
+  .dockbtn:hover { color:var(--fg); transform:none; }
+  [data-tip] { position:relative; }
+  [data-tip]::after { content:attr(data-tip); position:absolute; left:calc(100% + 10px); top:50%; transform:translate(-4px,-50%); opacity:0; pointer-events:none;
+    white-space:nowrap; font-size:12px; color:var(--fg); padding:5px 9px; border-radius:7px; background:var(--panel2); border:1px solid var(--line2);
+    box-shadow:0 8px 24px rgba(0,0,0,.4); transition:opacity .15s, transform .15s; }
+  [data-tip]:hover::after { opacity:1; transform:translate(0,-50%); }
+  /* 提问栏:聚焦时流光描边 + 滑块模式切换 */
+  @property --ka { syntax:"<angle>"; initial-value:0deg; inherits:false; }
+  .askbar { border-radius:24px; padding:7px 7px 7px 16px; transition:box-shadow .2s; }
+  .askbar::before { content:""; position:absolute; inset:-1px; border-radius:inherit; padding:1px; pointer-events:none; opacity:0; transition:opacity .25s;
+    background:conic-gradient(from var(--ka), transparent 0 55%, #818cf8, #c084fc, #22d3ee, transparent 90%);
+    -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; animation:kring 4s linear infinite; }
+  @keyframes kring { to { --ka:360deg; } }
+  .askbar:focus-within::before { opacity:1; }
+  .askbar:focus-within { box-shadow:0 12px 44px rgba(0,0,0,.38), 0 0 40px color-mix(in srgb, var(--acc) 22%, transparent); }
+  .askbar .send { width:36px; height:36px; display:grid; place-items:center; box-shadow:0 4px 16px color-mix(in srgb, var(--acc) 45%, transparent); }
+  .askbar .send:hover { transform:translateY(-1px); }
+  .seg.slide { position:relative; display:inline-grid; grid-template-columns:1fr 1fr; padding:2px; border-radius:999px; background:color-mix(in srgb, var(--fg) 5%, transparent); }
+  .seg.slide::before { content:""; position:absolute; top:2px; bottom:2px; left:2px; width:calc(50% - 2px); border-radius:999px; transition:transform .25s cubic-bezier(.16,1,.3,1), background .25s;
+    background:color-mix(in srgb, var(--acc) 30%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--acc) 55%, transparent); }
+  .seg.slide.t::before { transform:translateX(100%); background:color-mix(in srgb, var(--acc2) 34%, transparent); }
+  .seg.slide span { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:4px 11px; background:none !important; border-radius:999px; }
+  .seg.slide span.sel { color:var(--fg); }
+  /* 命令面板 */
+  #palette { position:fixed; inset:0; z-index:70; display:none; align-items:flex-start; justify-content:center; padding-top:13vh;
+             background:color-mix(in srgb, #000 45%, transparent); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+  #palette.on { display:flex; }
+  .palbox { width:min(640px, 92vw); border-radius:18px; overflow:hidden; border:1px solid var(--line2);
+            background:color-mix(in srgb, var(--panel) 86%, transparent); backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
+            box-shadow:0 40px 100px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.03), 0 0 60px color-mix(in srgb, var(--acc) 14%, transparent); animation:fadeIn .2s cubic-bezier(.16,1,.3,1); }
+  .palin { display:flex; align-items:center; gap:11px; padding:14px 16px; border-bottom:1px solid var(--line); color:var(--mut); }
+  .palin input { flex:1; background:none; border:0; outline:0; color:var(--fg); font:inherit; font-size:15px; }
+  #pallist { max-height:min(52vh, 420px); overflow:auto; padding:6px; }
+  .palsec { padding:8px 10px 4px; font:600 10px/1 "JetBrains Mono",ui-monospace,monospace; letter-spacing:.14em; color:var(--mut); }
+  .palit { display:flex; align-items:center; gap:11px; padding:9px 10px; border-radius:10px; cursor:pointer; color:var(--mut); }
+  .palit .pt { flex:1; min-width:0; color:var(--fg); font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .palit .pt small { display:block; color:var(--mut); font-size:11.5px; }
+  .palit.on { background:linear-gradient(90deg, color-mix(in srgb, var(--acc) 22%, transparent), color-mix(in srgb, var(--acc) 6%, transparent)); color:var(--fg); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--acc) 35%, transparent); }
+  .palempty { padding:22px; text-align:center; color:var(--mut); font-size:13px; }
+  .palfoot { display:flex; gap:16px; padding:9px 16px; border-top:1px solid var(--line); font-size:11.5px; color:var(--mut); }
+  .palfoot span { display:inline-flex; align-items:center; gap:4px; }
+
+  /* ===== 文档视图 ===== */
+  .docclose.ibtn { width:34px; height:34px; }
+  .crumbs { display:flex; align-items:center; flex-wrap:wrap; gap:2px; font-size:12px; color:var(--mut); margin:2px 44px 6px 0; }
+  .cr { display:inline-flex; align-items:center; gap:5px; padding:2px 7px; border-radius:6px; cursor:pointer; }
+  .cr:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 7%, transparent); }
+  .crsep { display:inline-flex; opacity:.5; }
+  .dtitle { margin:2px 44px 8px 0; font-size:26px; line-height:1.25; font-weight:650; letter-spacing:-.015em; }
+  .dmeta { display:flex; flex-wrap:wrap; gap:6px; }
+  .mchip { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 9px 0 4px; border-radius:999px; font-size:11.5px; color:var(--mut);
+           border:1px solid var(--line); background:color-mix(in srgb, var(--panel2) 40%, transparent); }
+  .mchip > .ic { margin-left:4px; }
+  .ava.xs { width:16px; height:16px; font-size:9px; box-shadow:none; display:inline-grid; vertical-align:middle; margin-right:4px; }
+  .mchip .ava.xs { margin:0; }
+  .tabs { gap:4px; margin:16px 0 14px; }
+  .tab { display:inline-flex; align-items:center; gap:7px; padding:9px 12px; margin-bottom:-1px; border-radius:8px 8px 0 0; font-size:13px; }
+  .tab:hover { background:color-mix(in srgb, var(--fg) 4%, transparent); }
+  .tab.sel { border-bottom-color:transparent; box-shadow:inset 0 -2px 0 var(--acc); }
+  .tab.sel .ic { color:var(--acc); }
+  .tab em { font-style:normal; font:500 10.5px/1 "JetBrains Mono",ui-monospace,monospace; padding:3px 6px; border-radius:999px; background:color-mix(in srgb, var(--fg) 8%, transparent); }
+  button.ghost { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; padding:6px 11px; color:var(--mut); background:transparent; }
+  button.ghost:hover { color:var(--fg); }
+  button.primary { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+  .seg.vm span { font-size:12.5px; }
+  /* 阅读:居中阅读栏 + 排版 */
+  .read-pane { padding:4px 4px 40px; }
+  .read-pane > * { max-width:820px; }
+  .mdbody { font-size:14.5px; line-height:1.8; }
+  .mdbody h2 { position:relative; padding-left:12px; border-bottom:0; margin-top:26px; }
+  .mdbody h2::before { content:""; position:absolute; left:0; top:.28em; bottom:.28em; width:3px; border-radius:3px; background:linear-gradient(var(--acc), var(--acc2)); }
+  .mdbody table { border:1px solid var(--line); border-radius:10px; overflow:auto; border-collapse:separate; border-spacing:0; width:max-content; max-width:100%; }
+  .mdbody th, .mdbody td { border:0; border-bottom:1px solid var(--line); padding:7px 12px; }
+  .mdbody tr:last-child td { border-bottom:0; }
+  .mdbody tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--fg) 2.5%, transparent); }
+  .mdbody blockquote { border-left:3px solid var(--acc); background:color-mix(in srgb, var(--acc) 7%, transparent); border-radius:0 8px 8px 0; padding:8px 14px; }
+  .mdbody pre.cb { border-radius:12px; background:color-mix(in srgb, #000 35%, var(--panel)); }
+  .editbox textarea { border-radius:14px; padding:18px; background:color-mix(in srgb, var(--panel2) 70%, transparent); }
+  /* 附件 / 历史时间线 */
+  .rawrow { padding:10px 12px; border-radius:12px; transition:border-color .15s; }
+  .rawrow:hover { border-color:var(--line2); }
+  .rawico { width:36px; height:36px; display:grid; place-items:center; border-radius:10px; color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent); }
+  .tline { position:relative; margin:10px 0 20px 6px; padding-left:22px; }
+  .tline::before { content:""; position:absolute; left:5px; top:8px; bottom:8px; width:1px; background:var(--line2); }
+  .tli { position:relative; padding:9px 12px; margin:4px 0; border-radius:10px; cursor:pointer; }
+  .tli:hover { background:color-mix(in srgb, var(--fg) 5%, transparent); }
+  .tdot { position:absolute; left:-21px; top:15px; width:11px; height:11px; border-radius:50%; background:var(--panel); border:2px solid var(--line2); }
+  .tli.now .tdot { border-color:var(--acc); background:var(--acc); box-shadow:0 0 0 4px color-mix(in srgb, var(--acc) 22%, transparent); }
+  .tbody b { font-weight:600; font-size:13.5px; }
+  .tnow { font-style:normal; margin-left:8px; font-size:10.5px; padding:2px 7px; border-radius:999px; color:var(--acc); background:color-mix(in srgb, var(--acc) 14%, transparent); }
+  .tbody .hint { display:flex; align-items:center; gap:4px; margin:3px 0 0; }
+  /* 右栏 AI 助手 */
+  #rail.qside { padding:14px 14px 12px; }
+  .railhead { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .railhead b { display:block; font-size:14px; font-family:"Space Grotesk",sans-serif; } .railhead small { display:block; font-size:11.5px; color:var(--mut); }
+  .aimark { width:30px; height:30px; display:grid; place-items:center; border-radius:10px; color:#fff; background:linear-gradient(135deg, #6366f1, #8b5cf6 55%, #22d3ee);
+            box-shadow:0 4px 18px rgba(124,58,237,.4); }
+  .aimark.xs { width:16px; height:16px; border-radius:5px; display:inline-grid; vertical-align:-3px; margin-right:5px; box-shadow:none; }
+  .modenote { flex:0 0 auto; display:flex; gap:8px; align-items:flex-start; padding:8px 10px; margin-bottom:10px; border-radius:10px; font-size:12px; line-height:1.5;
+              color:var(--mut); background:color-mix(in srgb, var(--fg) 4%, transparent); border:1px solid var(--line); }
+  .modenote .ic { margin-top:2px; }
+  .modenote.train { color:var(--fg); border-color:color-mix(in srgb, var(--acc2) 45%, transparent); background:color-mix(in srgb, var(--acc2) 10%, transparent); }
+  .aiempty { margin:auto 0; text-align:center; padding:20px 6px; }
+  .aiorb { width:54px; height:54px; margin:0 auto 10px; border-radius:50%; display:grid; place-items:center; color:#e0e7ff;
+           background:radial-gradient(circle at 35% 30%, #a5b4fc, #6366f1 45%, #312e81 100%); box-shadow:0 0 40px rgba(99,102,241,.45); animation:kfloat 4s ease-in-out infinite; }
+  @keyframes kfloat { 50% { transform:translateY(-4px); } }
+  .aiempty p { color:var(--mut); font-size:13px; margin:0 0 12px; }
+  .sugs { display:flex; flex-direction:column; gap:6px; }
+  .sugs button { text-align:left; font-size:12.5px; border-radius:10px; padding:8px 11px; color:var(--fg); }
+  .sugs button:hover { border-color:color-mix(in srgb, var(--acc) 50%, transparent); background:color-mix(in srgb, var(--acc) 10%, transparent); }
+  .cbubble { border-radius:16px; padding:10px 13px; }
+  .chatmsg.me .cbubble { background:linear-gradient(135deg, color-mix(in srgb, var(--acc) 30%, transparent), color-mix(in srgb, var(--acc2) 22%, transparent)); }
+  .chatmsg.ai .cbubble { background:color-mix(in srgb, var(--panel2) 70%, transparent); }
+  .composebox { border-radius:18px; padding:5px 5px 5px 14px; position:relative; transition:box-shadow .2s, border-color .2s; }
+  .composebox:focus-within { box-shadow:0 0 0 3px color-mix(in srgb, var(--acc) 16%, transparent), 0 0 30px color-mix(in srgb, var(--acc) 14%, transparent); }
+  .composebox .send { width:34px; height:34px; padding:0; border-radius:50%; }
+  @media (max-width:900px){ .cmdk span, .brandtag, .hh-hint { display:none; } .cmdk { width:auto; } }
+  @media (prefers-reduced-motion: reduce){ *, *::before, *::after { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body class="booting">
 <header>
-  <h1 onclick="goHome()" style="cursor:pointer" title="回到知识星空">企业知识库平台</h1>
+  <div class="brand" onclick="goHome()" title="回到知识星空">
+    <svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="bmg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a5b4fc"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+      <ellipse cx="16" cy="16" rx="13" ry="5.2" fill="none" stroke="url(#bmg)" stroke-width="1.6" transform="rotate(-28 16 16)"/>
+      <circle cx="16" cy="16" r="4.6" fill="url(#bmg)"/><circle cx="26.2" cy="10.4" r="1.7" fill="#e0e7ff"/></svg>
+    <h1>企业知识库</h1><span class="brandtag">KNOWLEDGE COSMOS</span>
+  </div>
   <span class="spacer"></span>
-  <span class="pill" id="apiPill" style="display:none;cursor:pointer" onclick="openApi()" title="API 密钥与接口文档">API</span>
-  <span class="pill" id="llmPill" style="display:none;cursor:pointer" onclick="openKey()" title="模型与数据源">LLM</span>
+  <button class="cmdk" id="cmdkBtn" style="display:none" onclick="openPalette()" title="搜索文档、执行操作或提问"><i data-ic="search"></i><span>搜索文档、跳转或提问…</span><kbd id="cmdkKey">⌘K</kbd></button>
+  <button class="hpill" id="apiPill" style="display:none" onclick="openApi()" title="API 密钥与接口文档"><i data-ic="key"></i>API</button>
+  <button class="hpill" id="llmPill" style="display:none" onclick="openKey()" title="模型与数据源"><i class="dot"></i><span id="llmTxt">LLM</span><i class="pbar"><b></b></i></button>
 </header>
 <div id="toolDock"><div class="dockbar">
-  <button class="dockbtn w" id="trashBtn" onclick="openTrash()" title="回收站 · 已删除的文档">🗑</button>
-  <button class="dockbtn" id="usersBtn" onclick="openUsers()" title="用户看板" style="display:none">👥</button>
+  <button class="dockbtn w" id="trashBtn" onclick="openTrash()" data-tip="回收站" aria-label="回收站"><i data-ic="trash"></i></button>
+  <button class="dockbtn" id="usersBtn" onclick="openUsers()" data-tip="用户看板" aria-label="用户看板" style="display:none"><i data-ic="users"></i></button>
 </div></div>
 <main>
   <aside id="side"><div id="sideBody"></div>
     <div id="sideFoot">
-      <button id="themeBtn" onclick="toggleTheme()" title="切换明暗主题">🌗</button>
-      <span class="meta" id="whoami"></span>
+      <span id="whoami"></span>
       <span style="flex:1"></span>
-      <button id="logoutBtn" onclick="logout()" style="display:none">登出</button>
+      <button class="ibtn" id="themeBtn" onclick="toggleTheme()" title="切换明暗主题" aria-label="切换明暗主题"></button>
+      <button class="ibtn" id="logoutBtn" onclick="logout()" title="登出" aria-label="登出" style="display:none"><i data-ic="logout"></i></button>
     </div></aside>
   <section class="content" id="content"></section>
   <aside id="rail" class="qside"></aside>
@@ -507,6 +721,40 @@ const can = c => ((state && state.caps) || []).includes(c);
 const ROLE_LABEL = {viewer:"使用者", trainer:"训练者", admin:"管理员"};
 
 // ---------- 基础 ----------
+// 图标:线性 SVG(1.75 描边,跟随文字颜色),替代 emoji —— 各平台渲染一致
+const IC = {
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  filePlus:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>',
+  folder:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"/>',
+  folderPlus:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"/><path d="M12 10v6M9 13h6"/>',
+  pencil:'<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  trash:'<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/>',
+  users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  chev:'<path d="m9 18 6-6-6-6"/>',
+  search:'<circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  arrowUp:'<path d="m5 12 7-7 7 7M12 19V5"/>',
+  cap:'<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+  key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M9 2v2M15 20v2M9 20v2M2 15h2M2 9h2M20 15h2M20 9h2"/>',
+  orbit:'<circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  spark:'<path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/>',
+  msg:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  book:'<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
+  clip:'<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  table:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  bot:'<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/><circle cx="12" cy="3.5" r="1"/>',
+};
+function ico(n, sz=16){ return `<svg class="ic" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]||""}</svg>`; }
+function paintIcons(root=document){ root.querySelectorAll("i[data-ic]").forEach(e=>{ e.outerHTML = ico(e.dataset.ic, +e.dataset.sz||16); }); }
 function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function escA(s){ return esc(s).replace(/"/g,"&quot;"); }
 function sq(s){ return String(s).replace(/\\/g,"\\\\").replace(/'/g,"\\'"); }
@@ -555,14 +803,15 @@ async function boot(){
   document.body.classList.remove("booting");
   if(!state.authenticated) return renderLogin();
   const m=document.querySelector('main'); m.style.gridTemplateColumns="";
-  $("#whoami").textContent = "👤 "+state.user+" ("+(ROLE_LABEL[state.role]||state.role)+")";
+  $("#whoami").innerHTML = `<span class="ava">${esc((state.user||"?")[0].toUpperCase())}</span><span class="who"><b>${esc(state.user)}</b><em class="role r-${esc(state.role)}">${esc(ROLE_LABEL[state.role]||state.role)}</em></span>`;
+  $("#cmdkBtn").style.display="";
   document.body.classList.toggle("no-write", !can("write"));
   document.body.classList.add("authed"); restorePanels();
   $("#logoutBtn").style.display=""; $("#apiPill").style.display="";
   const admin = can("admin");
   $("#usersBtn").style.display = admin ? "" : "none";
   const pill=$("#llmPill"); pill.style.display = admin ? "" : "none";
-  pill.className="pill "+(state.llm_available?"on":"off"); pill.textContent = state.llm_available ? "LLM ✓" : "LLM 未接入";
+  pill.className="hpill llm "+(state.llm_available?"on":"off"); $("#llmTxt").textContent = state.llm_available ? "LLM 在线" : "LLM 未接入";
   clearInterval(refreshPoll); if(admin){ pollRefresh(); refreshPoll = setInterval(pollRefresh, 15000); }
   await loadTree();
   _lastVersion = await _fetchVersion();
@@ -606,7 +855,7 @@ function renderLogin(){
     </form>
    </div><div class="lx-credit">Milky Way · ESO/S. Brunier</div></div>`;
   setTimeout(() => $("#lu") && $("#lu").focus(), 50);
-  $("#whoami").textContent=""; $("#logoutBtn").style.display="none";
+  $("#whoami").textContent=""; $("#logoutBtn").style.display="none"; $("#cmdkBtn").style.display="none"; closePalette();
   clearInterval(refreshPoll); $("#usersBtn").style.display="none"; $("#llmPill").style.display="none"; $("#apiPill").style.display="none";
   document.body.classList.remove("authed","has-doc","side-collapsed","rail-collapsed");
 }
@@ -650,7 +899,7 @@ document.addEventListener("mousedown", e=>{
 // ---------- 文件夹树 ----------
 async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
 function renderSidebar(){
-  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap"><input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="🔎 筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">✕</button></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
+  if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap">${ico("search",14)}<input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">${ico("x",12)}</button></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
 function _node(){ const root={name:"", path:"", kids:{}, docs:[]};
   const get = path => { let n=root; if(!path) return n; let acc="";
@@ -672,9 +921,9 @@ function onSideFilter(v){ filter=v.trim().toLowerCase(); renderTreeList(); clear
       <span class="hint">${h.heading&&h.heading!=="(开头)"?esc(h.heading)+' · ':''}${esc((h.snippet||"").slice(0,80))}</span></div>`).join("") + `<div class="navsec">目录</div>` : ""; }, 250); }
 function renderTreeList(){
   const root=_node();
-  let h = `<div class="tree-root"><span>知识库 · ${tree.docs.length} 篇</span>
-    <button class="mini w" title="在根目录新建文档" onclick="newDoc('')">📄</button>
-    <button class="mini w" title="新建文件夹" onclick="newFolder('')">🗂</button></div>`;
+  let h = `<div class="tree-root"><span>知识库</span><em class="cnt">${tree.docs.length}</em><span style="flex:1"></span>
+    <button class="ibtn sm w" title="在根目录新建文档" onclick="newDoc('')">${ico("filePlus",15)}</button>
+    <button class="ibtn sm w" title="新建文件夹" onclick="newFolder('')">${ico("folderPlus",15)}</button></div>`;
   h += `<div ondragover="dragOver(event)" ondragleave="this.classList.remove('dropok')" ondrop="dropDoc(event,'')">` + _branch(root, 0) + `</div>`;
   $("#treeList").innerHTML = h; }
 function _branch(n, depth){
@@ -684,21 +933,22 @@ function _branch(n, depth){
     const col = !filter && collapsed[k.path];
     h += `<div class="folder" data-folder="${escA(k.path)}" style="padding-left:${12+depth*14}px" onclick="toggleFolder('${sq(k.path)}')"
             ondragover="dragOver(event)" ondragleave="this.classList.remove('dropok')" ondrop="event.stopPropagation();dropDoc(event,'${sq(k.path)}')">
-      <span class="chev">${col?'▸':'▾'}</span><span class="fname">📁 ${esc(k.name)} <span class="fcount">${_count(k)}</span></span>
-      <span class="w" style="display:inline-flex;gap:2px" onclick="event.stopPropagation()">
-        <button class="fbtn" title="在此新建文档" onclick="newDoc('${sq(k.path)}')">📄</button>
-        <button class="fbtn" title="新建子文件夹" onclick="newFolder('${sq(k.path)}')">🗂</button>
-        <button class="fbtn" title="重命名" onclick="renameFolder('${sq(k.path)}','${sq(k.name)}')">✎</button>
-        <button class="fbtn" title="删除文件夹(其中文档进回收站)" onclick="deleteFolder('${sq(k.path)}')">🗑</button></span></div>`;
+      <span class="chev ${col?'':'open'}">${ico("chev",13)}</span><span class="fico">${ico("folder",15)}</span><span class="fname">${esc(k.name)}</span>
+      <span class="facts w" onclick="event.stopPropagation()">
+        <button class="fbtn" title="在此新建文档" onclick="newDoc('${sq(k.path)}')">${ico("filePlus",14)}</button>
+        <button class="fbtn" title="新建子文件夹" onclick="newFolder('${sq(k.path)}')">${ico("folderPlus",14)}</button>
+        <button class="fbtn" title="重命名" onclick="renameFolder('${sq(k.path)}','${sq(k.name)}')">${ico("pencil",13)}</button>
+        <button class="fbtn danger" title="删除文件夹(其中文档进回收站)" onclick="deleteFolder('${sq(k.path)}')">${ico("trash",13)}</button></span>
+      <span class="fcount">${_count(k)}</span></div>`;
     if(!col) h += _branch(k, depth+1);
   });
   n.docs.sort((a,b)=>a.title.localeCompare(b.title,"zh")).forEach(d=>{
     h += `<div class="doc ${cur&&cur.path===d.path?'sel':''}" style="padding-left:${26+depth*14}px" draggable="${can('write')}"
             ondragstart="dragDoc(event,'${sq(d.path)}')" onclick="openDoc('${sq(d.path)}')">
-      <div class="t">${esc(d.title)}</div><div class="s">${esc(d.updated_by||d.owner||"")}${d.updated?' · '+esc(shortTime(d.updated)):''}</div>
+      <span class="dico">${ico("file",14)}</span><div class="dtxt"><div class="t">${esc(d.title)}</div><div class="s">${esc(d.updated_by||d.owner||"")}${d.updated?' · '+esc(shortTime(d.updated)):''}</div></div>
       <span class="docacts w" onclick="event.stopPropagation()">
-        <button title="重命名" onclick="renameDoc('${sq(d.path)}','${sq(d.title)}')">✎</button>
-        <button title="删除(可从回收站恢复)" onclick="deleteDoc('${sq(d.path)}')">🗑</button></span></div>`;
+        <button class="fbtn" title="重命名" onclick="renameDoc('${sq(d.path)}','${sq(d.title)}')">${ico("pencil",13)}</button>
+        <button class="fbtn danger" title="删除(可从回收站恢复)" onclick="deleteDoc('${sq(d.path)}')">${ico("trash",13)}</button></span></div>`;
   });
   return h; }
 function toggleFolder(path){ collapsed[path]=!collapsed[path]; localStorage.setItem("kb_collapsed", JSON.stringify(collapsed)); renderTreeList(); }
@@ -748,22 +998,63 @@ async function openDoc(path){
   $("#freshHint").style.display="none";
   document.body.classList.add("has-doc"); renderTreeList(); render(); }
 function closeDoc(){ goHome(); }
-function goHome(){ if(!state.authenticated) return; cur=null; document.body.classList.remove("has-doc"); renderTreeList(); showHome(); }
+function goHome(){ if(!state.authenticated) return; cur=null; document.body.classList.remove("has-doc"); renderTreeList(); return showHome(); }
+// ---------- 命令面板(⌘K / Ctrl+K):搜文档、执行操作、直接向 AI 提问 ----------
+let pal = {items:[], i:0};
+function openPalette(){ if(!state || !state.authenticated) return;
+  let el=$("#palette");
+  if(!el){ el=document.createElement("div"); el.id="palette"; el.onclick=closePalette;
+    el.innerHTML=`<div class="palbox" onclick="event.stopPropagation()"><div class="palin">${ico("search",18)}<input id="palq" placeholder="搜索文档、执行操作,或直接向 AI 提问…" autocomplete="off" spellcheck="false" oninput="pal.i=0;palRender()" onkeydown="palKey(event)"><kbd>Esc</kbd></div>
+      <div id="pallist"></div><div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 执行</span><span><kbd>Esc</kbd> 关闭</span></div></div>`;
+    document.body.appendChild(el); }
+  el.classList.add("on"); $("#palq").value=""; pal.i=0; palRender(); setTimeout(()=>$("#palq").focus(), 20); }
+function closePalette(){ const el=$("#palette"); if(el) el.classList.remove("on"); }
+function palActions(){ return [
+  {ic:"orbit", t:"回到知识星空", run:goHome},
+  can("write") && {ic:"filePlus", t:"新建文档", run:()=>newDoc("")},
+  can("write") && {ic:"folderPlus", t:"新建文件夹", run:()=>newFolder("")},
+  can("write") && {ic:"trash", t:"回收站", run:openTrash},
+  can("admin") && {ic:"users", t:"用户看板", run:openUsers},
+  {ic:"key", t:"API 密钥与接口文档", run:()=>openApi()},
+  can("admin") && {ic:"cpu", t:"模型与数据源", run:openKey},
+  {ic:"sun", t:"切换明暗主题", run:toggleTheme},
+].filter(Boolean); }
+function palRender(){ const q=$("#palq").value.trim(), ql=q.toLowerCase();
+  const docsHit = ql ? tree.docs.filter(d=>(d.title+" "+d.path).toLowerCase().includes(ql)).slice(0,8)
+    .map(d=>({ic:"file", t:d.title, sub:d.path, k:"文档", run:()=>openDoc(d.path)})) : [];
+  const ask = q ? [{ic:"msg", t:`问 AI:${q}`, sub:"在知识星空里作答,带出处", k:"提问", run:async ()=>{ if(cur || !$("#askLayer")) await goHome(); askOnMap(q); }}] : [];
+  const acts = palActions().filter(a=>!ql || a.t.toLowerCase().includes(ql)).map(a=>({...a, k:"操作"}));
+  pal.items = [...docsHit, ...ask, ...acts]; pal.i = Math.min(pal.i, Math.max(0, pal.items.length-1));
+  let last="", h="";
+  pal.items.forEach((it,i)=>{ if(it.k!==last){ h+=`<div class="palsec">${it.k}</div>`; last=it.k; }
+    h+=`<div class="palit${i===pal.i?' on':''}" onmouseenter="pal.i=${i};palMark()" onclick="palRun(${i})">${ico(it.ic,16)}<span class="pt">${esc(it.t)}${it.sub?`<small>${esc(it.sub)}</small>`:''}</span>${i===pal.i?'<kbd>↵</kbd>':''}</div>`; });
+  $("#pallist").innerHTML = h || `<div class="palempty">没有匹配的文档或操作</div>`; }
+function palMark(){ document.querySelectorAll("#pallist .palit").forEach((e,i)=>e.classList.toggle("on", i===pal.i)); }
+function palRun(i){ const it=pal.items[i]; if(!it) return; closePalette(); it.run(); }
+function palKey(e){
+  if(e.key==="ArrowDown" || e.key==="ArrowUp"){ e.preventDefault(); const n=pal.items.length; if(!n) return;
+    pal.i=(pal.i+(e.key==="ArrowDown"?1:-1)+n)%n; palRender(); const on=$("#pallist .palit.on"); on && on.scrollIntoView({block:"nearest"}); }
+  else if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); palRun(pal.i); }
+  else if(e.key==="Escape"){ closePalette(); } }
+document.addEventListener("keydown", e=>{ if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==="k"){ e.preventDefault(); $("#palette.on") ? closePalette() : openPalette(); } });
 function render(){
   if(!cur) return;
   const d=cur, n=(d.attachments||[]).length;
-  const tabs=[["内容","内容"],["附件","📎 附件"+(n?` (${n})`:"")],["历史","修改历史"]];
-  let h = `<button class="docclose" onclick="closeDoc()" title="关闭,回到知识星空">✕</button>
-    <div class="docheader"><div class="dochead"><b style="font-size:17px">${esc(d.title)}</b>
-      <span class="crumb">📁 ${esc(d.folder||"根目录")}${d.owner?' · 创建者 '+esc(d.owner):''}${d.history&&d.history[0]?' · 最后修改 '+esc(d.history[0].author)+' '+esc(d.history[0].date):''}</span></div>
-      <div class="tabs">${tabs.map(([k,l])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${l}</div>`).join("")}</div></div>
+  const tabs=[["内容","内容","book"],["附件","附件","clip",n],["历史","修改历史","history",(d.history||[]).length]];
+  const crumbs=(d.folder||"").split("/").filter(Boolean), last=d.history&&d.history[0];
+  let h = `<button class="docclose ibtn" onclick="closeDoc()" title="关闭,回到知识星空" aria-label="关闭">${ico("x",17)}</button>
+    <div class="docheader"><div class="crumbs"><span class="cr home" onclick="goHome()">${ico("orbit",13)}知识星空</span>${crumbs.map((c,i)=>
+        `<span class="crsep">${ico("chev",12)}</span><span class="cr" onclick="revealFolder('${sq(crumbs.slice(0,i+1).join("/"))}')">${esc(c)}</span>`).join("")}</div>
+      <h2 class="dtitle">${esc(d.title)}</h2>
+      <div class="dmeta">${d.owner?`<span class="mchip"><span class="ava xs">${esc(d.owner[0].toUpperCase())}</span>${esc(d.owner)} 创建</span>`:''}${last?`<span class="mchip">${ico("history",12)}${esc(last.author)} 修改于 ${esc(last.date)}</span>`:''}</div>
+      <div class="tabs">${tabs.map(([k,l,ic,c])=>`<div class="tab ${tab===k?'sel':''}" onclick="setTab('${k}')">${ico(ic,14)}${l}${c?`<em>${c}</em>`:''}</div>`).join("")}</div></div>
     <div class="doctabbody">`;
   if(tab==="内容"){
     const vm = can("write") ? viewMode : "read";
     h += `<div class="row" style="margin:0 0 12px">
-      <div class="vmtabs w"><span class="vmtab ${vm==='read'?'sel':''}" onclick="setView('read')">📖 阅读</span>
-        <span class="vmtab ${vm==='edit'?'sel':''}" onclick="setView('edit')">✎ 编辑</span></div>
-      <span style="flex:1"></span><button class="mini" onclick="downloadMd()">⬇ 导出 .md</button></div>`;
+      <div class="seg slide vm w${vm==='edit'?' t':''}"><span class="${vm==='read'?'sel':''}" onclick="setView('read')">${ico("book",13)}阅读</span>
+        <span class="${vm==='edit'?'sel':''}" onclick="setView('edit')">${ico("pencil",13)}编辑</span></div>
+      <span style="flex:1"></span><button class="ghost" onclick="downloadMd()">${ico("download",14)}导出 .md</button></div>`;
     if(vm==="edit") h += editorBox();
     else h += `<div class="mdbody read-pane docscroll">${mdToHtml(d.body)}</div>`;
   } else if(tab==="附件") h += attachView(d);
@@ -774,7 +1065,7 @@ function setTab(t){ tab=t; render(); }
 function setView(m){ if(viewMode!=="read" && m==="read" && editBuf!==cur.body && !confirm("有未保存的修改,放弃吗?")) return;
   if(m!=="read" && viewMode==="read") editBuf=cur.body; viewMode=m; render(); const e=$("#ed"); if(e) e.focus(); }
 function editorBox(){ return `<div class="editbox"><textarea id="ed" oninput="editBuf=this.value" spellcheck="false">${esc(editBuf)}</textarea>
-  <div class="row edfoot"><button class="primary" onclick="saveDoc()">保存</button><button onclick="editBuf=cur.body;viewMode='read';render()">取消</button>
+  <div class="row edfoot"><button class="primary" onclick="saveDoc()">保存版本</button><button onclick="editBuf=cur.body;viewMode='read';render()">取消</button>
   <span class="hint">保存 = 一个署名版本,可在「修改历史」还原。</span></div></div>`; }
 async function saveDoc(){
   try{ await post("/api/save",{path:cur.path, body:editBuf, base_hash:cur.content_hash});
@@ -785,13 +1076,13 @@ async function saveDoc(){
     else toast(e.message,false); } }
 function downloadMd(){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([cur.body],{type:"text/markdown"}));
   a.download=(cur.title||"doc")+".md"; a.click(); }
-const ICON = {pdf:'📄',image:'🖼️',video:'🎬',audio:'🎧',table:'📊',doc:'📃',text:'📝',html:'🌐',other:'📎'};
+const ICON = {pdf:'file',image:'image',video:'file',audio:'file',table:'table',doc:'file',text:'file',html:'link',other:'clip'};
 function attachView(d){
   const url = a => `/api/attachment?path=${encodeURIComponent(d.path)}&name=${encodeURIComponent(a.name)}`;
   let h = `<p class="hint">附件是这篇知识的原始依据(PDF、图片、表格、网页…)。AI 回答时会按需读取其中的文字。</p>
     <div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
-      <button class="primary" onclick="$('#upfile').click()">＋ 上传附件</button></div><div class="docscroll">`;
-  h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ICON[a.type]||'📎'}</span>
+      <button class="primary" onclick="$('#upfile').click()">${ico("upload",14)}上传附件</button></div><div class="docscroll">`;
+  h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ico(ICON[a.type]||'clip',18)}</span>
       <div class="rawmeta"><a href="${url(a)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="hint">${(a.size/1024).toFixed(1)} KB</span></div>
       <button class="mini w" onclick="detach('${sq(a.name)}')">删除</button></div>`).join("") || `<p class="muted">还没有附件。</p>`;
   return h + `</div>`; }
@@ -804,8 +1095,9 @@ async function detach(name){ if(!await uiConfirm(`删除附件「${name}」?`, {
 function histView(d){
   const hs=d.history||[]; if(!hs.length) return `<p class="muted">还没有修改记录。</p>`;
   return `<p class="hint">每次保存都是一个署名版本。点一条看这一版改了什么;训练者可以把文档还原到任一版(还原本身也是一个新版本)。</p>`
-    + hs.map((c,i)=>`<div class="card" style="cursor:pointer" onclick="showCommit('${c.rev}','${sq(c.short)}')"><b>${esc(c.subject)}</b>
-      <div class="hint">${esc(c.author)} · ${esc(c.date)} · <code>${esc(c.short)}</code>${i===0?' · 当前版本':''}</div></div>`).join(""); }
+    + `<div class="tline">` + hs.map((c,i)=>`<div class="tli${i===0?' now':''}" onclick="showCommit('${c.rev}','${sq(c.short)}')"><i class="tdot"></i>
+      <div class="tbody"><b>${esc(c.subject)}</b>${i===0?'<em class="tnow">当前版本</em>':''}
+      <div class="hint"><span class="ava xs">${esc((c.author||"?")[0].toUpperCase())}</span>${esc(c.author)} · ${esc(c.date)} · <code>${esc(c.short)}</code></div></div></div>`).join("") + `</div>`; }
 async function showCommit(rev, short){
   const j = await api(`/api/diff?path=${encodeURIComponent(cur.path)}&rev=${rev}`);
   showModal(`<style>.modal{width:min(900px,96vw)}</style><h3>版本 ${esc(short)}</h3>${renderDiff(j.diff)}
@@ -831,7 +1123,7 @@ function composeKey(e, send){ if(e.key==="Enter" && !e.shiftKey && !e.isComposin
 function autoGrow(el){ el.style.height="auto"; el.style.height=Math.min(el.scrollHeight, 160)+"px";
   const L=$("#askLayer"), bar=el.closest(".askbar"); if(L && bar) L.style.setProperty("--abh", bar.offsetHeight+"px"); }
 function modeSeg(){ if(!can("write")) return "";
-  const t=training(); return `<span class="seg" title="查询:只回答,不改知识 · 训练:AI 会按你的话修改知识库并提交"><span class="${t?'':'sel'}" onclick="setChatMode('ask')">🔍 查询</span><span class="${t?'sel':''}" onclick="setChatMode('edit')">🎓 训练</span></span>`; }
+  const t=training(); return `<span class="seg slide${t?' t':''}" title="查询:只回答,不改知识 · 训练:AI 会按你的话修改知识库并提交"><span class="${t?'':'sel'}" onclick="setChatMode('ask')">${ico("search",13)}查询</span><span class="${t?'sel':''}" onclick="setChatMode('edit')">${ico("cap",13)}训练</span></span>`; }
 function setChatMode(m){ chatMode=m; localStorage.setItem("kb_chat_mode", m);
   const el=$("#chatInput")||$("#askq"), v=el?el.value:""; if(cur) renderRail(); else renderAsk();
   const n=$("#chatInput")||$("#askq"); if(n){ n.value=v; autoGrow(n); n.focus(); } }
@@ -842,20 +1134,23 @@ function citeChips(text, sources){
     return s ? `<span class="cite" title="${escA(s.title+' · '+(s.heading||''))}" onclick="openDoc('${sq(s.path)}')"><i class="anum">${n}</i>${esc(s.title)}</span>` : m; }); }
 function renderRail(){
   const edit = training();
-  let h = `<h4 style="display:flex;align-items:center;gap:8px">🤖 AI 助手<span style="flex:1"></span>${chatMsgs.length?'<button class="mini" onclick="clearChat()">清空</button>':''}</h4>
-    <div class="hint" style="flex:0 0 auto;margin:0 0 8px">${edit
-      ? '🎓 训练模式:AI 会按你的话<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」还原。'
-      : '🔍 查询模式:只回答,不改文档。'+(can("write")?'要让 AI 动手改,切到「🎓 训练」。':'')}</div>
-    <div class="railscroll" id="chatScroll" style="display:flex;flex-direction:column;gap:8px">`;
-  if(!chatMsgs.length) h += `<p class="muted">问点什么,比如「这篇的结论是什么?」${can("write")?'或在训练模式下说「把限流改成每秒 800」。':''}</p>`;
+  let h = `<div class="railhead"><span class="aimark">${ico("spark",15)}</span><div><b>AI 助手</b><small>围绕这篇文档${edit?'修改知识':'问答'}</small></div>
+      <span style="flex:1"></span>${chatMsgs.length?`<button class="ibtn sm" title="清空对话" onclick="clearChat()">${ico("trash",14)}</button>`:''}</div>
+    <div class="modenote${edit?' train':''}">${edit
+      ? `${ico("cap",13)}<span>训练模式:AI 会<b>直接改这篇文档并提交</b>(署名是你),可在「修改历史」还原。</span>`
+      : `${ico("search",13)}<span>查询模式:只回答,不改文档。${can("write")?'要让 AI 动手改,切到「训练」。':''}</span>`}</div>
+    <div class="railscroll" id="chatScroll" style="display:flex;flex-direction:column;gap:10px">`;
+  if(!chatMsgs.length){ const sug = edit ? ["补一段适用范围和例外情况","把文中的旧数值更新为最新口径"] : ["这篇的结论是什么?","用三句话总结要点","有哪些容易踩坑的地方?"];
+    h += `<div class="aiempty"><div class="aiorb">${ico("bot",22)}</div><p>${edit?'告诉 AI 要怎么改这篇文档':'问点关于这篇文档的问题'}</p>
+      <div class="sugs">${sug.map(x=>`<button onclick="const i=$('#chatInput');i.value='${sq(x)}';autoGrow(i);i.focus()">${esc(x)}</button>`).join("")}</div></div>`; }
   chatMsgs.forEach(m=>{ const me=m.role==="user";
-    h += `<div class="chatmsg ${me?'me':'ai'}"><div class="meta">${me?'我':'🤖 AI'}${m.edited?` · ✏️ 已改 ${m.edited} 处`:''}</div>
+    h += `<div class="chatmsg ${me?'me':'ai'}"><div class="meta">${me?'我':`<span class="aimark xs">${ico("spark",10)}</span>AI`}${m.edited?` · 已改 ${m.edited} 处`:''}</div>
       <div class="cbubble ${me?'':'mdbody'}" ${m._pending?'id="chatPending"':''}>${me?esc(m.content):m._pending?pendingHtml(m):citeChips(m.content, m.sources)}</div></div>`; });
   const seg = modeSeg();
   h += `</div><div class="chatcompose">${seg?`<div>${seg}</div>`:''}
     <div class="composebox${edit?' train':''}"><textarea id="chatInput" rows="1" spellcheck="false" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…(Shift+Enter 换行)':'问点什么…(Shift+Enter 换行)'):'未接入模型'}"
       ${state.llm_available?'':'disabled'} oninput="autoGrow(this)" onkeydown="composeKey(event, sendChat)"></textarea>
-    <button class="primary" ${state.llm_available?'':'disabled'} onclick="sendChat()">发送</button></div></div>`;
+    <button class="primary send" title="发送" aria-label="发送" ${state.llm_available?'':'disabled'} onclick="sendChat()">${ico("arrowUp",16)}</button></div></div>`;
   const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
 function pendingHtml(o){ return (o.partial?mdToHtml(o.partial):"") + `<p class="muted streaming">${esc(o.status || (o.partial?"":o.content))}</p>`; }
 async function sendChat(){
@@ -877,8 +1172,9 @@ async function showHome(){
   $("#content").innerHTML=`<div class="homewrap" id="homeWrap"><div class="muted" style="margin:auto">正在生成知识星空…</div></div>`;
   let j; try{ j = await api("/api/graph"); }catch(e){ $("#homeWrap").innerHTML=`<p class="err" style="margin:auto">${esc(e.message)}</p>`; return; }
   const folders=j.nodes.filter(n=>n.kind==="Folder").length, docsN=j.nodes.length-folders;
-  $("#homeWrap").innerHTML=`<div class="homehead"><h2>知识星空</h2>
-      <span class="hint">${folders} 个文件夹 · ${docsN} 篇文档 · ${j.edges.length} 条链接 · 大星是文件夹,绕着它转的小星是其中的文档 · 点大星飞进星团,再点小星打开</span></div>
+  $("#homeWrap").innerHTML=`<div class="homehead"><div class="hh-title"><h2>知识星空</h2><span class="hh-sub">KNOWLEDGE COSMOS</span></div>
+      <div class="chips"><span class="chip">${ico("folder",13)}<b>${folders}</b>文件夹</span><span class="chip">${ico("spark",13)}<b>${docsN}</b>文档</span><span class="chip">${ico("link",13)}<b>${j.edges.length}</b>链接</span></div>
+      <span class="hh-hint" title="大星是文件夹,绕着它转的小星是其中的文档">点大星飞进星团 · 再点小星打开 · <kbd>${navigator.platform.includes("Mac")?"⌘":"Ctrl"} K</kbd> 快速跳转</span></div>
     <div class="homesky"><div id="galaxyHost"></div><div id="askLayer"></div></div>`;
   const host=$("#galaxyHost");
   if(!j.nodes.length){ host.style.display="grid"; host.innerHTML=`<div class="homeempty"><h2>知识库还是空的</h2>
@@ -971,7 +1267,7 @@ function askLayerHtml(){
   const t=training();
   h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)">${modeSeg()}
       <textarea id="askq" rows="1" spellcheck="false" oninput="autoGrow(this)" onkeydown="composeKey(event, ()=>askOnMap(this.value))"
-        placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送,Shift+Enter 换行)'}"></textarea><button class="primary" title="发送">↑</button></form>`;
+        placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送,Shift+Enter 换行)'}"></textarea><button class="primary send" title="发送" aria-label="发送">${ico("arrowUp",17)}</button></form>`;
   return h; }
 function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], cs=boardCards(askState);
@@ -1110,7 +1406,10 @@ function refreshLine(r){
 async function pollRefresh(){
   const ds = await api("/api/datasources").catch(()=>null); if(!ds) return;
   const r = ds.refresh || {}, pill = $("#llmPill");
-  pill.textContent = (state.llm_available ? "LLM ✓" : "LLM 未接入") + (r.running ? (r.phase==="解读中" ? ` · 解读中 ${r.done}/${r.total}` : " · 刷新中") : "");
+  const interp = r.running && r.phase==="解读中" && r.total;
+  $("#llmTxt").textContent = (state.llm_available ? "LLM 在线" : "LLM 未接入") + (r.running ? (interp ? ` · 解读 ${r.done}/${r.total}` : " · 刷新中") : "");
+  pill.classList.toggle("running", !!r.running); pill.classList.toggle("indet", !!r.running && !interp);
+  pill.style.setProperty("--p", interp ? Math.max(3, Math.round(100*r.done/r.total))+"%" : "0%");
   if($("#refreshOut")) $("#refreshOut").textContent = refreshLine(r);
   if(refreshWasRunning && !r.running){ await loadTree(); refreshHome(); }
   refreshWasRunning = !!r.running; return r; }
@@ -1188,8 +1487,10 @@ function mdToHtml(md){
   flush(); return out; }
 
 // ---------- 主题 ----------
-function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.textContent = t==="light"?"🌙":"☀️"; }
+function applyTheme(t){ document.documentElement.setAttribute("data-theme", t); localStorage.setItem("kb-theme", t); const b=$("#themeBtn"); if(b) b.innerHTML = ico(t==="light"?"moon":"sun"); }
 function toggleTheme(){ applyTheme((document.documentElement.getAttribute("data-theme")||"dark")==="dark"?"light":"dark"); }
+paintIcons();
+if(!navigator.platform.includes("Mac")) $("#cmdkKey").textContent="Ctrl K";
 applyTheme(localStorage.getItem("kb-theme")||"dark");
 boot().catch(e=>{ document.body.classList.remove("booting"); document.body.innerHTML = `<p style="padding:40px;color:#f06b6b">启动失败: ${esc(e.message)}</p>`; });
 </script>
