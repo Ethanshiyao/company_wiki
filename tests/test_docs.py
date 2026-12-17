@@ -131,3 +131,28 @@ def test_graph_each_system_and_db_is_a_star(w):
     assert n["系统/数据库/prd_cbs"]["summary"].startswith("数据库 · 1")
     assert n["系统/接口/CBS/订单.md"]["parent"] == "系统/接口/CBS" and "系统" not in n     # 不再有一整颗「系统」大星
     assert n["订单"]["kind"] == "Folder"                                                      # 普通顶层文件夹照旧
+
+
+def test_notes_layer(w):
+    from kb import agent, notes, search
+    A, B = "订单/缓存策略.md", "订单/限流.md"
+    nid = notes.save(w, [A + "#ttl", B], "缓存 TTL 的单位是秒,不是分钟;限流阈值按租户算", "tom")
+    d = docs.get(w, A)
+    assert d["notes"][0]["id"] == nid and "人工补充" not in d["body"]              # 条目不写进原始文档
+    assert [x["path"] for x in d["links"]] == [B] and d["links"][0]["origin"] == "human"   # 同一条知识挂的对象彼此相关
+    assert {"s": A, "d": B} in docs.graph(w)["edges"]                                # 星图连线读关联层
+    hit = search.search(w, "TTL 单位", k=3)[0]
+    assert hit["path"] in (A, B) and hit["heading"] == "人工补充"                    # 检索能搜到条目,记在对象名下
+    assert any(ln[0] == f"人工补充 #{nid}" for g in search.grep(w, "按租户算")["docs"] for ln in g["lines"])
+    env = agent.Env(w, "vic")
+    out = agent.TOOLS["read_doc"].fn(env, A)
+    assert f"条目 #{nid}" in out and "字段 ttl" in out and "相关对象" in out and B in out   # AI 读文档时带出条目和相关对象
+    assert "人工补充" in agent.add_sources(env, search.search(w, "大促 QPS", k=2))    # 命中文档的别的段落,也带出它的条目
+    n2 = notes.save(w, [A], "缓存 TTL 的单位是秒;大促期间改为 60 秒", "tom", replaces=nid)
+    live_ = docs.get(w, A)["notes"]
+    assert {n["id"]: n["status"] for n in live_} == {nid: "void", n2: "active"} and f"#{n2}" in live_[1]["reason"]
+    assert docs.get(w, A)["links"] == [] and f"条目 #{nid}" not in agent.TOOLS["read_doc"].fn(env, A)   # 作废的不再被使用
+    notes.link(w, A, B, "同一流程", "都在下单链路上", "tom")
+    assert docs.get(w, B)["links"][0]["kind"] == "同一流程"
+    with pytest.raises(ValueError):
+        notes.save(w, ["不存在.md"], "x", "tom")

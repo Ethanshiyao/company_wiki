@@ -14,7 +14,7 @@ import posixpath
 import re
 from pathlib import Path
 
-from . import blobstore, extract
+from . import blobstore, extract, notes
 from . import workspace as ws
 from .frontmatter import Document
 
@@ -130,8 +130,14 @@ def history(w: ws.Workspace, rel: str, limit: int = 50) -> list[dict]:
 
 def get(w: ws.Workspace, rel: str) -> dict:
     _, title, body, owner, _ = _row(w, rel)
+    nb = notes.neighbors(w, rel)
+    if nb:
+        ps = [n["path"] for n in nb]
+        titles = dict(w.db.q("SELECT path, title FROM kb_docs WHERE live = 1 AND path IN (" + ",".join("?" * len(ps)) + ")", ps))
+        nb = [n | {"title": titles[n["path"]]} for n in nb if n["path"] in titles]
     return {"path": rel, "folder": _folder(rel), "title": title, "owner": owner, "body": body,
-            "content_hash": content_hash(body), "history": history(w, rel), "attachments": attachments(w, rel)}
+            "content_hash": content_hash(body), "history": history(w, rel), "attachments": attachments(w, rel),
+            "notes": notes.for_docs(w, [rel], live_only=False).get(rel, []), "links": nb}
 
 
 def all_docs(w: ws.Workspace, with_body: bool = True) -> list[tuple]:
@@ -425,4 +431,7 @@ def graph(w: ws.Workspace) -> dict:
         for name in _WIKI_LINK.findall(body):
             if name.strip() in by_title:
                 edges.add((rel, by_title[name.strip()]))
+    for a_, b_ in notes.edges(w):              # 关联层:训练者说的关系、一条知识同时挂的对象、结构推断
+        if a_ in paths and b_ in paths and (b_, a_) not in edges:
+            edges.add((a_, b_))
     return {"nodes": nodes, "edges": [{"s": s, "d": t} for s, t in sorted(edges) if s != t]}

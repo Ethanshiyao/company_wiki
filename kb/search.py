@@ -8,7 +8,7 @@ import math
 import re
 from collections import Counter
 
-from . import docs
+from . import docs, notes
 from . import workspace as ws
 
 try:
@@ -113,8 +113,19 @@ def _rows(w: ws.Workspace, q: str) -> list[tuple]:
 
 
 def _corpus(w: ws.Workspace, q: str) -> list[tuple[str, str, str, str]]:
+    rows = list(_rows(w, q))
+    if w.db.dialect == "mysql":          # 知识条目不在 kb_docs 的全文索引里:按条目文字再补一路候选
+        live = notes.all_live(w)         # ponytail: 条目全量读进来打分;上万条时给 kb_notes 加全文索引
+        sc = bm25([tokens(n["body"]) for n in live], tokens(q))
+        want = {t.split("#")[0] for n, s in sorted(zip(live, sc), key=lambda z: -z[1])[:20] if s > 0 for t in n["targets"]}
+        want -= {r[0] for r in rows}
+        if want:
+            rows += w.db.q("SELECT path, title, body FROM kb_docs WHERE live = 1 AND path IN (" + ",".join("?" * len(want)) + ")",
+                           sorted(want))
+    attached = notes.for_docs(w, [r[0] for r in rows])
     out = []
-    for rel, title, body in _rows(w, q):
+    for rel, title, body in rows:
+        body += notes.section(attached.get(rel, []), rel)      # 条目拼在对象后面,成为它的「人工补充」一节
         out.extend((rel, title, h, text) for h, text in sections(body) or [("(开头)", "")])
     return out
 
@@ -163,6 +174,22 @@ def grep(w: ws.Workspace, pattern: str, regex: bool = False, ignore_case: bool =
             lines += len(out[-1]["lines"])
         if len(out) >= GREP_DOCS or lines >= GREP_LINES:
             break
+    by_path = {d["path"]: d for d in out}
+    for n in notes.all_live(w):          # 知识条目也按原文找,记在它挂的文档名下
+        if not any(hit(ln) for ln in n["body"].splitlines()):
+            continue
+        for t in n["targets"]:
+            p = t.split("#")[0]
+            if folder and not p.startswith(folder.strip("/") + "/"):
+                continue
+            if p not in by_path:
+                r = w.db.one("SELECT title FROM kb_docs WHERE live = 1 AND path = ?", (p,))
+                if not r or len(out) >= GREP_DOCS:
+                    continue
+                by_path[p] = {"path": p, "title": r[0], "lines": [], "total": 0}
+                out.append(by_path[p])
+            by_path[p]["lines"].append((f"人工补充 #{n['id']}", " ".join(n["body"].split())[:LINE_CAP]))
+            by_path[p]["total"] += 1
     return {"docs": out, "truncated": len(out) >= GREP_DOCS or lines >= GREP_LINES}
 
 

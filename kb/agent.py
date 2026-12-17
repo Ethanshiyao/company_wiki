@@ -13,7 +13,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import apitool, docs, llm, permissions, sandbox, search, sessionlog, sqltool
+from . import apitool, docs, llm, notes, permissions, sandbox, search, sessionlog, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -92,6 +92,10 @@ def add_sources(env: Env, hits: list[dict]) -> str:
         if idx is None:
             env.sources.append(h); idx = len(env.sources) - 1
         lines.append(f"[来源 {idx + 1}] {h['title']} · {h.get('heading', '')} ({h['path']})\n{h.get('snippet', '')}")
+    attached = notes.for_docs(env.workspace, [h["path"] for h in hits]) if hits else {}
+    extra = [f"({p})\n" + "\n".join(notes.lines(ns, p)) for p, ns in sorted(attached.items())][:8]
+    if extra:
+        lines.append("<上面这些文档的人工补充(人确认过,优先于 AI 解读和字面意思)>\n" + "\n".join(extra))
     return "\n\n".join(lines) or "(没有检索到相关内容)"
 
 
@@ -121,6 +125,10 @@ def _grep_kb(env: Env, pattern: str, regex: bool = False, ignore_case: bool = Tr
 def _read_doc(env: Env, path: str) -> str:
     d = docs.get(env.workspace, path)
     text = d["body"][:READ_LIMIT] + ("\n…(已截断)" if len(d["body"]) > READ_LIMIT else "")
+    text += notes.section([n for n in d["notes"] if n["status"] != "void"], path)
+    if d["links"]:
+        text += "\n\n<相关对象(改动这里可能影响它们)>\n" + "\n".join(
+            f"- {x['title']} ({x['path']}) · {x['kind']}" + (f" · {x['why']}" if x["origin"] == "human" and x["why"] else "") for x in d["links"][:15])
     if d["attachments"]:
         text += "\n\n<附件(可用 read_attachment 读取)>\n" + "\n".join(f"- {a['name']}" for a in d["attachments"])
     return f"# {d['title']}({path})\n\n{text}"
@@ -140,6 +148,38 @@ def _edit_doc(env: Env, path: str, old: str, new: str) -> str:
     rev = docs.replace_once(env.workspace, path, old, new, env.user)[:8]
     env.edits.append({"path": path, "rev": rev})
     return f"已修改并提交 {path}" + (f"(版本 {rev})" if rev else "")
+
+
+@tool("save_note", "记一条知识条目:对某张表、某个字段、某个接口的纠正或补充(含义、业务口径、注意事项)。一条只记一件事,"
+                   "挂在它所说的对象上(可以同时挂几个);立即生效,所有人下次提问就会用到,也会让相关对象在刷新时重新解读。"
+                   "对象上已经有说同一件事的旧条目时,用 replaces 取代它,不要重复新建。",
+      {"targets": {"type": "array", "items": {"type": "string"},
+                   "description": "对象的文档路径,如 系统/数据库/prd_cbs/t_order.md;针对字段写成 路径#字段名"},
+       "text": {"type": "string", "description": "这条知识的内容,写清楚是哪个字段/接口、正确的意思是什么"},
+       "replaces": {"type": "integer", "description": "被取代的旧条目编号(read_doc 里的「条目 #N」),没有就不填"}}, min_role="trainer")
+def _save_note(env: Env, targets: list, text: str, replaces: int = 0) -> str:
+    nid = notes.save(env.workspace, targets, text, env.user, replaces or None)
+    env.edits.append({"path": str(targets[0]).split("#")[0], "rev": f"条目#{nid}"})
+    return f"已记为条目 #{nid},挂在: " + ", ".join(map(str, targets)) + (f";旧条目 #{replaces} 已作废" if replaces else "")
+
+
+@tool("void_note", "作废一条知识条目(它错了或不再适用)。保留历史,不再被使用。",
+      {"id": {"type": "integer"}, "reason": {"type": "string"}}, min_role="trainer")
+def _void_note(env: Env, id: int, reason: str = "") -> str:   # noqa: A002
+    notes.set_status(env.workspace, int(id), "void", reason or f"{env.user} 作废", env.user)
+    env.edits.append({"path": "", "rev": f"条目#{id}"})
+    return f"条目 #{id} 已作废"
+
+
+@tool("link_docs", "记下两个对象之间的关系(如:这个接口写的是那张表、这两张表是主从关系、这个流程调用那个接口)。"
+                   "只在用户明确说了关系时使用;它会出现在星空图和「相关对象」里,结构变化时用来判断影响范围。",
+      {"a": {"type": "string", "description": "文档路径"}, "b": {"type": "string", "description": "文档路径"},
+       "kind": {"type": "string", "description": "关系,几个字:读写 / 调用 / 主从 / 同一流程 …"},
+       "why": {"type": "string", "description": "依据,一句话"}}, min_role="trainer")
+def _link_docs(env: Env, a: str, b: str, kind: str, why: str = "") -> str:
+    notes.link(env.workspace, a, b, kind, why, env.user)
+    env.edits.append({"path": a, "rev": "关联"})
+    return f"已记下关系:{a} —{kind}— {b}"
 
 
 @tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。只在用户明确要求单独成篇时使用;"

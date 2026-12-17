@@ -21,14 +21,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
 from . import apitool, docs, llm, search, sqltool
+from . import notes as kbnotes
 from . import kernel as K
 from . import workspace as ws
 
 DB_FOLDER = "系统/数据库"
 API_FOLDER = "系统/接口"
 AUTHOR = "system"
-NOTE = ("> 本文由系统根据{src}自动生成并定时刷新。「AI 解读」是模型结合结构、相关接口/表和人工补充写的,其余照抄数据源,手改这两部分会被覆盖。\n"
-        "> 发现理解错了:在文末「## 人工补充」写正确的意思(没有就新建)。它优先于 AI 解读、刷新时保留,"
+NOTE = ("> 本文由系统根据{src}自动生成并定时刷新。「AI 解读」是模型结合结构、相关接口/表和人工补充写的,其余照抄数据源,手改会被覆盖。\n"
+        "> 发现理解错了:在页面的「人工补充」里记一条(或在训练模式里告诉 AI)。它优先于 AI 解读、不随刷新丢失,"
         "并让这张表和相关的表、接口在下次刷新时按它重新解读。\n")
 MANUAL_RE = re.compile(r"(?m)^## 人工补充[ \t]*$")
 INTERP_RE = re.compile(r"(?ms)^## AI 解读[ \t]*\n(.*?)(?=^## |\Z)")
@@ -139,6 +140,70 @@ def api_docs(eps: list[dict]) -> tuple[dict[str, tuple[str, str]], set[str]]:
     return out, folders
 
 
+def _struct(rel: str, doc: str) -> dict[str, str]:
+    """结构里可比对的部分:表 → {列: 类型};接口 → {"METHOD 路径": "参数,参数"}。doc 可以是整篇旧文档。"""
+    m = MANUAL_RE.search(doc)
+    doc = INTERP_RE.sub("", doc[:m.start()] if m else doc)
+    if rel.startswith(DB_FOLDER + "/"):
+        return {c: t.strip() for c, t in re.findall(r"(?m)^\| `([^`]+)` \| ([^|]*) \|", doc)}
+    out = {}
+    for block in re.split(r"(?m)(?=^## \w+ `)", doc):
+        h = re.match(r"## (\w+) `([^`]+)`", block)
+        if h:
+            out[f"{h.group(1)} {h.group(2)}"] = ",".join(sorted(re.findall(r"(?m)^\| `([^`]+)` \|", block)))
+    return out
+
+
+def _diff(rel: str, old: str, new: str) -> dict | None:
+    a, b = _struct(rel, old), _struct(rel, new)
+    if not a or a == b:
+        return None
+    what = "字段" if rel.startswith(DB_FOLDER + "/") else "接口"
+    return {"what": what, "added": sorted(set(b) - set(a)), "removed": sorted(set(a) - set(b)),
+            "changed": {k: (a[k], b[k]) for k in sorted(set(a) & set(b)) if a[k] != b[k]}}
+
+
+def _stale_reason(note: dict, rel: str, d: dict) -> str:
+    """这条条目提到的东西是不是被删了/改了。返回原因;没受影响返回空串。"""
+    text = note["body"].lower()
+    anchors = {t.split("#")[1].lower() for t in note["targets"] if t.split("#")[0] == rel and "#" in t}
+
+    def hit(name: str) -> bool:
+        key = name.split(" ", 1)[-1].lower()            # 接口用路径部分去对
+        return key in anchors or (len(key) >= 3 and re.search(r"(?<![a-z0-9_])" + re.escape(key) + r"(?![a-z0-9_])", text) is not None)
+    for name in d["removed"]:
+        if hit(name):
+            return f"{d['what']} {name} 已不存在"
+    for name, (o, n) in d["changed"].items():
+        if hit(name):
+            return f"{d['what']} {name} 变了:{o or '(无)'} → {n or '(无)'}"
+    return ""
+
+
+def _struct_links(wanted: dict) -> list[tuple[str, str, str, str]]:
+    """结构推断的关联:接口路径里出现表名 → 接口文档—表;xxx_id 列 → 同库的 xxx 表。
+    ponytail: 名字匹配会误连(通用词已排除),只当「可能相关」用;接上源码后按调用链换掉。"""
+    dbs = {r: _table_stem(PurePosixPath(r).stem) for r in wanted if r.startswith(DB_FOLDER + "/")}
+    apis = {r: _norm(" ".join(p for _, p, _ in _endpoints(b))) for r, (_, _, b) in wanted.items() if r.startswith(API_FOLDER + "/")}
+    by_stem: dict[tuple, list[str]] = {}
+    for r, stem in dbs.items():
+        by_stem.setdefault((str(PurePosixPath(r).parent), stem), []).append(r)
+    out = []
+    for r, stem in dbs.items():
+        if len(stem) >= 5 and stem not in _STOP:
+            out += [(r, a, "读写(推断)", f"接口路径里出现表名 {PurePosixPath(r).stem}") for a, paths in apis.items() if stem in paths][:5]
+        for col in _struct(r, wanted[r][2]):
+            if col.lower().endswith("_id") and len(col) > 6:
+                for t in by_stem.get((str(PurePosixPath(r).parent), _table_stem(col[:-3])), []):
+                    out.append((r, t, "引用(推断)", f"{PurePosixPath(r).stem}.{col}"))
+    return out
+
+
+def change_report(w) -> dict | None:
+    raw = _get_raw(w, "change_report")
+    return json.loads(raw) if raw else None
+
+
 class _BizIndex:
     """业务文档(「系统/」以外)的段落,刷新开始时读一次、分好词;每篇表/接口文档只在内存里打分。
     原来每篇都调 search.search:两次全文检索各拉 200 篇正文再分词,1000 多篇就是几十万次分词,刷新慢在这里。"""
@@ -154,7 +219,8 @@ class _BizIndex:
         return [f"{t} · {h}: {search._snippet(x)}" for (_, t, h, x), s in scored[:k] if s > 0]
 
 
-def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints: list, biz: "_BizIndex | None" = None) -> dict:
+def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints: list, biz: "_BizIndex | None" = None,
+                   peers: dict | None = None) -> dict:
     ids = _ids(rel, body)
     related = {r: n for r, n in notes.items() if r != rel and any(i in n.lower() for i in ids)}
     if rel.startswith(DB_FOLDER + "/"):
@@ -164,8 +230,11 @@ def _interp_inputs(w, rel: str, body: str, notes: dict, tables: dict, endpoints:
         paths = _norm(" ".join(p for _, p, _ in _endpoints(body)))
         linked = [f"{t}: {c}" for t, (stem, c) in sorted(tables.items()) if len(stem) >= 4 and stem in paths][:5]
     biz = biz or _BizIndex(w)
-    return {"own": notes.get(rel, ""), "related": related, "linked": linked,
-            "biz": biz.top(" ".join(sorted(ids)[:6])) if ids else []}
+    inp = {"own": notes.get(rel, ""), "related": related, "linked": linked,
+           "biz": biz.top(" ".join(sorted(ids)[:6])) if ids else []}
+    if (peers or {}).get(rel):              # 有才加这个键:没有关联的文档指纹不变,不会全库重读一遍
+        inp["peers"] = sorted(peers[rel])
+    return inp
 
 
 def _interpret(title: str, body: str, inp: dict) -> str:
@@ -174,6 +243,8 @@ def _interpret(title: str, body: str, inp: dict) -> str:
         parts.append(f"## 本条的人工补充(必须遵守)\n{inp['own']}")
     if inp["related"]:
         parts.append("## 相关条目的人工补充(必须遵守)\n" + "\n\n".join(f"[{r}]\n{n}" for r, n in sorted(inp["related"].items())))
+    if inp.get("peers"):
+        parts.append("## 训练者确认的相关对象\n" + "\n".join(p.split(" @")[0] for p in inp["peers"]))
     if inp["linked"]:
         parts.append("## 可能相关的接口或表\n" + "\n".join(inp["linked"]))
     if inp["biz"]:
@@ -263,26 +334,38 @@ def _run(w: ws.Workspace) -> dict:
     # 旧文档里的人工补充(人写的,原样接回)和上次的 AI 解读(输入没变就沿用)
     rows = w.db.q("SELECT path, title, body FROM kb_docs WHERE live = 1 AND path LIKE ?", ("系统/%",))
     olds, old_titles = {r: b for r, _, b in rows}, {r: t for r, t, _ in rows}
-    manual, notes, prev = {}, {}, {}
+    legacy, prev = {}, {}                   # legacy:文档里手写的「## 人工补充」(旧做法),本轮迁成知识条目
     for rel, b in olds.items():
         m = MANUAL_RE.search(b)
-        if m:
-            manual[rel] = b[m.start():]
-            notes[rel] = b[m.end():].strip()
+        if m and b[m.end():].strip():
+            legacy[rel] = b[m.end():].strip()
         im = INTERP_RE.search(b)
         if im and MARK_RE.search(im.group(1)):
             prev[rel] = (MARK_RE.sub("", im.group(1)).strip(), MARK_RE.search(im.group(1)).group(1))
-    # 接口文件夹改了名:人工补充跟着同名文档(同一个 tag)搬到新位置
-    for rel in [r for r in manual if r.startswith(API_FOLDER + "/") and r not in wanted]:
-        same = [r for r in wanted if r.startswith(API_FOLDER + "/") and PurePosixPath(r).name == PurePosixPath(rel).name and r not in manual]
+    # 接口文件夹改了名:条目和关联跟着同名文档(同一个 tag)搬到新位置
+    moved = {}
+    for rel in [r for r in olds if r.startswith(API_FOLDER + "/") and r not in wanted
+                and not any(r.startswith(f + "/") for f in failed)]:
+        same = [r for r in wanted if r.startswith(API_FOLDER + "/") and PurePosixPath(r).name == PurePosixPath(rel).name and r not in olds]
         if len(same) == 1:
-            manual[same[0]], notes[same[0]] = manual[rel], notes[rel]
+            moved[rel] = same[0]
+            if rel in legacy:
+                legacy[same[0]] = legacy.pop(rel)
+    attached = kbnotes.for_docs(w, list(olds))
+    notes = {moved.get(r, r): "\n".join(kbnotes.lines(ns, r)) for r, ns in attached.items()}
+    for rel, text in legacy.items():
+        notes[rel] = (notes.get(rel, "") + "\n" + text).strip()
+    peers: dict[str, list[str]] = {}        # 人确认的相关对象 + 它当前结构的指纹:对方结构变了,这边也重读
+    for s_, d_ in w.db.q("SELECT src, dst FROM kb_links WHERE origin = 'human'"):
+        for a_, b_ in ((s_, d_), (d_, s_)):
+            if b_ in wanted:
+                peers.setdefault(a_, []).append(f"{wanted[b_][0]} @{hashlib.sha256(wanted[b_][2].encode()).hexdigest()[:8]}")
     tables = {PurePosixPath(r).stem: (_table_stem(PurePosixPath(r).stem), t) for r, (t, _, _) in wanted.items()
               if r.startswith(DB_FOLDER + "/")}
     eps = [e for r, (_, _, b) in wanted.items() if r.startswith(API_FOLDER + "/") for e in _endpoints(b)]
     plan, biz = {}, _BizIndex(w)
     for rel, (title, src, body) in wanted.items():
-        inp = _interp_inputs(w, rel, body, notes, tables, eps, biz)
+        inp = _interp_inputs(w, rel, body, notes, tables, eps, biz, peers)
         mark = hashlib.sha256(json.dumps([body, inp], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
         plan[rel] = (inp, mark)
 
@@ -318,7 +401,7 @@ def _run(w: ws.Workspace) -> dict:
             interp, mark = fresh[rel], plan[rel][1]
         else:                                   # 没轮到 / 模型不可用:沿用旧解读和旧指纹,下轮再做
             interp, mark = prev.get(rel, ("", ""))
-        full = _compose(title, src, body, interp, mark, manual.get(rel, ""))
+        full = _compose(title, src, body, interp, mark, "")
         old = olds.get(rel)
         if old == full and old_titles.get(rel) == title:
             continue                            # 没变:不碰库(1000 多篇每篇省一次加锁事务)
@@ -337,9 +420,37 @@ def _run(w: ws.Workspace) -> dict:
             if not any(d == f or d.startswith(f + "/") for d in live):
                 w.db.q("DELETE FROM kb_folders WHERE path = ?", (f,))
                 removed.append(f + "/"); w.db.bump()
+    for old, new in moved.items():
+        kbnotes.retarget(w, old, new)
+    for rel, text in legacy.items():        # 旧的手写补充 → 知识条目(同文同对象的不重复建)
+        if rel in wanted and not any(n["body"].strip() == text for n in kbnotes.for_docs(w, [rel]).get(rel, [])):
+            kbnotes.save(w, [rel], text[:4000], "迁移")
+    kbnotes.replace_struct(w, _struct_links(wanted))
+    items = []
+    for rel in sorted(set(olds) & set(wanted)):
+        d = _diff(rel, olds[rel], wanted[rel][2])
+        if not d:
+            continue
+        flagged = []
+        for n in kbnotes.for_docs(w, [rel]).get(rel, []):
+            why = _stale_reason(n, rel, d) if n["status"] == "active" else ""
+            if why:
+                kbnotes.set_status(w, n["id"], "review", why)
+                flagged.append(n["id"])
+        items.append({"path": rel, "title": wanted[rel][0], "added": d["added"][:10], "removed": d["removed"][:10],
+                      "changed": [f"{k}: {o} → {n}"[:200] for k, (o, n) in list(d["changed"].items())[:10]],
+                      "affected": [x["path"] for x in kbnotes.neighbors(w, rel, 8)], "notes": flagged})
+    gone = [r for r in removed if not r.endswith("/") and r not in moved]
+    for rel, ns in (kbnotes.for_docs(w, gone) if gone else {}).items():
+        for n in ns:
+            if n["status"] == "active":
+                kbnotes.set_status(w, n["id"], "review", f"对象已不存在:{rel}")
+    if items:                               # 没变化就保留上一份,方便事后看
+        _set(w, "change_report", json.dumps({"at": int(time.time()), "items": items[:40], "more": max(0, len(items) - 40)},
+                                            ensure_ascii=False))
     _set(w, "refresh_last_at", int(time.time()))
     _set(w, "refresh_sig", _sources_sig())
-    return {"changed": changed, "removed": removed, "errors": errors, "interpreted": len(fresh),
+    return {"changed": changed, "structure_changes": len(items), "removed": removed, "errors": errors, "interpreted": len(fresh),
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
 

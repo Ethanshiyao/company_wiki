@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import agent, docs, llm, search, sessionlog
+from . import agent, docs, llm, notes, search, sessionlog
 from . import kernel as K
 from . import workspace as ws
 
@@ -29,7 +29,12 @@ ASK_TRAIN = """
 - 先 search_kb 找最相关的现有文档,用 edit_doc 把内容写进它合适的小节(没有就加一个小节);
   只做用户要求的修改,不编造没有依据的事实(缺信息先查库/调接口核实,还缺就问用户)。
 - 你觉得应该单独成篇时,不要直接新建:说明理由、建议标题和文件夹,让用户决定。只有用户明确要一篇新文档时才用 create_doc。
-- 「系统/数据库」「系统/接口」下是自动生成的文档,「AI 解读」和结构部分不要改;用户纠正表、字段、接口的含义或补充业务口径时,写进文末「## 人工补充」一节(没有就在文末新建):它会保留,并让相关的表和接口在下次刷新时按它重新解读。用户只是提问时就正常回答,不要改文档。
+- 「系统/」下是自动生成的原始文档(表结构、接口),不要用 edit_doc 改它们。用户纠正表、字段、接口的含义,或补充业务口径时,
+  用 save_note 记成知识条目,挂在它说的对象上(一条说到几个对象就都挂上,针对字段写 路径#字段名)。
+  先 read_doc 看对象上已有的「人工补充」:已经有说同一件事的条目就用 replaces 取代它,不要重复;条目错了用 void_note 作废。
+  用户明确说了两个对象的关系(这个接口写那张表、主从、同一流程)时,用 link_docs 记下来。
+- 不依附于某个对象、本身就是一篇完整说明的知识(流程、规范)才写进普通文档。
+- 用户只是提问时就正常回答,不要改文档。
 - 改完用一两句话说明改了哪篇、改了什么。"""
 
 ASK_USER = "<检索到的库内片段>\n{context}\n</检索到的库内片段>\n\n用户问题:{question}"
@@ -53,7 +58,11 @@ EDIT_MODE = """\
 - 新内容默认写进当前文档,放进合适的小节(没有就加一个小节)。
 - 你觉得某块内容更适合单独成篇时,不要直接新建:在回复里说明理由、建议标题和文件夹,让用户决定。
   只有用户明确说要一篇新文档时,才用 create_doc。
-- 「系统/数据库」「系统/接口」下是自动生成的文档,「AI 解读」和结构部分不要改;用户纠正表、字段、接口的含义或补充业务口径时,写进文末「## 人工补充」一节(没有就在文末新建):它会保留,并让相关的表和接口在下次刷新时按它重新解读。
+- 「系统/」下是自动生成的原始文档(表结构、接口),不要用 edit_doc 改它们。用户纠正表、字段、接口的含义,或补充业务口径时,
+  用 save_note 记成知识条目,挂在它说的对象上(一条说到几个对象就都挂上,针对字段写 路径#字段名)。
+  先 read_doc 看对象上已有的「人工补充」:已经有说同一件事的条目就用 replaces 取代它,不要重复;条目错了用 void_note 作废。
+  用户明确说了两个对象的关系(这个接口写那张表、主从、同一流程)时,用 link_docs 记下来。
+- 不依附于某个对象、本身就是一篇完整说明的知识(流程、规范)才写进普通文档。
 - 用户只是提问时不要调用 edit_doc。改完用一两句话说明改了什么。"""
 
 DOC_INLINE_LIMIT = 12000     # 正文不超过这么长就整篇放进上下文;更长只放相关段落,全文靠 read_doc
@@ -199,7 +208,7 @@ def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask") ->
     log.append(user, "session.user_message", {"content": text, "doc": path, "mode": mode}, session=sid)
     edit = mode == "edit"
     system = DOC_SYSTEM.format(path=path, title=d["title"], mode=EDIT_MODE if edit else ASK_MODE,
-                               doc=_doc_context(d["body"], text)) + _user_memory(w, user)
+                               doc=_doc_context(d["body"] + notes.section([n for n in d["notes"] if n["status"] != "void"], path), text)) + _user_memory(w, user)
     env = agent.Env(w, user)
     r = agent.run(w, system, (hist + [{"role": "user", "content": text}])[-HIST_TURNS:],
                   purpose="chat_edit" if edit else "doc_chat", session=sid, doc=path, env=env,

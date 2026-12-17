@@ -42,6 +42,22 @@ _MYSQL_DDL = [
         body MEDIUMTEXT NOT NULL, author VARCHAR(64) NOT NULL, message VARCHAR(500) NOT NULL, created_at DATETIME NOT NULL,
         UNIQUE KEY uk_doc_rev (doc_id, rev)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    # 知识层:训练者的修正/补充,一条一件事,挂在它所说的对象(文档,可细到字段)上
+    """CREATE TABLE IF NOT EXISTS kb_notes (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, body TEXT NOT NULL, author VARCHAR(64) NOT NULL,
+        created_at DATETIME NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'active', reason VARCHAR(500) NOT NULL DEFAULT '',
+        KEY k_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS kb_note_targets (
+        note_id BIGINT NOT NULL, path VARCHAR(500) NOT NULL, field VARCHAR(128) NOT NULL DEFAULT '',
+        UNIQUE KEY uk_target (note_id, path(191), field), KEY k_path (path(191))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    # 关联层:谁和谁有关(origin:human 训练者 / struct 结构推断 / ai 解读产出);星图的连线读它
+    """CREATE TABLE IF NOT EXISTS kb_links (
+        src VARCHAR(500) NOT NULL, dst VARCHAR(500) NOT NULL, kind VARCHAR(32) NOT NULL, origin VARCHAR(16) NOT NULL,
+        why VARCHAR(500) NOT NULL DEFAULT '', note_id BIGINT NULL,
+        UNIQUE KEY uk_link (src(191), dst(191), kind, origin), KEY k_dst (dst(191)), KEY k_note (note_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
     """CREATE TABLE IF NOT EXISTS kb_users (
         username VARCHAR(64) NOT NULL PRIMARY KEY, password_hash VARCHAR(255) NOT NULL,
         role VARCHAR(16) NOT NULL, created_at DATETIME NOT NULL

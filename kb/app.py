@@ -22,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import agent, apitool, assistant, auth, config, docs, llm, mailer, permissions, refresh, search, sessionlog, sqltool
+from . import agent, apitool, assistant, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool
 from . import kernel as K
 from . import workspace as ws
 
@@ -195,6 +195,31 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def me(user: str = Depends(current_user)):
         role = auth.get_role(root, user)
         return {"user": user, "role": role, "caps": permissions.caps(role), "llm_available": llm.available()}
+
+    # --- 知识条目(训练者的修正/补充)与关联 ---
+    @app.get("/api/notes")
+    def notes_list(status: str = "", user: str = Depends(current_user)):
+        return {"notes": notes.listing(w, status), "report": refresh.change_report(w)}
+
+    @app.post("/api/note")
+    def note_save(body: dict = Body(...), user: str = Depends(current_user)):
+        try:
+            return {"id": notes.save(w, body.get("targets") or [], body.get("body", ""), user, body.get("replaces"))}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/note/status")
+    def note_status(body: dict = Body(...), user: str = Depends(current_user)):
+        try:
+            notes.set_status(w, int(body.get("id") or 0), body.get("status", ""), body.get("reason") or f"{user} 操作", user)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"ok": True}
+
+    @app.post("/api/link/delete")
+    def link_delete(body: dict = Body(...), user: str = Depends(current_user)):
+        notes.unlink(w, body.get("a", ""), body.get("b", ""))
+        return {"ok": True}
 
     # --- 头像:前端裁成小图(≤60KB 的 jpeg/png/webp data URL)存 kb_settings ---
     def _av_key(u: str) -> str:

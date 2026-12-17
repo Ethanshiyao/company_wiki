@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from kb import agent, apitool, config, docs, refresh, sqltool
+from kb import agent, apitool, config, docs, notes, refresh, sqltool
 from kb import kernel as K
 from kb import workspace as ws
 
@@ -113,7 +113,10 @@ def test_refresh_writes_schema_and_api_docs_idempotently(root, api, monkeypatch)
     monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
     refresh.run(w)
     b = docs.get(w, "系统/数据库/shop/orders.md")["body"]
-    assert "| `status` | int |" in b and b.rstrip().endswith("status=9 表示已作废") and b.count("\n## 人工补充\n") == 1
+    ns = docs.get(w, "系统/数据库/shop/orders.md")["notes"]                # 文档里手写的补充 → 迁成知识条目,正文回到纯结构
+    assert "| `status` | int |" in b and "## 人工补充" not in b and [n["body"] for n in ns] == ["status=9 表示已作废"]
+    refresh.run(w)
+    assert len(docs.get(w, "系统/数据库/shop/orders.md")["notes"]) == 1    # 不会重复迁移
     monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables[:1], cols[:1]))
     r = refresh.run(w)
     assert r["removed"] == ["系统/数据库/shop/users.md"] and [t["path"] for t in docs.trash(w)] == ["系统/数据库/shop/users.md"]
@@ -154,10 +157,9 @@ def test_refresh_interprets_and_reinterprets_after_human_correction(root, api, m
     t, a = docs.get(w, T)["body"], docs.get(w, A)["body"]
     assert "按人工补充:9 = 已作废" in t and "按人工补充:9 = 已作废" in a
     assert len(docs.get(w, A)["history"]) == 1                                         # 接口文档只是解读变了:不新增版本
-    assert t.rstrip().endswith("不计营收") and t.count("<!-- kb:interp") == 1
+    assert docs.get(w, T)["notes"][0]["body"].endswith("不计营收") and t.count("<!-- kb:interp") == 1
     K.current().provide("model", type("Down", (Fake,), {"available": lambda self: False})(), replace=True)
-    d = docs.get(w, T)
-    docs.save(w, T, d["body"] + "补一句\n", d["content_hash"], "tom")
+    notes.save(w, [T], "orders 表补一句", "tom")
     r = refresh.run(w)                                                                 # 模型不可用:沿用旧解读,记为待解读
     assert "按人工补充:9 = 已作废" in docs.get(w, T)["body"] and r["pending"] == 2
 
@@ -275,7 +277,7 @@ def test_api_folder_named_from_config_and_renamed_cleanly(root, monkeypatch, api
     monkeypatch.setenv("KB_OPENAPI_URLS", f"订单服务={api}"); K.boot(config.load("headless", root)); refresh.run(w)
     tree = docs.tree(w)
     assert "系统/接口/旧名" not in tree["folders"] and "系统/接口/订单服务" in tree["folders"]
-    assert "人工:订单状态 9 表示作废" in docs.get(w, "系统/接口/订单服务/订单.md")["body"]
+    assert [n["body"] for n in docs.get(w, "系统/接口/订单服务/订单.md")["notes"]] == ["人工:订单状态 9 表示作废"]
 
 
 def test_scheduler_waits_unless_sources_changed(root, api, monkeypatch):
@@ -348,3 +350,28 @@ def test_login_cookie_source(root, monkeypatch):
         assert "GET /api/items" in apitool.find("") and state["logins"] == n + 1     # 改对密码立即重试
     finally:
         srv.shutdown()
+
+
+def test_structure_change_flags_notes_and_reports_impact(root, monkeypatch):
+    monkeypatch.setattr(apitool, "configured", lambda: False)
+    K.boot(config.load("headless", root))
+    tables = [("orders", "订单表"), ("order_items", "")]
+    cols = [("orders", "id", "bigint", "NO", "PRI", None, ""), ("orders", "pay_status", "int", "NO", "", None, ""),
+            ("orders", "remark", "varchar(64)", "YES", "", None, ""), ("order_items", "orders_id", "bigint", "NO", "", None, "")]
+    monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, cols))
+    w = ws.Workspace(root)
+    refresh.run(w)
+    T, I = "系统/数据库/shop/orders.md", "系统/数据库/shop/order_items.md"
+    assert [x["path"] for x in docs.get(w, I)["links"]] == [T] and docs.get(w, I)["links"][0]["origin"] == "struct"   # orders_id → orders
+    a = notes.save(w, [T + "#pay_status"], "pay_status=2 表示已退款", "tom")
+    b = notes.save(w, [T], "remark 只给客服看", "tom")
+    c = notes.save(w, [T], "这张表按月归档", "tom")
+    cols[1] = ("orders", "pay_status", "varchar(8)", "NO", "", None, "")      # 类型变了
+    del cols[2]                                                               # remark 删了
+    refresh.run(w)
+    st = {n["id"]: (n["status"], n["reason"]) for n in docs.get(w, T)["notes"]}
+    assert st[a][0] == "review" and "int → varchar(8)" in st[a][1]
+    assert st[b] == ("review", "字段 remark 已不存在") and st[c][0] == "active"   # 没提到变动字段的条目不受影响
+    rep = refresh.change_report(w)["items"][0]
+    assert rep["path"] == T and rep["removed"] == ["remark"] and rep["affected"] == [I] and sorted(rep["notes"]) == [a, b]
+    assert "[待复核:" in agent.TOOLS["read_doc"].fn(agent.Env(w, "vic"), T)    # 回答时能看到「可能过期」
