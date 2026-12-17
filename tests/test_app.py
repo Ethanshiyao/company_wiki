@@ -295,3 +295,33 @@ def test_apidoc_only_shows_own_role(setup):
     assert "<!--" not in v + t + a and "**使用者**" in v and "**管理员**" in a
     heads = [int(x) for x in re.findall(r"^## (\d+)\. ", v, flags=re.M)]
     assert heads == list(range(1, len(heads) + 1))                         # 删节后重新编号,不跳号
+
+
+def test_graph_cached_by_version_and_gzipped(setup, monkeypatch):
+    c = client(setup, "vic")
+    calls = []
+    real = kbapp.docs.graph
+    monkeypatch.setattr(kbapp.docs, "graph", lambda w: calls.append(1) or real(w))
+    r = c.get("/api/graph")
+    assert r.status_code == 200 and r.json()["nodes"] and r.headers["content-encoding"] == "gzip"
+    et = r.headers["etag"]
+    assert c.get("/api/graph", headers={"If-None-Match": et}).status_code == 304
+    c.get("/api/graph"); assert len(calls) == 1                        # 没人改过:不重算
+    client(setup, "tom").post("/api/save", json={"path": DOC, "body": "# 限流\n改了\n", "base_hash": c.get("/api/doc", params={"path": DOC}).json()["content_hash"]})
+    r2 = c.get("/api/graph", headers={"If-None-Match": et})
+    assert r2.status_code == 200 and r2.headers["etag"] != et and len(calls) == 2
+
+
+def test_avatar_upload(setup):
+    import base64 as b64
+    v = client(setup, "vic")
+    assert v.get("/api/avatar", params={"u": "vic"}).status_code == 404
+    png = b64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
+    assert v.post("/api/avatar", json={"data": "data:image/png;base64," + png}).status_code == 200
+    r = client(setup, "tom").get("/api/avatar", params={"u": "vic"})          # 别人能看到
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.startswith(b"\x89PNG")
+    assert v.post("/api/avatar", json={"data": "data:image/svg+xml;base64," + png}).status_code == 400   # 不收 SVG
+    assert v.post("/api/avatar", json={"data": "data:image/png;base64," + "A" * 70000}).status_code == 400
+    assert v.get("/api/avatar", params={"u": "vic"}).status_code == 200        # 失败的上传不影响原头像
+    v.post("/api/avatar", json={"data": ""})
+    assert v.get("/api/avatar", params={"u": "vic"}).status_code == 404

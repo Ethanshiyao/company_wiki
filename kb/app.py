@@ -7,7 +7,10 @@
 
 from __future__ import annotations
 
+import base64
 import contextvars
+import gzip
+import hashlib
 import json
 import re
 import queue
@@ -94,13 +97,30 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def index():
         return WEB.read_text(encoding="utf-8")
 
+    _gz: dict[str, bytes] = {}          # etag → gzip 后的内容(只留最新几份)
+
+    def _cached(request: Request, etag: str, build, media: str) -> Response:
+        h = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=h)
+        if etag not in _gz:
+            if len(_gz) > 8:
+                _gz.clear()
+            _gz[etag] = gzip.compress(build(), 6)
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(_gz[etag], media_type=media, headers=h | {"Content-Encoding": "gzip"})
+        return Response(gzip.decompress(_gz[etag]), media_type=media, headers=h)
+
     @app.get("/vendor/{name}")
-    def vendor(name: str):
+    def vendor(name: str, request: Request):
         vdir = (WEB.parent / "vendor").resolve()
         p = (vdir / name).resolve()
         if p.parent != vdir or not p.exists():
             raise HTTPException(404, "not found")
-        return FileResponse(p, headers={"Cache-Control": "no-cache"})   # 按扩展名推断类型(js / jpg)
+        st = p.stat()
+        if p.suffix != ".js":                     # 图片本身已压缩,原样给
+            return FileResponse(p, headers={"Cache-Control": "no-cache"})
+        return _cached(request, f'"v{st.st_mtime_ns}-{st.st_size}"', lambda: p.read_bytes(), "application/javascript")
 
     # --- 账号 ---
     def _login(request: Request, response: Response, user: str) -> None:
@@ -114,7 +134,8 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         user = auth.verify_token(root, token) if token else None
         role = auth.get_role(root, user) if user else None
         return {"authenticated": bool(user), "user": user, "role": role,
-                "caps": permissions.caps(role) if user else [], "llm_available": llm.available()}
+                "caps": permissions.caps(role) if user else [], "llm_available": llm.available(),
+                "avatar": bool(user and w.db.one("SELECT 1 FROM kb_settings WHERE k = ?", (_av_key(user),)))}
 
     def _email(raw) -> str:
         e = auth.normalize_email(raw, cfg.email_domain)      # 不是公司邮箱 → ValueError → 400
@@ -171,6 +192,36 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         role = auth.get_role(root, user)
         return {"user": user, "role": role, "caps": permissions.caps(role), "llm_available": llm.available()}
 
+    # --- 头像:前端裁成小图(≤60KB 的 jpeg/png/webp data URL)存 kb_settings ---
+    def _av_key(u: str) -> str:
+        return "av:" + hashlib.sha1(u.encode()).hexdigest()
+
+    @app.get("/api/avatar")
+    def avatar_get(u: str, request: Request, user: str = Depends(current_user)):
+        r = w.db.one("SELECT v FROM kb_settings WHERE k = ?", (_av_key(u),))
+        if not r:
+            raise HTTPException(404, "no avatar")
+        head, b64 = r[0].split(",", 1)
+        etag = '"a' + hashlib.sha1(b64.encode()).hexdigest()[:16] + '"'
+        h = {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=h)
+        return Response(base64.b64decode(b64), media_type=head[5:].split(";")[0], headers=h)
+
+    @app.post("/api/avatar")
+    def avatar_set(body: dict = Body(...), user: str = Depends(current_user)):
+        data = str(body.get("data") or "")
+        k = _av_key(user)
+        with w.db.tx():
+            w.db.q("DELETE FROM kb_settings WHERE k = ?", (k,))
+            if data:
+                m = re.fullmatch(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)", data)
+                if not m or len(data) > 60000:
+                    raise HTTPException(400, "头像需为 jpeg/png/webp,且不超过 45KB")
+                base64.b64decode(m.group(2), validate=True)
+                w.db.q("INSERT INTO kb_settings (k, v) VALUES (?, ?)", (k, data))
+        return {"ok": True}
+
     # --- 自己的 API 密钥 + 接口文档 ---
     @app.get("/api/keys")
     def keys_list(user: str = Depends(current_user)):
@@ -205,8 +256,9 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
         return {"diff": docs.diff(w, path, rev)}
 
     @app.get("/api/graph")
-    def graph(user: str = Depends(current_user)):
-        return docs.graph(w)
+    def graph(request: Request, user: str = Depends(current_user)):
+        # 星图对所有人一样;按写入版本号缓存,没人改过就 304,不再每次重读上千篇正文
+        return _cached(request, f'"g{w.db.version()}"', lambda: json.dumps(docs.graph(w), ensure_ascii=False).encode(), "application/json")
 
     @app.get("/api/search")
     def do_search(q: str, user: str = Depends(current_user)):

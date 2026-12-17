@@ -16,7 +16,7 @@ RANK = {r: i for i, r in enumerate(ROLES)}
 PUBLIC = {("GET", "/"), ("GET", "/vendor/{name}"), ("GET", "/api/state"),
           ("POST", "/api/login"), ("POST", "/api/logout"), ("POST", "/api/register"), ("POST", "/api/register/code")}
 
-_READ = ["/api/me", "/api/keys", "/api/apidoc", "/api/tree", "/api/doc", "/api/diff", "/api/graph", "/api/search", "/api/version",
+_READ = ["/api/me", "/api/avatar", "/api/keys", "/api/apidoc", "/api/tree", "/api/doc", "/api/diff", "/api/graph", "/api/search", "/api/version",
          "/api/attachment"]
 _ASK = ["/api/ask", "/api/ask/inject", "/api/chat", "/api/chat/clear"]          # POST,但只读知识(chat 的修改模式另由用途闸拦)
 _WRITE = ["/api/save", "/api/doc/new", "/api/doc/rename", "/api/doc/move", "/api/doc/delete",
@@ -28,7 +28,7 @@ _ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/logout", "/api/users/del
 
 ROUTE_MIN_ROLE: dict[tuple[str, str], str] = {
     **{("GET", p): "viewer" for p in _READ},
-    **{("POST", p): "viewer" for p in _ASK + ["/api/keys", "/api/keys/delete"]},   # 管自己的 API 密钥
+    **{("POST", p): "viewer" for p in _ASK + ["/api/keys", "/api/keys/delete", "/api/avatar"]},   # 管自己的 API 密钥
     **{("POST", p): "trainer" for p in _WRITE},
     **{("GET", p): "trainer" for p in _WRITE_GET},
     **{("GET", p): "admin" for p in _ADMIN_GET},

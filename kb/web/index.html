@@ -530,6 +530,9 @@
   #whoami { display:flex; align-items:center; gap:9px; min-width:0; }
   .ava { flex:0 0 auto; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font:600 13px/1 "Space Grotesk",sans-serif; color:#fff;
          background:conic-gradient(from 210deg, #6366f1, #8b5cf6, #22d3ee, #6366f1); box-shadow:0 0 0 2px color-mix(in srgb, var(--bg) 80%, transparent), 0 0 14px rgba(139,92,246,.35); }
+  .ava { position:relative; overflow:hidden; }
+  .ava img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .ava.me { cursor:pointer; } .ava.me:hover { box-shadow:0 0 0 2px var(--acc), 0 0 14px rgba(139,92,246,.5); }
   .who { display:flex; flex-direction:column; min-width:0; line-height:1.25; }
   .who b { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .role { font-style:normal; font-size:10.5px; color:var(--mut); }
@@ -690,6 +693,7 @@
 <div id="aibusy"><span class="aispin"></span><span id="aibusyText"></span></div>
 <div id="freshHint" onclick="reloadCurrent()" title="点击加载最新版本">🔄 这篇文档刚被更新,点击刷新</div>
 
+<link rel="preload" as="image" href="/vendor/milkyway.jpg">
 <script src="/vendor/galaxy.bundle.js" onerror="window.__galaxy=null"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -781,7 +785,7 @@ async function boot(){
   document.body.classList.remove("booting");
   if(!state.authenticated) return renderLogin();
   const m=document.querySelector('main'); m.style.gridTemplateColumns="";
-  $("#whoami").innerHTML = `<span class="ava">${esc((state.user||"?")[0].toUpperCase())}</span><span class="who"><b>${esc(state.user)}</b><em class="role r-${esc(state.role)}">${esc(ROLE_LABEL[state.role]||state.role)}</em></span>`;
+  $("#whoami").innerHTML = `<span class="ava me" title="点击更换头像" onclick="pickAvatar()">${esc((state.user||"?")[0].toUpperCase())}${state.avatar?`<img src="/api/avatar?u=${encodeURIComponent(state.user)}&t=${Date.now()}" alt="" onerror="this.remove()">`:''}</span><span class="who"><b>${esc(state.user)}</b><em class="role r-${esc(state.role)}">${esc(ROLE_LABEL[state.role]||state.role)}</em></span>`;
   document.body.classList.toggle("no-write", !can("write"));
   document.body.classList.add("authed"); restorePanels();
   $("#logoutBtn").style.display=""; $("#apiPill").style.display="";
@@ -975,6 +979,16 @@ async function openDoc(path){
   $("#freshHint").style.display="none";
   document.body.classList.add("has-doc"); renderTreeList(); render(); }
 function closeDoc(){ goHome(); }
+// 头像:选图 → 居中裁成 160×160 jpeg → 上传
+function pickAvatar(){ const i=document.createElement("input"); i.type="file"; i.accept="image/*";
+  i.onchange=async ()=>{ const f=i.files[0]; if(!f) return;
+    try{ const img=await createImageBitmap(f), n=Math.min(img.width,img.height), c=document.createElement("canvas"); c.width=c.height=160;
+      c.getContext("2d").drawImage(img,(img.width-n)/2,(img.height-n)/2,n,n,0,0,160,160);
+      await post("/api/avatar",{data:c.toDataURL("image/jpeg",0.85)}); toast("头像已更新 ✓");
+      const a=$("#whoami .ava"); a.querySelector("img")?.remove();
+      a.insertAdjacentHTML("beforeend", `<img src="/api/avatar?u=${encodeURIComponent(state.user)}&t=${Date.now()}" alt="" onerror="this.remove()">`); }
+    catch(e){ toast(e.message||"图片读取失败", false); } };
+  i.click(); }
 function goHome(){ if(!state.authenticated) return; cur=null; document.body.classList.remove("has-doc"); renderTreeList(); return showHome(); }
 const KEYK = navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K";
 // ⌘K / Ctrl+K:聚焦左侧搜索(侧栏收起时先展开)
