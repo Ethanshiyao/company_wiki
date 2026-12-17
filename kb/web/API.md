@@ -15,17 +15,18 @@ Authorization: Bearer kbk_xxxxxxxx
 ```
 
 - 密钥代表你本人,权限 = 你的角色;角色被管理员调整后立即生效
-- 例外:生成新密钥、新建/修改/删除账号、更换模型 key 只能在网页登录后操作,用密钥调这几个会返回 `403`(防止泄露的密钥自己"续命")
+- 例外:生成新密钥只能在网页登录后操作,用密钥调会返回 `403`(防止泄露的密钥自己"续命")
+- 新建/修改/删除账号、更换模型 key 同样只能在网页上做 <!--role:admin-->
 - 丢了或泄露了:在同一处删掉重建。管理员「下线」某人时,他的所有密钥一并作废
 - 无效或已删除的密钥返回 `401 {"detail": "未登录或 API 密钥无效"}`
 
-## 2. 两个方向:使用者 / 训练者
+## 2. 角色与权限
 
 | 角色 | 能做什么 | 能调的接口 |
 |---|---|---|
-| 使用者 `viewer` | 查阅知识、提问 | 第 4 节 |
-| 训练者 `trainer` | 另可修改知识:编辑文档、让 AI 按指令改知识 | 第 4、5 节 |
-| 管理员 `admin` | 另可管账号与配置 | 全部 |
+| 使用者 `viewer` | 查阅知识、提问 | 使用者接口 |
+| 训练者 `trainer` | 另可修改知识:编辑文档、让 AI 按指令改知识 | 另加训练者接口 | <!--role:trainer-->
+| 管理员 `admin` | 另可管账号与配置 | 全部 | <!--role:admin-->
 
 越权调用返回 `403`,例如使用者调写接口:`{"detail": "需要训练者权限"}`。
 
@@ -119,6 +120,7 @@ Authorization: Bearer kbk_xxxxxxxx
 
 同一篇文档的对话会记住上下文;清空:`POST /api/chat/clear {"path": "…"}`。
 
+<!--role:trainer-->
 ## 5. 训练者接口(修改知识)
 
 ### 5.1 保存文档
@@ -170,6 +172,7 @@ Authorization: Bearer kbk_xxxxxxxx
 | `POST /api/attachment/delete` | `{"path": "…", "name": "文件名"}` | `{"ok": true}` |
 
 每次修改都会署上你的名字,记一个版本,可以在历史里对比和还原。
+<!--/role-->
 
 ## 6. 流式输出
 
@@ -210,6 +213,7 @@ with requests.post(f"{KB}/api/ask", json={"q": "…", "stream": True}, headers=H
             print(ev["text"], end="", flush=True)
 ```
 
+<!--role:admin-->
 ## 8. 管理员接口
 
 | 接口 | 说明 |
@@ -220,3 +224,4 @@ with requests.post(f"{KB}/api/ask", json={"q": "…", "stream": True}, headers=H
 | `POST /api/users/delete` | 删除账号 `{"username"}` |
 | `POST /api/refresh` | 立即按数据库表结构 / 接口文档刷新「系统/」下的文档 |
 | `GET /api/datasources` | 数据源状态 |
+<!--/role-->

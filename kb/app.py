@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import re
 import queue
 import threading
 from pathlib import Path
@@ -28,6 +29,31 @@ _MEDIA = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", 
           ".gif": "image/gif", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime",
           ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
           ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8"}
+
+
+_RANK = {"viewer": 0, "trainer": 1, "admin": 2}
+_ROLE_CN = {"viewer": "使用者", "trainer": "训练者", "admin": "管理员"}
+
+
+def apidoc_for(role: str, md: str) -> str:
+    """接口文档只留这个角色能用的部分。
+    标记:单独一行 <!--role:X--> … <!--/role--> 包一段;行尾 <!--role:X--> 只管这一行。"""
+    rank, out, block = _RANK.get(role, 0), [], None
+    for line in md.splitlines():
+        m = re.fullmatch(r"\s*<!--role:(\w+)-->\s*", line)
+        if m:
+            block = m.group(1); continue
+        if line.strip() == "<!--/role-->":
+            block = None; continue
+        tail = re.search(r"\s*<!--role:(\w+)-->\s*$", line)
+        need = tail.group(1) if tail else block
+        if need and _RANK.get(need, 9) > rank:
+            continue
+        out.append(line[:tail.start()] if tail else line)
+    n = iter(range(1, 100))                     # 删掉整节后重新编号,避免 4 → 6 跳号
+    text = re.sub(r"^## \d+\. ", lambda _: f"## {next(n)}. ", "\n".join(out) + "\n", flags=re.M)
+    note = f"\n> 下面只列出你的角色(**{_ROLE_CN.get(role, role)}**)能调用的接口。\n"
+    return re.sub(r"\n", "\n" + note, text, count=1)
 
 
 def create_app(workspace: ws.Workspace) -> FastAPI:
@@ -163,7 +189,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/apidoc")
     def apidoc(user: str = Depends(current_user)):
-        return {"body": (WEB.parent / "API.md").read_text(encoding="utf-8")}
+        return {"body": apidoc_for(K.CALL_CTX.get().role, (WEB.parent / "API.md").read_text(encoding="utf-8"))}
 
     # --- 读 ---
     @app.get("/api/tree")

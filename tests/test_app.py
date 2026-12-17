@@ -283,3 +283,15 @@ def test_follow_up_joins_running_answer(setup):
     r = c.post("/api/ask", json={"q": "限流多少?", "run": "r1"}).json()
     assert r["answer"].startswith("WMS 每秒 500") and len(seen) == 3
     assert c.post("/api/ask/inject", json={"run": "r1", "text": "晚了"}).json()["ok"] is False   # 已答完:前端改成排队
+
+
+def test_apidoc_only_shows_own_role(setup):
+    v = client(setup, "vic").get("/api/apidoc").json()["body"]
+    t = client(setup, "tom").get("/api/apidoc").json()["body"]
+    a = client(setup, "boss").get("/api/apidoc").json()["body"]
+    assert "/api/ask" in v and "/api/save" not in v and "/api/users" not in v and "训练者接口" not in v
+    assert "/api/save" in t and "/api/users/delete" not in t and "管理员 `admin`" not in t
+    assert "/api/save" in a and "/api/users/delete" in a
+    assert "<!--" not in v + t + a and "**使用者**" in v and "**管理员**" in a
+    heads = [int(x) for x in re.findall(r"^## (\d+)\. ", v, flags=re.M)]
+    assert heads == list(range(1, len(heads) + 1))                         # 删节后重新编号,不跳号
