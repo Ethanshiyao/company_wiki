@@ -104,6 +104,8 @@ Authorization: Bearer kbk_xxxxxxxx
 - AI 会自己检索知识库,需要时查数据库、查系统接口;答案里的 `[来源 N]` 对应 `sources` 第 N 条
 - 追问:带上之前的问答 `"history": [{"q": "上一个问题", "a": "上一个回答"}]`(最多用最近 3 轮)
 - 模型不可用时 `available` 为 `false`,`sources` 里是检索结果
+- 带文件提问:先 `POST /api/upload`(表单字段 `file`,单个不超过 20MB)拿到 `{"id": "…", "name": "…"}`,再在本接口加 `"files": ["id1", "id2"]`(最多 5 个)。
+  图片会直接给 AI 看;PDF、Word、表格(xlsx/csv)、压缩包、文本、svg 给 AI 的是抽出来的文字。文件只用于这一次回答,24 小时后自动清除
 - 想边生成边拿结果,加 `"stream": true`(见第 6 节)
 
 ### 围绕某篇文档对话
@@ -118,7 +120,7 @@ Authorization: Bearer kbk_xxxxxxxx
 {"reply": "…", "sources": […], "edited": 0, "edits": [], "steps": 1}
 ```
 
-同一篇文档的对话会记住上下文;清空:`POST /api/chat/clear {"path": "…"}`。
+同一篇文档的对话会记住上下文;清空:`POST /api/chat/clear {"path": "…"}`。同样可以加 `"files": […]` 带上已上传的文件。
 
 <!--role:trainer-->
 ## 5. 训练者接口(修改知识)
@@ -152,6 +154,7 @@ Authorization: Bearer kbk_xxxxxxxx
 
 - AI 默认把内容写进这篇文档;它认为应该另起一篇时只会提建议,你明确要求新建才会新建
 - `POST /api/ask` 同样支持 `"mode": "edit"`,不指定文档,由 AI 找最相关的文档去改
+- 训练模式下带 `"files"`:可以让 AI 把上传的文件存成某篇文档的附件(例如"把这份 PDF 存到退款流程下面"),`edits` 里会列出存到了哪篇
 - 使用者带 `"mode": "edit"` 返回 `403`
 
 ### 5.3 文档与文件夹

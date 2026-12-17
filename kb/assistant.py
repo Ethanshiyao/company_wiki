@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import agent, docs, llm, notes, search, sessionlog
+from . import agent, docs, llm, notes, search, sessionlog, uploads
 from . import kernel as K
 from . import workspace as ws
 
@@ -133,23 +133,25 @@ def _board(question: str, answer: str, sources: list[dict]) -> dict | None:
             "followups": [str(f)[:40] for f in (b.get("followups") or [])][:3]} if cards else None
 
 
-def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None, run: str = "") -> dict:
+def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=None, run: str = "", files=None) -> dict:
     """星空问答。mode='edit' 是训练模式:拿得到写工具(调用方已校验角色);否则一律只读。history:同一串追问的前几轮。"""
-    q = (question or "").strip()
+    up = uploads.load(w, user, files)
+    q = (question or "").strip() or ("请看我上传的文件。" if up else "")
     if not q:
         return {"available": True, "answer": "(请输入问题)", "sources": []}
-    _log(w).append(user, "session.user_message", {"mode": mode, "chars": len(q)}, session="ask")   # 只记次数给管理员看板,不存原文
+    _log(w).append(user, "session.user_message", {"mode": mode, "chars": len(q), "files": len(up)}, session="ask")   # 只记次数给管理员看板,不存原文
     sq = " ".join([str((history or [{}])[-1].get("q") or ""), q]).strip() if history else q   # 追问常省略主语,带上一问一起检索
     hits = search.search(w, sq, k=6) or search.search(w, sq, k=6, per_doc=True)
     if not llm.available():
         return {"available": False, "answer": "", "sources": hits}      # 没接模型:退化成检索结果
-    env = agent.Env(w, user)
+    env = agent.Env(w, user, uploads=up)
     if run:
         agent.RUNS[(user, run)] = env
     try:
         train = mode == "edit"
         r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN if train else ""),
-                      _follow_up(history) + [{"role": "user", "content": ASK_USER.format(context=agent.add_sources(env, hits), question=q)}],
+                      _follow_up(history) + [{"role": "user", "content": _with_files(
+                          ASK_USER.format(context=agent.add_sources(env, hits), question=q), up, train)}],
                       purpose="chat_edit" if train else "ask", session="ask", env=env,
                       only=None if train else agent.read_tools())
     except (llm.LLMUnavailable, RuntimeError):
@@ -160,6 +162,11 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
             agent.RUNS.pop((user, run), None)
     return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"],
             "board": _board(q, r["text"], env.sources)}
+
+
+def _with_files(text: str, up: dict, train: bool):
+    """带文件时消息是内容块列表(文字 + 图片/文件文字);不带时还是原来的字符串。"""
+    return [{"type": "text", "text": text}] + uploads.blocks(up, train) if up else text
 
 
 def history(w: ws.Workspace, user: str, path: str) -> list[dict]:
@@ -190,11 +197,13 @@ def _user_memory(w: ws.Workspace, user: str) -> str:
     return ("\n<该用户此前对话的记忆摘要(仅供参考,以文档为准)>\n" + "\n---\n".join(ss) + "\n</记忆摘要>") if ss else ""
 
 
-def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask") -> dict:
+def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask", files=None) -> dict:
     """文档对话。mode='edit' 时 agent 拿得到 edit_doc(前提是角色允许);'ask' 时一律只读。"""
-    text = (text or "").strip()
+    up = uploads.load(w, user, files)
+    text = (text or "").strip() or ("请看我上传的文件。" if up else "")
     if not text:
         raise ValueError("说点什么")
+    shown = text + ("\n(附文件: " + "、".join(up) + ")" if up else "")   # 对话记录里只留文件名,文件内容只在这一轮给模型
     d = docs.get(w, path)
     log, sid = _log(w), session_id(path)
     hist = log.derive_messages(user, sid)
@@ -206,12 +215,12 @@ def chat(w: ws.Workspace, path: str, text: str, user: str, mode: str = "ask") ->
         if r and r["summary"]:
             log.append(user, "session.compaction", {"summary": r["summary"], "keep": r["keep"], "doc": path}, session=sid)
             hist = log.derive_messages(user, sid)
-    log.append(user, "session.user_message", {"content": text, "doc": path, "mode": mode}, session=sid)
+    log.append(user, "session.user_message", {"content": shown, "doc": path, "mode": mode}, session=sid)
     edit = mode == "edit"
     system = DOC_SYSTEM.format(path=path, title=d["title"], mode=EDIT_MODE if edit else ASK_MODE,
                                doc=_doc_context(d["body"] + notes.section([n for n in d["notes"] if n["status"] != "void"], path), text)) + _user_memory(w, user)
-    env = agent.Env(w, user)
-    r = agent.run(w, system, (hist + [{"role": "user", "content": text}])[-HIST_TURNS:],
+    env = agent.Env(w, user, uploads=up)
+    r = agent.run(w, system, (hist + [{"role": "user", "content": _with_files(text, up, edit)}])[-HIST_TURNS:],
                   purpose="chat_edit" if edit else "doc_chat", session=sid, doc=path, env=env,
                   only=None if edit else agent.read_tools())
     log.append(user, "session.assistant_message",

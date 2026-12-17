@@ -285,6 +285,42 @@ def test_follow_up_joins_running_answer(setup):
     assert c.post("/api/ask/inject", json={"run": "r1", "text": "晚了"}).json()["ok"] is False   # 已答完:前端改成排队
 
 
+def test_chat_uploads_reach_model_and_trainer_can_file_them(setup):
+    """对话里带文件:图片给模型看、zip 给文字;只有本人取得到;训练者让 AI 存成附件,使用者那一轮没有这个工具。"""
+    import io, zipfile
+    v, t = client(setup, "vic"), client(setup, "tom")
+    path = t.get("/api/tree").json()["docs"][0]["path"]
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("说明.txt", "退款超过 30 天要主管审批")
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    up = lambda c, name, data: c.post("/api/upload", files={"file": (name, data)}).json()["id"]   # noqa: E731
+    seen = []
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def complete_json(self, *a, **k): raise RuntimeError("no board")
+        def tool_turn(self, system, messages, tools, **k):
+            seen.append((messages, {x["name"] for x in tools}))
+            if len(seen) == 2:                                  # 训练者那一轮:让它存附件
+                call = {"id": "t1", "name": "attach_upload", "input": {"name": "图.png", "path": path}}
+                return {"text": "", "tool_calls": [call], "content": [{"type": "tool_use", **call}]}
+            return done("好")
+
+    K.current().provide("model", Fake(), replace=True)
+    tid = up(t, "图.png", png)
+    assert v.post("/api/ask", json={"q": "看看", "files": [up(v, "材料.zip", z.getvalue()), tid]}).json()["answer"] == "好"
+    msgs, tools = seen[0]
+    last = msgs[-1]["content"]
+    assert "主管审批" in json.dumps(last, ensure_ascii=False) and not any(b["type"] == "image" for b in last)   # 别人的文件 id 取不到
+    assert "attach_upload" not in tools
+    assert t.post("/api/ask", json={"q": "存到这篇", "mode": "edit", "files": [tid]}).json()["edits"][0]["path"] == path
+    assert any(b["type"] == "image" for b in seen[1][0][-1]["content"]) and "attach_upload" in seen[1][1]
+    assert [a["name"] for a in t.get("/api/doc", params={"path": path}).json()["attachments"]] == ["图.png"]
+    assert v.post("/api/upload", files={"file": ("空.txt", b"")}).status_code == 400
+
+
 def test_apidoc_only_shows_own_role(setup):
     v = client(setup, "vic").get("/api/apidoc").json()["body"]
     t = client(setup, "tom").get("/api/apidoc").json()["body"]

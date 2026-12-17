@@ -29,6 +29,7 @@ class Env:
     sources: list = field(default_factory=list)   # 检索命中,按 [来源 N] 的 N-1 下标
     edits: list = field(default_factory=list)     # 已落盘的修改 [{path, rev}]
     inbox: list = field(default_factory=list)     # 运行中用户追加的话(像 Claude Code 那样并入当前任务,不打断)
+    uploads: dict = field(default_factory=dict)   # 这条消息带上来的文件 {文件名: 内容},训练模式下可存成附件
     closed: bool = False                          # 已给出最终回答:再追加的话由调用方当新问题处理
 
 
@@ -134,11 +135,24 @@ def _read_doc(env: Env, path: str) -> str:
     return f"# {d['title']}({path})\n\n{text}"
 
 
-@tool("read_attachment", "读取文档附件(原始依据:PDF / Word / 网页 / 表格 / 文本)抽出的文字。",
+@tool("read_attachment", "读取文档附件(原始依据:PDF / Word / 网页 / 表格 xlsx·csv / 压缩包 / 文本)抽出的文字。图片附件读不出内容。",
       {"path": {"type": "string", "description": "附件所属文档的路径"}, "name": {"type": "string", "description": "附件文件名"}})
 def _read_attachment(env: Env, path: str, name: str) -> str:
     text = docs.attachment_text(env.workspace, path, name)
     return text[:READ_LIMIT] + ("\n…(已截断)" if len(text) > READ_LIMIT else "")
+
+
+@tool("attach_upload", "把用户这次随消息上传的一个文件,原样保存为某篇文档的附件(原始依据)。用户让你保存/归档这个文件时使用;"
+                       "挂到和内容最相关的那篇文档上,拿不准挂哪篇就先问。",
+      {"name": {"type": "string", "description": "上传的文件名(和消息里列出的一致)"},
+       "path": {"type": "string", "description": "要挂到的文档路径"}}, min_role="trainer")
+def _attach_upload(env: Env, name: str, path: str) -> str:
+    if name not in env.uploads:
+        raise ValueError(f"这条消息里没有上传 {name};有的是: " + ("、".join(env.uploads) or "(无)"))
+    docs.get(env.workspace, path)                 # 文档不存在就报错,不凭空建目录
+    out = docs.attach(env.workspace, path, name, env.uploads[name])
+    env.edits.append({"path": path, "rev": f"附件 {out['name']}"})
+    return f"已把 {out['name']} 存为 {path} 的附件"
 
 
 @tool("edit_doc", "修改一篇知识文档:把正文里原样存在且只出现一次的 old 替换成 new(新增=在 new 里保留 old 并接上新内容;"

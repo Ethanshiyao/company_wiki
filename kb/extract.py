@@ -6,6 +6,10 @@ By extension:
   .docx              : stdlib zip + xml (zero deps — docx is a zip of XML)
   .pdf               : pypdf (optional; clear message if missing)
   .doc (legacy)      : antiword / libreoffice if present, else ask to convert
+  .csv/.json/.svg/代码… : 纯文本,直接解码(svg 给的是它的 XML 源码)
+  .xlsx              : stdlib zip + xml,每个工作表转成制表符分隔的行
+  .zip               : 文件清单 + 里面能读的文件的文字(不解压到磁盘、不递归、有总量上限)
+图片、音视频读不出文字(图片由对话上传时直接给模型看,见 uploads.py)。
 
 The extracted text becomes the raw material fed to the draft agent.
 """
@@ -23,6 +27,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 MAX_BYTES = 20 * 1024 * 1024  # 20MB upload cap
+TEXT_EXT = {".md", ".markdown", ".txt", "", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".svg", ".log", ".yaml", ".yml", ".ini",
+            ".toml", ".sql", ".py", ".js", ".ts", ".java", ".go", ".sh", ".css", ".properties", ".conf"}
+ZIP_FILES, ZIP_MEMBER, ZIP_TOTAL, ZIP_CHARS = 200, 5 * 1024 * 1024, 30 * 1024 * 1024, 6000   # 压缩包:最多列多少个、单个/合计最多读多少字节、每个文件留多少字
+XLSX_ROWS = 2000
 
 
 class ExtractError(RuntimeError):
@@ -33,8 +41,12 @@ def extract_text(filename: str, data: bytes) -> str:
     if len(data) > MAX_BYTES:
         raise ExtractError(f"文件过大(>{MAX_BYTES // 1024 // 1024}MB)")
     ext = Path(filename).suffix.lower()
-    if ext in (".md", ".markdown", ".txt", ""):
+    if ext in TEXT_EXT:
         return _decode(data)
+    if ext == ".xlsx":
+        return _xlsx(data)
+    if ext == ".zip":
+        return _zip(data)
     if ext in (".html", ".htm"):
         return _html(data)
     if ext == ".docx":
@@ -43,7 +55,64 @@ def extract_text(filename: str, data: bytes) -> str:
         return _pdf(data)
     if ext == ".doc":
         return _doc(data)
-    raise ExtractError(f"不支持的文件类型: {ext}(支持 .md/.txt/.html/.pdf/.doc/.docx)")
+    raise ExtractError(f"读不出文字的文件类型: {ext}(能读:文本/代码、.csv、.json、.svg、.html、.pdf、.doc/.docx、.xlsx、.zip)")
+
+
+def _xlsx(data: bytes) -> str:
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        from xml.etree import ElementTree as ET
+        shared = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            shared = ["".join(t.text or "" for t in si.iter(ns + "t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(ns + "si")]
+        out, left = [], XLSX_ROWS
+        for name in sorted(n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)):
+            out.append(f"## {Path(name).stem}")
+            for row in ET.fromstring(z.read(name)).iter(ns + "row"):
+                cells = []
+                for c in row.iter(ns + "c"):
+                    v = c.find(ns + "v")
+                    val = "".join(t.text or "" for t in c.iter(ns + "t")) if c.get("t") == "inlineStr" else (v.text or "" if v is not None else "")
+                    if c.get("t") == "s" and val.isdigit() and int(val) < len(shared):
+                        val = shared[int(val)]
+                    cells.append(val.replace("\t", " ").replace("\n", " "))
+                if any(cells):
+                    out.append("\t".join(cells)); left -= 1
+                if left <= 0:
+                    return "\n".join(out) + f"\n…(只读了前 {XLSX_ROWS} 行)"
+        return "\n".join(out)
+    except (zipfile.BadZipFile, KeyError, SyntaxError) as e:
+        raise ExtractError("不是有效的 .xlsx 文件") from e
+
+
+def _zip(data: bytes) -> str:
+    """只在内存里读:不落盘(没有路径穿越)、不递归解压、按声明大小和实际读取量两头设上限(防压缩炸弹)。"""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ExtractError("不是有效的 .zip 文件") from e
+    infos = [i for i in z.infolist() if not i.is_dir()]
+    out = [f"压缩包,共 {len(infos)} 个文件:"] + [f"- {i.filename} ({i.file_size} 字节)" for i in infos[:ZIP_FILES]]
+    if len(infos) > ZIP_FILES:
+        out.append(f"…(只列了前 {ZIP_FILES} 个)")
+    budget = ZIP_TOTAL
+    for i in infos[:ZIP_FILES]:
+        ext = Path(i.filename).suffix.lower()
+        if ext == ".zip" or i.file_size > ZIP_MEMBER or i.file_size > budget or not (ext in TEXT_EXT or ext in (".html", ".htm", ".docx", ".pdf", ".xlsx")):
+            continue
+        try:
+            with z.open(i) as fh:
+                raw = fh.read(ZIP_MEMBER + 1)
+            if len(raw) > ZIP_MEMBER:
+                continue
+            budget -= len(raw)
+            text = extract_text(Path(i.filename).name, raw).strip()
+        except (ExtractError, RuntimeError, NotImplementedError, zipfile.BadZipFile, OSError):   # 加密、损坏、不支持的压缩方式:跳过这个文件
+            continue
+        if text:
+            out.append(f"\n## {i.filename}\n{text[:ZIP_CHARS]}" + ("\n…(已截断)" if len(text) > ZIP_CHARS else ""))
+    return "\n".join(out)
 
 
 def _decode(data: bytes) -> str:

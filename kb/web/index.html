@@ -199,6 +199,14 @@
   .composebox:focus-within { border-color:var(--acc); }
   .composebox.train { box-shadow:0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent); }
   .composebox button { flex:0 0 auto; }
+  .askbar, .composebox { flex-wrap:wrap; }
+  .upchips { flex:0 0 100%; order:-1; display:flex; flex-wrap:wrap; gap:6px; padding:2px 0 6px; }
+  .upchips:empty { display:none; }
+  .upchip { display:inline-flex; align-items:center; gap:5px; max-width:220px; padding:3px 6px 3px 8px; border:1px solid var(--line2); border-radius:8px; font-size:12px; color:var(--fg); background:var(--panel2); }
+  .upchip i { font-style:normal; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .upchip b { cursor:pointer; color:var(--muted); font-weight:400; padding:0 3px; } .upchip b:hover { color:var(--fg); }
+  .askbar .clipbtn, .composebox .clipbtn { width:34px; height:34px; padding:0; border:0; border-radius:50%; background:none; color:var(--muted); display:grid; place-items:center; box-shadow:none; }
+  .askbar .clipbtn:hover, .composebox .clipbtn:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 8%, transparent); }
   .streaming:empty { display:none; } .streaming::after { content:"▍"; margin-left:2px; animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity:0; } }
   .homewrap { flex:1; min-height:0; display:flex; flex-direction:column; }
@@ -225,6 +233,7 @@
   #askLayer.collapsed > .aboard { height:calc(100% - var(--abh, 50px) - 92px); }   /* 回答收起后答案板占满 */
   .askans .aq { display:flex; gap:10px; align-items:center; color:var(--mut); font-size:13px; margin-bottom:8px; }
   .askans .aq span { flex:1; min-width:0; }
+  .askans .aq small { display:inline-flex; align-items:center; gap:4px; margin-left:8px; white-space:nowrap; }
   .askside { top:10px; right:10px; bottom:10px; width:290px; overflow:auto; padding:14px 14px 10px; border-radius:16px; }
   .askside h4 { margin:0 0 2px; font-size:15px; } .askside .hint { margin:0 0 10px; }
   .asrc { display:flex; gap:9px; padding:8px 6px; border-radius:9px; cursor:pointer; }
@@ -871,7 +880,8 @@ async function sendCode(){
     if(m) count(+m[1]); else { btn.disabled = false; btn.textContent = "获取验证码"; } } }
 async function doRegister(){ try{ await post("/api/register",{email:$("#lu").value,code:$("#lc").value,password:$("#lp").value});
   toast("注册成功 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
-async function logout(){ await post("/api/logout",{}); cur=null; leaveGalaxy(); boot(); }
+async function logout(){ await post("/api/logout",{}); cur=null; askState=null; askThread=[]; askHist=[]; askQueue=[]; chatMsgs=[]; upFiles=[];   // 同一台电脑换人登录,不留上一个人的问答
+  leaveGalaxy(); boot(); }
 
 // ---------- 侧栏:两栏可拖宽 / 折叠 ----------
 function restorePanels(){
@@ -1107,7 +1117,7 @@ function downloadMd(){ const a=document.createElement("a"); a.href=URL.createObj
 const ICON = {pdf:'file',image:'image',video:'file',audio:'file',table:'table',doc:'file',text:'file',html:'link',other:'clip'};
 function attachView(d){
   const url = a => `/api/attachment?path=${encodeURIComponent(d.path)}&name=${encodeURIComponent(a.name)}`;
-  let h = `<p class="hint">附件是这篇知识的原始依据(PDF、图片、表格、网页…)。AI 回答时会按需读取其中的文字。</p>
+  let h = `<p class="hint">附件是这篇知识的原始依据(PDF、Word、表格、压缩包、图片…)。AI 回答时会按需读取其中的文字;图片里的内容 AI 读不到,要点请写进「人工补充」。</p>
     <div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
       <button class="primary" onclick="$('#upfile').click()">${ico("upload",14)}上传附件</button></div><div class="docscroll">`;
   h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ico(ICON[a.type]||'clip',18)}</span>
@@ -1176,17 +1186,17 @@ function renderRail(){
       <div class="cbubble ${me?'':'mdbody'}" ${m._pending?'id="chatPending"':''}>${me?esc(m.content):m._pending?pendingHtml(m):citeChips(m.content, m.sources)}</div></div>`; });
   const seg = modeSeg();
   h += `</div><div class="chatcompose">${seg?`<div>${seg}</div>`:''}
-    <div class="composebox${edit?' train':''}"><textarea id="chatInput" rows="1" spellcheck="false" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…(Shift+Enter 换行)':'问点什么…(Shift+Enter 换行)'):'未接入模型'}"
-      ${state.llm_available?'':'disabled'} oninput="autoGrow(this)" onkeydown="composeKey(event, sendChat)"></textarea>
+    <div class="composebox${edit?' train':''}" ondragover="event.preventDefault()" ondrop="upDrop(event)"><span class="upchips">${upChips()}</span><textarea id="chatInput" rows="1" spellcheck="false" onpaste="upPaste(event)" placeholder="${state.llm_available?(edit?'告诉 AI 怎么改…(Shift+Enter 换行)':'问点什么…(Shift+Enter 换行)'):'未接入模型'}"
+      ${state.llm_available?'':'disabled'} oninput="autoGrow(this)" onkeydown="composeKey(event, sendChat)"></textarea>${state.llm_available?upBtn():""}
     <button class="primary send" title="发送" aria-label="发送" ${state.llm_available?'':'disabled'} onclick="sendChat()">${ico("arrowUp",16)}</button></div></div>`;
   const r=$("#rail"); r.innerHTML = h; const sc=$("#chatScroll"); if(sc) sc.scrollTop=sc.scrollHeight; }
 function pendingHtml(o){ return (o.partial?mdToHtml(o.partial):"") + `<p class="muted streaming">${esc(o.status || (o.partial?"":o.content))}</p>`; }
 async function sendChat(){
-  const inp=$("#chatInput"), text=(inp.value||"").trim(); if(!text) return;
+  const inp=$("#chatInput"), fl=upFiles.splice(0), text=(inp.value||"").trim() || (fl.length ? "请看我上传的文件。" : ""); if(!text) return;
   const mode = training() ? "edit" : "ask", path=cur.path, pend={role:"assistant", content: mode==="edit"?"修改中…":"思考中…", _pending:true};
-  chatMsgs.push({role:"user", content:text}, pend); renderRail();
+  chatMsgs.push({role:"user", content:text + (fl.length ? "\n(附文件: "+fl.map(f=>f.name).join("、")+")" : "")}, pend); renderRail();
   const paint=()=>{ const el=$("#chatPending"), sc=$("#chatScroll"); if(el) el.innerHTML=pendingHtml(pend); if(sc) sc.scrollTop=sc.scrollHeight; };
-  try{ const j = await streamPost("/api/chat", {path, text, mode}, ev=>streamAcc(pend, ev, paint));
+  try{ const j = await streamPost("/api/chat", {path, text, mode, files:fl.map(f=>f.id)}, ev=>streamAcc(pend, ev, paint));
     if(j.edited){ toast(`已修改 ${j.edited} 处并提交 ✓`); await openDoc(path); loadTree(); _lastVersion = await _fetchVersion(); return; }
     chatMsgs = chatMsgs.filter(m=>!m._pending); chatMsgs.push({role:"assistant", content:j.reply, sources:j.sources}); renderRail(); }
   catch(e){ chatMsgs = chatMsgs.filter(m=>!m._pending); renderRail(); toast(e.message,false); } }
@@ -1223,6 +1233,26 @@ function positionTip(e,t){ const pad=14, w=t.offsetWidth, h=t.offsetHeight; let 
   if(x+w+pad>innerWidth) x=e.clientX-w-16; if(y+h+pad>innerHeight) y=innerHeight-h-pad; if(y<pad) y=pad;
   t.style.left=x+"px"; t.style.top=y+"px"; }
 let askState=null, askThread=[], askHist=[], askQueue=[];
+// ---------- 随消息上传文件(两个输入框共用) ----------
+let upFiles=[];                                    // 已传到服务器、等下一条消息带走的文件 [{id,name}]
+function upChips(){ return upFiles.map((f,i)=>`<span class="upchip" title="${esc(f.name)}">${ico("clip",12)}<i>${esc(f.name)}</i><b title="移除" onclick="upFiles.splice(${i},1);upPaint()">×</b></span>`).join(""); }
+function upPaint(){ document.querySelectorAll(".upchips").forEach(el=>el.innerHTML=upChips()); const t=$("#askq")||$("#chatInput"); if(t) autoGrow(t); }
+function upBtn(){ return `<button type="button" class="clipbtn" title="上传文件:PDF、图片、表格、压缩包…(也可以直接粘贴或拖进来)" aria-label="上传文件" onclick="this.nextElementSibling.click()">${ico("clip",16)}</button><input type="file" multiple hidden onchange="addUploads([...this.files]);this.value=''">`; }
+function upPaste(e){ const fs=[...((e.clipboardData||{}).files||[])]; if(fs.length){ e.preventDefault(); addUploads(fs); } }
+function upDrop(e){ e.preventDefault(); addUploads([...e.dataTransfer.files]); }
+async function shrinkImage(f){   // 模型接口不收太大的图:超限的先缩到长边 2400 再传
+  try{ const bmp=await createImageBitmap(f), k=Math.min(1, 2400/Math.max(bmp.width,bmp.height)), c=document.createElement("canvas");
+    c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k); c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(b=>r(b||f),"image/jpeg",0.85)); }catch(e){ return f; } }
+async function addUploads(files){
+  for(const f0 of files){ if(upFiles.length>=5){ toast("一条消息最多带 5 个文件",false); break; }
+    let f=f0, name=f0.name||"粘贴的图片.png";
+    if(/^image\/(png|jpeg|webp)$/.test(f0.type) && f0.size>3.4e6){ f=await shrinkImage(f0); if(f!==f0) name=name.replace(/\.\w+$/,"")+".jpg"; }
+    const fd=new FormData(); fd.append("file", f, name);
+    try{ const r=await fetch("/api/upload",{method:"POST",body:fd}), j=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(j.detail||("上传失败 HTTP "+r.status)); upFiles.push(j); upPaint(); }
+    catch(e){ toast(`${name}:${e.message}`,false); } } }
+function qHtml(a){ return esc(a.q) + ((a.files||[]).length ? ` <small class="muted">${ico("clip",11)} ${esc(a.files.join("、"))}</small>` : ""); }
 // askThread:发给后端做上下文的前几轮;askHist:这一串里答完的几轮(留在面板上);askQueue:上一轮已收尾时补的话,答完再问
 // 「返回星空」全部清空
 function askPendingHtml(a){ return (a.partial?`<div class="mdbody">${mdToHtml(a.partial)}</div>`:"")
@@ -1271,7 +1301,7 @@ function boardHtml(a, W, H){
 function askLayerHtml(){
   const a=askState, src=(a&&a.sources)||[], cs=boardCards(a); let h="";
   if(cs) h+=`<div class="aboard" id="aboard"></div>`;
-  if(a && a.hide) h+=`<div class="askans"><div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
+  if(a && a.hide) h+=`<div class="askans"><div class="aq"><span>${qHtml(a)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
         <button class="mini" title="展开回答" onclick="askState.hide=false;renderAsk()">▴ 展开回答</button></div></div>`;
   if(a && !a.hide){
     const body = a.pending ? `<div id="askBody">${askPendingHtml(a)}</div>` : a.err ? `<p class="err">${esc(a.err)}</p>`
@@ -1282,7 +1312,7 @@ function askLayerHtml(){
         ${t.err?`<p class="err">${esc(t.err)}</p>`:`<div class="mdbody">${askChips(t.answer||"(空)", t)}</div>`}</div>`).join("");
     const extra = (a.extra||[]).map(x=>`<div class="aq2 ax">补充:${esc(x.text)}${a.pending?` <span class="muted">${x.seen?'· 已并入':'· 发送中'}</span>`:''}</div>`).join("");
     const queued = askQueue.map((x,i)=>`<div class="aqueue">⏳ 排队:${esc(x.q)} <button class="mini" onclick="askQueue.splice(${i},1);renderAsk()">撤回</button></div>`).join("");
-    h+=`<div class="askans" id="askAns">${prev}<div class="aq"><span>${esc(a.q)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
+    h+=`<div class="askans" id="askAns">${prev}<div class="aq"><span>${qHtml(a)}</span><button class="mini" onclick="clearAsk()">返回星空</button>
         <button class="mini" title="收起回答,露出答案板" onclick="askState.hide=true;renderAsk()">▾ 收起</button></div>${extra}${body}${queued}</div>`; }
   if(cs) h+=`<div class="askside"><h4>${esc(a.board.title||a.q)}</h4><p class="hint">本次回答 · ${cs.length} 张卡片 · 点击打开</p>`
     + cs.map(c=>`<div class="asrc" data-path="${escA(c.path)}" onclick="openDoc('${sq(c.path)}')" onmouseenter="askPeek('${sq(c.path)}')" onmouseleave="askPeek(null)">
@@ -1293,9 +1323,9 @@ function askLayerHtml(){
         <i class="anum">${i+1}</i><div><b>${esc(s.title)}</b><small>${esc(s.heading||"")}</small><small>${esc((s.snippet||"").slice(0,90))}</small><code>${esc(s.path)}</code></div></div>`).join("")
     + `</div>`;
   const t=training();
-  h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)">${modeSeg()}
-      <textarea id="askq" rows="1" spellcheck="false" oninput="autoGrow(this)" onkeydown="composeKey(event, ()=>askOnMap(this.value))"
-        placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送,Shift+Enter 换行)'}"></textarea><button class="primary send" title="发送" aria-label="发送">${ico("arrowUp",17)}</button></form>`;
+  h+=`<form class="askbar${t?' train':''}" onsubmit="event.preventDefault();askOnMap($('#askq').value)" ondragover="event.preventDefault()" ondrop="upDrop(event)"><span class="upchips">${upChips()}</span>${modeSeg()}
+      <textarea id="askq" rows="1" spellcheck="false" oninput="autoGrow(this)" onpaste="upPaste(event)" onkeydown="composeKey(event, ()=>askOnMap(this.value))"
+        placeholder="${t?'告诉 AI 要补充或修改什么知识…(会直接改库并提交)':a?'继续追问…':'问知识库任何问题…(Enter 发送,Shift+Enter 换行)'}"></textarea>${upBtn()}<button class="primary send" title="发送" aria-label="发送">${ico("arrowUp",17)}</button></form>`;
   return h; }
 function renderAsk(){ const L=$("#askLayer"); if(!L) return;
   const src=(askState&&askState.sources)||[], cs=boardCards(askState);
@@ -1312,20 +1342,22 @@ function askPeek(path){
 addEventListener("resize", ()=>{ const B=$("#aboard"); if(B && askState) B.innerHTML=boardHtml(askState, B.clientWidth, B.clientHeight); });
 function clearAsk(){ askState=null; askThread=[]; askHist=[]; askQueue=[]; renderAsk(); }
 function askScroll(){ const p=$("#askAns"), aq=p && p.querySelector(":scope > .aq"); if(aq) p.scrollTop=aq.offsetTop-8; }
-async function askOnMap(q, mode){
-  q=(q||"").trim(); if(!q){ toast("先输入问题",false); return; }
+async function askOnMap(q, mode, fl){
+  fl = fl || upFiles.splice(0);              // 这条消息带走的文件
+  q=(q||"").trim() || (fl.length ? "请看我上传的文件。" : ""); if(!q){ toast("先输入问题",false); return; }
   mode = mode || (training() ? "edit" : "ask");
+  if(askState && askState.pending && fl.length){ askQueue.push({q, mode, fl}); upPaint(); toast("带文件的消息会在上一个问题答完后接着处理"); return; }
   if(askState && askState.pending){          // 上一句还在处理:像 Claude Code 一样并进去,不打断
     const st=askState, x={text:q}; st.extra=(st.extra||[]).concat([x]); renderAsk(); askScroll();
     let ok=false; try{ ok=(await post("/api/ask/inject",{run:st.run, text:q})).ok; }catch(e){}
     if(!ok){ st.extra=st.extra.filter(y=>y!==x); askQueue.push({q, mode}); }   // 那一轮已在收尾:答完后接着问
     renderAsk(); askScroll(); return; }
   if(askState) askHist=askHist.concat([askState]).slice(-5);
-  const st=askState={q, mode, pending:true, sources:[], run:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random())}; closeModal();
+  const st=askState={q, mode, files:fl.map(f=>f.name), pending:true, sources:[], run:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random())}; closeModal();
   if(cur || !$("#askLayer")){ cur=null; document.body.classList.remove("has-doc"); renderTreeList(); await showHome(); } else renderAsk();
   const paint=()=>{ const el=$("#askBody"); if(el && askState===st) el.innerHTML=askPendingHtml(st); };
   askScroll();
-  try{ const j=await streamPost("/api/ask", {q, mode, history:askThread, run:st.run}, ev=>{ streamAcc(st, ev, paint); if(ev.t==="inject" && askState===st) renderAsk(); });
+  try{ const j=await streamPost("/api/ask", {q, mode, history:askThread, run:st.run, files:fl.map(f=>f.id)}, ev=>{ streamAcc(st, ev, paint); if(ev.t==="inject" && askState===st) renderAsk(); });
     Object.assign(st, {pending:false, answer:j.answer, sources:j.sources||[], available:j.available, board:j.board||null});
     const full = [q, ...(st.extra||[]).filter(x=>x.seen).map(x=>"补充:"+x.text)].join("\n");
     if(j.available && j.answer) askThread = askThread.concat([{q:full, a:j.answer}]).slice(-3);
@@ -1333,7 +1365,7 @@ async function askOnMap(q, mode){
   catch(e){ Object.assign(st, {pending:false, err:e.message}); }
   // 发了但没来得及并入的补充(极少见)也转成排队,不丢
   (st.extra||[]).filter(x=>!x.seen).forEach(x=>askQueue.push({q:x.text, mode})); st.extra=(st.extra||[]).filter(x=>x.seen);
-  if(askState===st){ renderAsk(); askScroll(); if(askQueue.length){ const n=askQueue.shift(); askOnMap(n.q, n.mode); } } }
+  if(askState===st){ renderAsk(); askScroll(); if(askQueue.length){ const n=askQueue.shift(); askOnMap(n.q, n.mode, n.fl||[]); } } }
 
 // ---------- 回收站 / 账号 / 模型接入 ----------
 async function openTrash(){
@@ -1486,6 +1518,7 @@ function uiPrompt(msg, {placeholder="", value="", okText="确定"}={}){ return n
 // ---------- 轻量 markdown → HTML ----------
 function mdToHtml(md){
   if(!md || !md.trim()) return '<p class="muted">(空)</p>';
+  md = md.replace(/<!--[\s\S]*?-->/g, "");      // 系统写的内部标记(如解读指纹)不给人看
   const inl = s => esc(s)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')

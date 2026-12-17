@@ -22,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import agent, apitool, assistant, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool
+from . import agent, apitool, assistant, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool, uploads
 from . import kernel as K
 from . import workspace as ws
 
@@ -335,7 +335,16 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     def ask(body: dict = Body(...), user: str = Depends(current_user)):
         mode = _mode(body, user)
         run = str(body.get("run") or "")[:64]
-        return _maybe_stream(body, lambda: assistant.ask(w, body.get("q", ""), user, mode, history=body.get("history"), run=run))
+        return _maybe_stream(body, lambda: assistant.ask(w, body.get("q", ""), user, mode, history=body.get("history"), run=run,
+                                                         files=body.get("files")))
+
+    @app.post("/api/upload")
+    async def upload(file: UploadFile = File(...), user: str = Depends(current_user)):
+        """随对话上传的文件:暂存,返回 id;发消息时把 id 放进 files。"""
+        try:
+            return uploads.put(w, user, file.filename or "file", await file.read())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.post("/api/ask/inject")
     def ask_inject(body: dict = Body(...), user: str = Depends(current_user)):
@@ -359,7 +368,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.post("/api/chat")
     def chat(body: dict = Body(...), user: str = Depends(current_user)):
         mode = _mode(body, user)
-        return _maybe_stream(body, lambda: assistant.chat(w, body.get("path", ""), body.get("text", ""), user, mode))
+        return _maybe_stream(body, lambda: assistant.chat(w, body.get("path", ""), body.get("text", ""), user, mode, files=body.get("files")))
 
     @app.post("/api/chat/clear")
     def chat_clear(body: dict = Body(...), user: str = Depends(current_user)):
