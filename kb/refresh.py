@@ -284,6 +284,50 @@ def group_systems(w) -> dict[str, str]:
     return got
 
 
+IMPACT_MAX = 20     # 每轮最多让模型看这么多篇「可能受影响」的业务文档
+IMPACT_SYSTEM = """一张数据库表或一组接口的结构刚刚变了。下面是这次变化,和一篇提到它的业务文档。判断这篇文档里有没有因此变得不对、或很可能已经过期的内容。
+- 只看这次变化直接影响到的地方:文档用到了被删除、被改名或类型/参数变了的字段、接口,或者依赖它们的规则。
+- 文档只是提到这张表或这组接口、没有用到变了的那部分 → affected 填 false,note 留空。
+- 文档用到了变了的字段或接口,但文档里写的话和这次变化并不矛盾(例如字段只是类型、长度变了,而文档没有写类型或长度)→ 也填 false。
+  必须能指出文档里具体哪句话现在不成立了,才算受影响;"可能依赖""也许过期"这种推测不算。
+- affected 为 true 时,note 用一两句话写清楚:文档哪一节的哪句话说了什么,而现在实际变成了什么。只陈述事实,不要写"建议修改"这类话,不要猜变化的原因。"""
+IMPACT_SCHEMA = {"type": "object", "required": ["affected", "note"], "additionalProperties": False,
+                 "properties": {"affected": {"type": "boolean"}, "note": {"type": "string"}}}
+
+
+def suggest_impacts(w, changes: list[tuple[str, str, dict]]) -> tuple[int, int]:
+    """表 / 接口结构变了:找出提到它的业务文档,让模型判断哪句话可能过期,记成待确认的「AI 建议」(挂在业务文档和变了的对象上)。
+    不改正文。changes = [(对象路径, 标题, _diff 的结果)];返回 (记了几条, 因为超出上限没看的篇数)。
+    ponytail: 只在发现变化的那一轮看一次;那轮模型不可用就没有建议,变化本身仍在「变更报告」里。"""
+    changes = [(rel, t, d) for rel, t, d in changes if d["removed"] or d["changed"]]      # 只是多了字段/接口,不会让文档过期
+    if not changes or not llm.available():
+        return 0, 0
+    biz = [(rel, title, body) for rel, title, body in docs.all_docs(w) if not rel.startswith(docs.SYS_ROOT + "/")]
+    jobs = []
+    for rel, title, d in changes:
+        touched = list(d["removed"]) + list(d["changed"])
+        keys = [PurePosixPath(rel).stem] if d["what"] == "字段" else [k.split(" ", 1)[-1] for k in touched]   # 表名;或变了的接口路径
+        pats = [re.compile(r"(?<![a-z0-9_])" + re.escape(k.lower()) + r"(?![a-z0-9_])") for k in keys if len(k) >= 3]
+        linked = {x["path"] for x in kbnotes.neighbors(w, rel)}
+        lines = ([f"删除的{d['what']}:" + "、".join(d["removed"])] if d["removed"] else []) + [
+            f"变了的{d['what']} {k}:{o or '(无)'} → {n or '(无)'}" for k, (o, n) in d["changed"].items()] + (
+            [f"新增的{d['what']}(改名时对照用):" + "、".join(d["added"])] if d["added"] else [])
+        desc = f"{title}({rel})\n" + "\n".join(lines)[:3000]
+        jobs += [(b_rel, b_title, body, rel, desc) for b_rel, b_title, body in biz
+                 if b_rel in linked or any(p.search(body.lower()) for p in pats)]
+    made = 0
+    tok = K.CALL_CTX.set(K.CallCtx(user=AUTHOR, role="admin", origin="system"))
+    try:
+        for b_rel, b_title, body, rel, desc in jobs[:IMPACT_MAX]:
+            r = llm.complete_json(IMPACT_SYSTEM, f"## 这次变化\n{desc}\n\n## 业务文档:{b_title}({b_rel})\n{body[:12000]}", IMPACT_SCHEMA,
+                                  effort="low", max_tokens=1500, purpose="impact", doc=b_rel)
+            if r.get("affected") and (r.get("note") or "").strip():
+                made += kbnotes.suggest(w, [(b_rel, ""), (rel, "")], r["note"], "结构变化 · " + desc.replace("\n", ";")[:440])[1]
+    finally:
+        K.CALL_CTX.reset(tok)
+    return made, max(0, len(jobs) - IMPACT_MAX)
+
+
 class Busy(RuntimeError):
     pass
 
@@ -464,11 +508,12 @@ def _run(w: ws.Workspace) -> dict:
         errors.append(f"系统归类: {type(e).__name__}: {e}")
     finally:
         K.CALL_CTX.reset(tok)
-    items = []
+    items, diffs = [], []
     for rel in sorted(set(olds) & set(wanted)):
         d = _diff(rel, olds[rel], wanted[rel][2])
         if not d:
             continue
+        diffs.append((rel, wanted[rel][0], d))
         flagged = []
         for n in kbnotes.for_docs(w, [rel]).get(rel, []):
             why = _stale_reason(n, rel, d) if n["status"] == "active" else ""
@@ -483,12 +528,19 @@ def _run(w: ws.Workspace) -> dict:
         for n in ns:
             if n["status"] == "active":
                 kbnotes.set_status(w, n["id"], "review", f"对象已不存在:{rel}")
+    impacts = 0
+    try:
+        impacts, skipped = suggest_impacts(w, diffs)
+        if skipped:
+            errors.append(f"可能受结构变化影响的业务文档太多,有 {skipped} 篇这轮没有检查(每轮上限 {IMPACT_MAX} 篇),请对照变更报告人工看一下")
+    except Exception as e:  # noqa: BLE001 — 建议生成失败不影响刷新本身
+        errors.append(f"检查受影响的业务文档: {type(e).__name__}: {e}")
     if items:                               # 没变化就保留上一份,方便事后看
         _set(w, "change_report", json.dumps({"at": int(time.time()), "items": items[:40], "more": max(0, len(items) - 40)},
                                             ensure_ascii=False))
     _set(w, "refresh_last_at", int(time.time()))
     _set(w, "refresh_sig", _sources_sig())
-    return {"changed": changed, "structure_changes": len(items), "removed": removed, "errors": errors, "interpreted": len(fresh),
+    return {"changed": changed, "structure_changes": len(items), "removed": removed, "errors": errors, "interpreted": len(fresh), "impacts": impacts,
             "pending": max(0, len(todo) - len(fresh)), "rev": w.db.version() if changed or removed else ""}
 
 

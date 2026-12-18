@@ -395,3 +395,43 @@ def test_structure_change_flags_notes_and_reports_impact(root, monkeypatch):
     rep = refresh.change_report(w)["items"][0]
     assert rep["path"] == T and rep["removed"] == ["remark"] and rep["affected"] == [I] and sorted(rep["notes"]) == [a, b]
     assert "[待复核:" in agent.TOOLS["read_doc"].fn(agent.Env(w, "vic"), T)    # 回答时能看到「可能过期」
+
+
+def test_structure_change_drafts_suggestions_for_business_docs(root, monkeypatch):
+    """表结构变了:提到这张表的业务文档交给模型看,可能过期的地方记成待确认的 AI 建议;不改正文,不重复记。"""
+    K.boot(config.load("headless", root))
+    asked = []
+
+    class Fake:
+        def available(self): return True
+        def _api_key(self): return ""
+        def complete(self, system, user, **k): return "解读"
+        def complete_json(self, system, user, schema, **k):
+            if "业务文档" not in system:
+                return {"items": []}                                               # 系统归类那一问
+            asked.append(user)
+            hit = "发货规则" in user
+            return {"affected": hit, "note": "「状态」一节写 orders.status=2 表示已发货;status 列已删除,新增了 state 列。" if hit else ""}
+    K.current().provide("model", Fake(), replace=True)
+    w = ws.Workspace(root)
+    A, C, T = "业务/订单/发货规则.md", "业务/订单/对账.md", "系统/数据库/shop/orders.md"
+    docs.upsert(w, A, "发货规则", "## 状态\n\norders.status=2 表示已发货。\n", "tom", "seed")
+    docs.upsert(w, C, "对账", "每天从 orders 表按 id 汇总。\n", "tom", "seed")
+    docs.upsert(w, "业务/订单/无关.md", "无关", "这里说的是 reorders 和别的事。\n", "tom", "seed")
+    tables = [("orders", "订单表")]
+    col = lambda name, typ="int": ("orders", name, typ, "NO", "", None, "")              # noqa: E731
+    conn = lambda *names: monkeypatch.setattr(sqltool, "connect", lambda: FakeSchemaConn(tables, [col(n) for n in names]))   # noqa: E731
+    conn("id", "status"); assert refresh.run(w)["impacts"] == 0 and not asked            # 第一次生成:没有"变化"
+    conn("id", "status", "remark"); assert refresh.run(w)["impacts"] == 0 and not asked  # 只是多了一列:不会让文档过期,不问
+    conn("id", "state", "remark")
+    r = refresh.run(w)
+    assert r["impacts"] == 1 and len(asked) == 2 and not any("无关" in a for a in asked)  # 只看提到这张表的两篇
+    assert "删除的字段:status" in asked[0] and "state" in asked[0]
+    s = notes.listing(w, "suggest")
+    assert len(s) == 1 and s[0]["author"] == "AI" and sorted(s[0]["targets"]) == sorted([A, T]) and "结构变化" in s[0]["reason"]
+    assert "status=2 表示已发货" in docs.get(w, A)["body"] and notes.for_docs(w, [A]) == {}   # 正文没动;确认前不算知识
+    assert refresh.run(w)["impacts"] == 0 and len(asked) == 2                              # 结构没再变:不再问
+    conn("id", "state")
+    assert refresh.run(w)["impacts"] == 0 and len(notes.listing(w, "suggest")) == 1        # 还有一条在等确认:不重复记
+    notes.confirm(w, s[0]["id"], "tom")
+    assert notes.for_docs(w, [A])[A][0]["author"] == "tom" and T in [x["path"] for x in docs.get(w, A)["links"]]   # 确认后成为条目,并连上那张表

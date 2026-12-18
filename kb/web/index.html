@@ -1070,7 +1070,7 @@ function knowBox(d){
   if(!ns.length && !ls.length && !old && !can("write")) return "";
   let h=`<div class="know"><div class="knowhead">${ico("pencil",14)}<b>人工补充</b><span class="hint">人确认过的知识,优先于 AI 解读;所有人提问时都会用到</span></div>`;
   h+= ns.length ? ns.map(n=>noteCard(n,d.path)).join("") : `<p class="hint">这篇文档还没有人工补充。</p>`;
-  if(sug.length) h+=`<div class="knowhead" style="margin-top:14px">${ico("spark",14)}<b>AI 建议</b><span class="hint">AI 回答别人提问时的推断,还没有人确认,不会被当作事实使用</span></div>`+sug.map(n=>noteCard(n,d.path)).join("");
+  if(sug.length) h+=`<div class="knowhead" style="margin-top:14px">${ico("spark",14)}<b>AI 建议</b><span class="hint">AI 的推断,或结构变化后它认为可能过期的内容;还没有人确认,不会被当作事实使用</span></div>`+sug.map(n=>noteCard(n,d.path)).join("");
   if(old) h+=`<p class="hint">另有 ${old} 条已作废,在「知识条目」里可以查看。</p>`;
   if(can("write")) h+=`<div class="noteadd"><textarea id="noteNew" rows="2" placeholder="补充或纠正一条:只写一件事,比如「pay_status=2 表示已退款」。也可以在训练模式里直接告诉 AI。"></textarea>
       <button class="primary" onclick="noteAdd()">记下</button></div>`;
@@ -1102,7 +1102,7 @@ async function openNotes(st=""){
   let h=`<h3>知识条目</h3><p class="hint">训练者记下的修正和补充。一条只记一件事,挂在它说的表、字段或接口上;所有人提问时都会用到。</p>
     <div class="row" style="gap:6px;margin:8px 0 12px">${[["","全部"],["active","有效"],["review","待复核"],["void","已作废"]].concat(can("write")?[["suggest","AI 建议"],["gaps","知识缺口"]]:[]).map(([k,l])=>
       `<button class="${st===k?'primary':'ghost'}" onclick="openNotes('${k}')">${l}${k==="gaps"?` ${gaps.length}`:k&&all?` ${cnt(k)}`:""}</button>`).join("")}</div>`;
-  if(st==="suggest") h+=`<p class="hint">AI 回答提问时,库里没有现成答案、只能根据数据和上下文推断的结论。确认后才成为人工补充;确认前不会被当作事实使用。</p>`;
+  if(st==="suggest") h+=`<p class="hint">两种来源:AI 回答提问时只能推断的结论;表或接口结构变化后,AI 认为业务文档里可能已经过期的内容。确认后才成为人工补充;确认前不会被当作事实使用。</p>`;
   if(st==="gaps"){ h+=`<p class="hint">被问到、但库里没有确定答案的对象和主题(只记次数,不记提问原话)。补上人工补充后会自动从这里消失。</p>`+
     (gaps.length ? gaps.map(g=>{ const p=g.target.split("#")[0], f=g.target.split("#")[1];
       return `<div class="note"><div class="notehead"><span class="nst review">${g.hits} 次</span>${p?`<a onclick="closeModal();openDoc('${sq(p)}')">${esc(p.split("/").pop().replace(/\.md$/,""))}</a>`:`<span class="hint">没有对应的文档</span>`}

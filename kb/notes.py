@@ -150,19 +150,28 @@ def flag(w: ws.Workspace, targets: list[str], topic: str, inference: str = "", b
                 w.db.q("INSERT INTO kb_gaps (target, topic, hits, last_at) VALUES (?, ?, 1, ?)", (key, topic, now))
         out = "已记入知识缺口清单"
         if inference and tg:
-            dup = w.db.one("SELECT n.id FROM kb_notes n JOIN kb_note_targets t ON t.note_id = n.id "
-                           "WHERE n.status = 'suggest' AND t.path = ? AND t.field = ?", tg[0])
-            if dup:
-                out += f";这个对象已有待确认的 AI 建议 #{dup[0]},没有重复记"
-            else:
-                w.db.q("INSERT INTO kb_notes (body, author, created_at, status, reason) VALUES (?, 'AI', ?, 'suggest', ?)",
-                       (inference, now, (basis or "").strip()[:500]))
-                nid = w.db.one("SELECT MAX(id) FROM kb_notes")[0]
-                for p, f in tg:
-                    w.db.q("INSERT INTO kb_note_targets (note_id, path, field) VALUES (?, ?, ?)", (nid, p, f))
-                out += f";推断已作为 AI 建议 #{nid} 交给训练者确认(确认前不算知识)"
+            nid, new = suggest(w, tg, inference, basis)
+            out += (f";推断已作为 AI 建议 #{nid} 交给训练者确认(确认前不算知识)" if new
+                    else f";这个对象已有待确认的 AI 建议 #{nid},没有重复记")
         w.db.bump()
     return out
+
+
+def suggest(w: ws.Workspace, tg: list[tuple[str, str]], body: str, basis: str = "") -> tuple[int, bool]:
+    """存一条待确认的 AI 建议,返回 (编号, 是不是新建的)。同一组对象上已有一条在等确认就不重复记。"""
+    tg = sorted(set(tg))
+    for nid, in w.db.q("SELECT n.id FROM kb_notes n JOIN kb_note_targets t ON t.note_id = n.id "
+                       "WHERE n.status = 'suggest' AND t.path = ? AND t.field = ?", tg[0]):
+        if sorted(w.db.q("SELECT path, field FROM kb_note_targets WHERE note_id = ?", (nid,))) == [tuple(t) for t in tg]:
+            return nid, False
+    with w.db.tx():
+        w.db.q("INSERT INTO kb_notes (body, author, created_at, status, reason) VALUES (?, 'AI', ?, 'suggest', ?)",
+               (body.strip()[:1000], dt.datetime.now().replace(microsecond=0), (basis or "").strip()[:500]))
+        nid = w.db.one("SELECT MAX(id) FROM kb_notes")[0]
+        for p, f in tg:
+            w.db.q("INSERT INTO kb_note_targets (note_id, path, field) VALUES (?, ?, ?)", (nid, p, f))
+        w.db.bump()
+    return nid, True
 
 
 def confirm(w: ws.Workspace, nid: int, user: str, body: str = "") -> None:
