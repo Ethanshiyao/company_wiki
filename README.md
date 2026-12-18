@@ -122,6 +122,13 @@ kb serve --host 127.0.0.1 --port 8000       # 打开 http://127.0.0.1:8000
 
 上下文快满时自动压缩。每个用户的会话记在 `kb_session_events`,只追加(含每次查库/调接口的语句和结果);首页提问只记次数,不存原文。
 
+## 接进自己的 agent(MCP)
+
+不开网页也能用:平台在 `/mcp` 提供 MCP 端点(Streamable HTTP,无状态),Claude Code、Claude 桌面版、Cursor 等客户端用各自的 API 密钥接入,
+在自己的对话框里查询(`ask_kb` `search_kb` `read_doc`)和修改(`save_note` `train_kb` `save_doc`,仅训练者 / 管理员)。
+工具直接调网页接口的同一批函数,权限、脱敏、日志是同一套;只认 API 密钥,不认浏览器登录态。接入写法见网页里的 API 说明第 8 节。
+目前只做了密钥认证;要求 OAuth 登录的客户端(各家网页版的连接器)接不了。
+
 ## 实时数据源
 
 在 `.env` 里配(示例见 `.env.example`),不配就没有对应工具:

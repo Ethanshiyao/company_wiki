@@ -394,3 +394,36 @@ def test_notes_api_roles(setup):
     d = v.get("/api/doc", params={"path": path}).json()
     assert [(n["author"], n["body"]) for n in d["notes"] if n["status"] == "active"] == [("tom", "金额单位是分")]
     assert t.get("/api/notes").json()["gaps"] == [] and t.post("/api/note/confirm", json={"id": sid}).status_code == 400
+
+
+def test_mcp_endpoint_for_external_agents(setup):
+    """别人的 agent 通过 /mcp 查询和修改知识:只认 API 密钥,工具和权限跟着角色走,走的是网页接口的同一套函数。"""
+    def keyed(who):
+        c = client(setup); c.headers["Authorization"] = "Bearer " + client(setup, who).post("/api/keys", json={"name": "agent"}).json()["key"]
+        return c
+    rpc = lambda c, method, params=None, i=1: c.post("/mcp", json={"jsonrpc": "2.0", "id": i, "method": method, "params": params or {}})  # noqa: E731
+    call = lambda c, name, **args: rpc(c, "tools/call", {"name": name, "arguments": args}).json()                                    # noqa: E731
+    text = lambda r: r["result"]["content"][0]["text"]                                                                                # noqa: E731
+    v, t = keyed("vic"), keyed("tom")
+    assert client(setup).post("/mcp", json={}).status_code == 401 and client(setup, "tom").post("/mcp", json={}).status_code == 401   # 没密钥、只有网页登录态都不行
+    init = rpc(v, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}}).json()["result"]
+    assert init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"] and init["serverInfo"]["name"] == "company-wiki"
+    assert rpc(v, "initialize", {"protocolVersion": "2099-01-01"}).json()["result"]["protocolVersion"] == "2025-11-25"                # 不认识的版本:给我们最新的
+    assert v.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202                           # 通知不回内容
+    assert rpc(v, "ping").json()["result"] == {} and rpc(v, "resources/list").json()["error"]["code"] == -32601
+    names = lambda c: [x["name"] for x in rpc(c, "tools/list").json()["result"]["tools"]]                                             # noqa: E731
+    assert names(v) == ["ask_kb", "search_kb", "read_doc"] and names(t)[3:] == ["save_note", "train_kb", "save_doc"]                  # 使用者看不到写工具
+    assert DOC in text(call(v, "search_kb", query="令牌桶"))
+    seen = fake_model([done("每秒 500 [来源 1]")])
+    assert "每秒 500" in text(call(v, "ask_kb", question="限流阈值是多少?")) and "edit_doc" not in seen[0]["tools"]                    # 查询:只读工具
+    assert call(v, "save_note", targets=[DOC], body="x")["error"]["code"] == -32602                                                   # 使用者调写工具:当它不存在
+    assert "#1" in text(call(t, "save_note", targets=[DOC], body="阈值按租户算"))
+    read = text(call(t, "read_doc", path=DOC))
+    assert "令牌桶" in read and "人工补充" in read and "阈值按租户算" in read                                                          # 读到的是文档 + 人工补充
+    h = read.split("content_hash: ")[1].split("\n")[0]
+    assert "已保存" in text(call(t, "save_doc", path=DOC, body="# 限流\n\n令牌桶,每秒 800。\n", base_hash=h))
+    stale = call(t, "save_doc", path=DOC, body="覆盖别人的", base_hash=h)
+    assert stale["result"]["isError"] and "800" in docs.get(setup, DOC)["body"]                                                        # 版本对不上:不覆盖
+    assert call(t, "read_doc", path="没有.md")["result"]["isError"] and call(t, "read_doc")["result"]["isError"]                       # 出错放进结果里,对面的模型能看到原因
+    seen = fake_model([done("已按要求修改")])
+    assert "已按要求修改" in text(call(t, "train_kb", instruction="把阈值改成 800")) and "edit_doc" in seen[0]["tools"]                 # 训练:带写工具

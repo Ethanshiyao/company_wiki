@@ -22,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 
-from . import agent, apitool, assistant, attext, auth, config, docs, llm, mailer, notes, permissions, refresh, search, sessionlog, sqltool, uploads
+from . import agent, apitool, assistant, attext, auth, config, docs, llm, mailer, mcp, notes, permissions, refresh, search, sessionlog, sqltool, uploads
 from . import kernel as K
 from . import workspace as ws
 
@@ -96,6 +96,74 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     def _writer(user: str) -> bool:
         return permissions.at_least(auth.get_role(root, user), "trainer")
+
+    # --- MCP:让各人自己的 agent(Claude Code、Claude 桌面版、Cursor …)直接查询和修改知识库 ---
+    def _mcp_tools(user: str) -> list[mcp.Tool]:
+        """工具直接调下面网页接口的同一批函数:权限、脱敏、日志都是同一套。"""
+        S = {"type": "string"}
+        HIST = {"type": "array", "description": "接着上一轮说时才给:之前几轮的问答,按时间顺序", "items": {
+            "type": "object", "properties": {"q": S, "a": S}, "required": ["q", "a"]}}
+        need = lambda path: permissions.ROUTE_MIN_ROLE[("POST", path)]    # noqa: E731 — 和网页接口同一张权限表
+
+        def answer(r: dict) -> str:
+            src = "\n".join(f"[{i}] {s['title']} ({s['path']})" for i, s in enumerate(r.get("sources") or [], 1))
+            done = "\n".join(f"已修改: {e['path']} {e.get('rev', '')}".rstrip() for e in r.get("edits") or [])
+            head = r.get("answer") or "(AI 暂时不可用,下面是检索到的相关文档)"
+            return "\n\n".join(x for x in (head, done, "出处:\n" + src if src else "") if x)
+
+        def t_search(a):
+            hits = do_search(a["query"], user)["hits"]
+            return "\n\n".join(f"{h['title']} · {h.get('heading', '')} ({h['path']})\n{h.get('snippet', '')}" for h in hits) or "没有命中"
+
+        def t_read(a):
+            d = doc(a["path"], user)
+            live_ = [n for n in d["notes"] if n["status"] in ("active", "review")]
+            return f"# {d['title']}\npath: {d['path']}\ncontent_hash: {d['content_hash']}\n\n{d['body']}" + notes.section(live_, d["path"])
+
+        def t_save_note(a):
+            nid = note_save({"targets": a["targets"], "body": a["body"], "replaces": a.get("replaces")}, user)["id"]
+            return f"已记为知识条目 #{nid},立即对所有人生效"
+
+        def t_save_doc(a):
+            r = save({"path": a["path"], "body": a["body"], "base_hash": a["base_hash"]}, user)
+            if isinstance(r, JSONResponse):
+                raise ValueError("这篇文档刚被别人改过,没有覆盖。请重新 read_doc 拿到最新内容和 content_hash,合并后再保存")
+            return f"已保存,版本 {r['rev']},新的 content_hash: {r['content_hash']}"
+
+        return [
+            mcp.Tool("ask_kb", "向公司知识库提问。AI 会检索文档、表结构、接口说明,必要时只读查业务数据库,然后回答并给出处。"
+                               "业务规则、流程、字段含义、数据口径这类问题优先用它。",
+                     {"question": S, "history": HIST}, ["question"], "viewer",
+                     lambda a: answer(ask({"q": a["question"], "history": a.get("history")}, user))),
+            mcp.Tool("search_kb", "在知识库里检索文档(不调用 AI,快)。返回命中的文档路径、标题和片段。",
+                     {"query": S}, ["query"], "viewer", t_search),
+            mcp.Tool("read_doc", "读一篇文档的全文,连同人确认过的「人工补充」。同时返回 content_hash(save_doc 时要用)。",
+                     {"path": {"type": "string", "description": "文档路径,如 业务/CBS/退款流程.md(来自 search_kb 或 ask_kb 的出处)"}},
+                     ["path"], "viewer", t_read),
+            mcp.Tool("save_note", "记一条知识条目:对某张表、某个字段、某个接口或某篇文档的纠正或补充(如「pay_status=2 表示已全额退款」)。"
+                                  "立即对所有人生效,刷新不会冲掉。一条只说一件事。",
+                     {"targets": {"type": "array", "items": S, "description": "挂在哪些对象上:文档路径,针对字段写成 路径#字段名"},
+                      "body": S, "replaces": {"type": "integer", "description": "要取代的旧条目编号(read_doc 里的 #N),没有就不填"}},
+                     ["targets", "body"], need("/api/note"), t_save_note),
+            mcp.Tool("train_kb", "用一句话让知识库的 AI 去修改知识:它自己找到该改的文档或对象,改完报告改了什么。"
+                                 "给它一整份材料入库时,它会先回一份归档方案;同意的话再调一次,在 history 里带上上一轮的问答,并说「按你的方案执行」。",
+                     {"instruction": S, "history": HIST}, ["instruction"], "trainer",
+                     lambda a: answer(ask({"q": a["instruction"], "mode": "edit", "history": a.get("history")}, user))),
+            mcp.Tool("save_doc", "整篇覆盖一篇已有文档的正文。先 read_doc 拿到 content_hash 作为 base_hash;别人刚改过会拒绝,不会覆盖。"
+                                 "不要用在「系统/」下的自动文档上(刷新会重写),对它们的纠正用 save_note。",
+                     {"path": S, "body": {"type": "string", "description": "完整的新正文(Markdown)"}, "base_hash": S},
+                     ["path", "body", "base_hash"], need("/api/save"), t_save_doc),
+        ]
+
+    @app.post("/mcp")
+    def mcp_endpoint(request: Request, body=Body(...), user: str = Depends(current_user)):
+        if request.headers.get("authorization", "")[:7].lower() != "bearer ":     # 只认 API 密钥,不认浏览器 cookie(防跨站借用登录态)
+            raise HTTPException(401, "MCP 端点需要 API 密钥: Authorization: Bearer kbk_…")
+        tools, role = _mcp_tools(user), auth.get_role(root, user)
+        out = [r for m in (body if isinstance(body, list) else [body]) if (r := mcp.handle(m, tools, role)) is not None]
+        if not out:
+            return Response(status_code=202)                                       # 只有通知:收到即可
+        return JSONResponse(out if isinstance(body, list) else out[0])
 
     # --- 静态 ---
     @app.get("/", response_class=HTMLResponse)

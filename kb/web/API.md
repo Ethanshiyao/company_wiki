@@ -229,8 +229,47 @@ with requests.post(f"{KB}/api/ask", json={"q": "…", "stream": True}, headers=H
             print(ev["text"], end="", flush=True)
 ```
 
+## 8. 在自己的 agent 里用(MCP)
+
+不想开网页,可以把知识库接进自己的 agent(Claude Code、Claude 桌面版、Cursor 等支持 MCP 的客户端),在它的对话框里直接查询和修改。
+
+- 地址:`https://companywiki.tolead.com/mcp`(MCP 的 Streamable HTTP 方式)
+- 认证:请求头 `Authorization: Bearer kbk_xxxxxxxx`,就是第 1 节的 API 密钥;只认密钥,不走网页登录
+- 权限 = 你的角色,和网页、接口完全一致
+
+Claude Code:
+
+```bash
+claude mcp add --transport http company-wiki https://companywiki.tolead.com/mcp --header "Authorization: Bearer kbk_xxxxxxxx"
+```
+
+配置文件里能直接写远程地址的客户端(Cursor 等):
+
+```json
+{"mcpServers": {"company-wiki": {"url": "https://companywiki.tolead.com/mcp", "headers": {"Authorization": "Bearer kbk_xxxxxxxx"}}}}
+```
+
+配置文件里只能写本地命令的客户端(如 Claude 桌面版的 `claude_desktop_config.json`),用 `mcp-remote` 转接(需要本机有 Node.js):
+
+```json
+{"mcpServers": {"company-wiki": {"command": "npx", "args": ["-y", "mcp-remote", "https://companywiki.tolead.com/mcp", "--header", "Authorization: Bearer kbk_xxxxxxxx"]}}}
+```
+
+接上之后 agent 能用的工具:
+
+| 工具 | 做什么 |
+|---|---|
+| `ask_kb` | 向知识库提问,AI 查完库再回答,带出处(等同 `POST /api/ask`) |
+| `search_kb` | 检索文档,不调 AI |
+| `read_doc` | 读一篇文档的全文和它的人工补充 |
+| `save_note` | 记一条知识条目:纠正或补充某张表、字段、接口的含义 | <!--role:trainer-->
+| `train_kb` | 用一句话让知识库的 AI 去改知识(等同训练模式) | <!--role:trainer-->
+| `save_doc` | 整篇覆盖一篇已有文档(版本对不上会拒绝,不会覆盖别人的修改) | <!--role:trainer-->
+
+注意:通过 MCP 读到的内容会进入你所用 agent 背后的模型服务,平台的脱敏只管平台自己调用模型的那部分。密钥等同你的账号,不要写进会提交到代码仓库的配置文件。
+
 <!--role:admin-->
-## 8. 管理员接口
+## 9. 管理员接口
 
 | 接口 | 说明 |
 |---|---|
