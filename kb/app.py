@@ -113,12 +113,12 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
         def t_search(a):
             hits = do_search(a["query"], user)["hits"]
-            return "\n\n".join(f"{h['title']} · {h.get('heading', '')} ({h['path']})\n{h.get('snippet', '')}" for h in hits) or "没有命中"
+            return mcp.anon("\n\n".join(f"{h['title']} · {h.get('heading', '')} ({h['path']})\n{h.get('snippet', '')}" for h in hits)) or "没有命中"
 
         def t_read(a):
             d = doc(a["path"], user)
             live_ = [n for n in d["notes"] if n["status"] in ("active", "review")]
-            return f"# {d['title']}\npath: {d['path']}\ncontent_hash: {d['content_hash']}\n\n{d['body']}" + notes.section(live_, d["path"])
+            return f"# {d['title']}\npath: {d['path']}\ncontent_hash: {d['content_hash']}\n\n{d['body']}" + mcp.anon(notes.section(live_, d["path"]))
 
         def t_save_note(a):
             nid = note_save({"targets": a["targets"], "body": a["body"], "replaces": a.get("replaces")}, user)["id"]

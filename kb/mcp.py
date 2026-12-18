@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import re
+import traceback
 from typing import Callable, NamedTuple
 
 from . import __version__, permissions
@@ -23,6 +25,11 @@ class Tool(NamedTuple):
     required: list[str]
     min_role: str                      # viewer 只读;trainer 才能改
     fn: Callable[[dict], str]
+
+
+def anon(text: str) -> str:
+    """工具结果会进入对方 agent 背后的模型:去掉知识条目上的记录人账号(公司邮箱),只留编号和日期。"""
+    return re.sub(r"(条目 #\d+) · [^·\n]+ · (\d{4}-\d\d-\d\d)", r"\1 · \2", text)
 
 
 def _err(mid, code: int, message: str) -> dict:
@@ -58,7 +65,10 @@ def handle(msg, tools: list[Tool], role: str) -> dict | None:
                 raise ValueError("缺少参数: " + "、".join(missing))
             text, bad = t.fn(args), False
         except Exception as e:  # noqa: BLE001 — 工具执行出错按协议放进结果里(isError),让对面的模型看到原因后自己改正
-            text, bad = str(getattr(e, "detail", None) or e) or type(e).__name__, True
+            known = hasattr(e, "detail") or isinstance(e, (ValueError, LookupError, OSError)) and not getattr(e, "errno", None)
+            if not known:               # 意外错误(数据库连不上等)的原文可能带主机名、账号,只记在服务器日志里
+                traceback.print_exc()
+            text, bad = (str(getattr(e, "detail", None) or e) or type(e).__name__) if known else "服务器内部错误,请稍后再试或联系管理员", True
         result = {"content": [{"type": "text", "text": text}], "isError": bad}
     else:
         return _err(mid, -32601, f"不支持的方法: {method}")

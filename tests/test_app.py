@@ -420,6 +420,14 @@ def test_mcp_endpoint_for_external_agents(setup):
     assert "#1" in text(call(t, "save_note", targets=[DOC], body="阈值按租户算"))
     read = text(call(t, "read_doc", path=DOC))
     assert "令牌桶" in read and "人工补充" in read and "阈值按租户算" in read                                                          # 读到的是文档 + 人工补充
+    assert "tom" not in read and "tom" not in text(call(v, "search_kb", query="阈值按租户算")) and "条目 #1 · 20" in read             # 记录人账号不带给对方的模型
+    boom = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Access denied for user 'kb'@'10.0.0.8'"))                              # noqa: E731
+    real, docs.get = docs.get, boom
+    try:
+        leak = call(t, "read_doc", path=DOC)["result"]
+    finally:
+        docs.get = real
+    assert leak["isError"] and "10.0.0.8" not in leak["content"][0]["text"]                                                           # 意外错误的原文不外传
     h = read.split("content_hash: ")[1].split("\n")[0]
     assert "已保存" in text(call(t, "save_doc", path=DOC, body="# 限流\n\n令牌桶,每秒 800。\n", base_hash=h))
     stale = call(t, "save_doc", path=DOC, body="覆盖别人的", base_hash=h)
