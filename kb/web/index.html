@@ -884,7 +884,7 @@ async function sendCode(){
     if(m) count(+m[1]); else { btn.disabled = false; btn.textContent = "获取验证码"; } } }
 async function doRegister(){ try{ await post("/api/register",{email:$("#lu").value,code:$("#lc").value,password:$("#lp").value});
   toast("注册成功 ✓"); authMode="login"; boot(); }catch(e){ toast(e.message,false); } }
-async function logout(){ await post("/api/logout",{}); cur=null; askState=null; askThread=[]; askHist=[]; askQueue=[]; chatMsgs=[]; upFiles=[];   // 同一台电脑换人登录,不留上一个人的问答
+async function logout(){ await post("/api/logout",{}); cur=null; askState=null; askThread=[]; askCarry=[]; askHist=[]; askQueue=[]; chatMsgs=[]; upFiles=[];   // 同一台电脑换人登录,不留上一个人的问答
   leaveGalaxy(); boot(); }
 
 // ---------- 侧栏:两栏可拖宽 / 折叠 ----------
@@ -1256,6 +1256,7 @@ function positionTip(e,t){ const pad=14, w=t.offsetWidth, h=t.offsetHeight; let 
   if(x+w+pad>innerWidth) x=e.clientX-w-16; if(y+h+pad>innerHeight) y=innerHeight-h-pad; if(y<pad) y=pad;
   t.style.left=x+"px"; t.style.top=y+"px"; }
 let askState=null, askThread=[], askHist=[], askQueue=[];
+let askCarry=[];   // 训练时上一轮带的文件:AI 先给方案、人回一句「按方案执行」时,文件要跟着,否则它存不了原件也看不到全文
 // ---------- 随消息上传文件(两个输入框共用) ----------
 let upFiles=[];                                    // 已传到服务器、等下一条消息带走的文件 [{id,name}]
 function upChips(){ return upFiles.map((f,i)=>`<span class="upchip" title="${esc(f.name)}">${ico("clip",12)}<i>${esc(f.name)}</i><b title="移除" onclick="upFiles.splice(${i},1);upPaint()">×</b></span>`).join(""); }
@@ -1363,7 +1364,7 @@ function askPeek(path){
   document.querySelectorAll(".asrc.on,.bcard.on").forEach(e=>e.classList.remove("on"));
   if(path) document.querySelectorAll(".asrc,.bcard").forEach(e=>{ if(e.dataset.path===path) e.classList.add("on"); }); }
 addEventListener("resize", ()=>{ const B=$("#aboard"); if(B && askState) B.innerHTML=boardHtml(askState, B.clientWidth, B.clientHeight); });
-function clearAsk(){ askState=null; askThread=[]; askHist=[]; askQueue=[]; renderAsk(); }
+function clearAsk(){ askState=null; askThread=[]; askCarry=[]; askHist=[]; askQueue=[]; renderAsk(); }
 function askScroll(){ const p=$("#askAns"), aq=p && p.querySelector(":scope > .aq"); if(aq) p.scrollTop=aq.offsetTop-8; }
 async function askOnMap(q, mode, fl){
   fl = fl || upFiles.splice(0);              // 这条消息带走的文件
@@ -1376,6 +1377,7 @@ async function askOnMap(q, mode, fl){
     if(!ok){ st.extra=st.extra.filter(y=>y!==x); askQueue.push({q, mode}); }   // 那一轮已在收尾:答完后接着问
     renderAsk(); askScroll(); return; }
   if(askState) askHist=askHist.concat([askState]).slice(-5);
+  if(fl.length) askCarry = mode==="edit" ? fl : []; else if(mode==="edit") fl = askCarry; else askCarry = [];
   const st=askState={q, mode, files:fl.map(f=>f.name), pending:true, sources:[], run:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random())}; closeModal();
   if(cur || !$("#askLayer")){ cur=null; document.body.classList.remove("has-doc"); renderTreeList(); await showHome(); } else renderAsk();
   const paint=()=>{ const el=$("#askBody"); if(el && askState===st) el.innerHTML=askPendingHtml(st); };
