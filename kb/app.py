@@ -66,6 +66,7 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     cfg = config.load("web", root)
     kernel = K.boot(cfg)
     w.db.create_schema()          # 幂等:新实例自动建表
+    docs.ensure_business(w)       # KB_SYSTEMS 里配的系统:建好 业务/<系统名>
     auth.ensure_default_admin(root, password=cfg.admin_password)
     threading.Thread(target=search.tokens, args=("预热分词词典",), daemon=True).start()   # 首次提问省掉 ~0.5s 词典加载
 
@@ -92,6 +93,9 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
             raise HTTPException(403, "API 密钥不能生成密钥、管理账号或改模型 key,请在网页登录后操作")
         K.CALL_CTX.set(K.CallCtx(user=user, role=role, origin=origin))
         return user
+
+    def _writer(user: str) -> bool:
+        return permissions.at_least(auth.get_role(root, user), "trainer")
 
     # --- 静态 ---
     @app.get("/", response_class=HTMLResponse)
@@ -199,7 +203,26 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     # --- 知识条目(训练者的修正/补充)与关联 ---
     @app.get("/api/notes")
     def notes_list(status: str = "", user: str = Depends(current_user)):
-        return {"notes": notes.listing(w, status), "report": refresh.change_report(w)}
+        ns, writer = notes.listing(w, status), _writer(user)
+        return {"notes": ns if writer else [n for n in ns if n["status"] != "suggest"],     # AI 建议和缺口只给训练者看
+                "report": refresh.change_report(w), "gaps": notes.gaps(w) if writer else []}
+
+    @app.get("/api/notes/pending")
+    def notes_pending(user: str = Depends(current_user)):
+        return notes.pending(w)
+
+    @app.post("/api/note/confirm")
+    def note_confirm(body: dict = Body(...), user: str = Depends(current_user)):
+        try:
+            notes.confirm(w, int(body.get("id") or 0), user, body.get("body") or "")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"ok": True}
+
+    @app.post("/api/gap/delete")
+    def gap_delete(body: dict = Body(...), user: str = Depends(current_user)):
+        notes.gap_drop(w, int(body.get("id") or 0))
+        return {"ok": True}
 
     @app.post("/api/note")
     def note_save(body: dict = Body(...), user: str = Depends(current_user)):
@@ -278,7 +301,10 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
 
     @app.get("/api/doc")
     def doc(path: str, user: str = Depends(current_user)):
-        return docs.get(w, path) | {"chat_history": assistant.history(w, user, path)}
+        d = docs.get(w, path)
+        if not _writer(user):
+            d["notes"] = [n for n in d["notes"] if n["status"] != "suggest"]
+        return d | {"chat_history": assistant.history(w, user, path)}
 
     @app.get("/api/diff")
     def diff(path: str, rev: str, user: str = Depends(current_user)):
@@ -431,7 +457,10 @@ def create_app(workspace: ws.Workspace) -> FastAPI:
     @app.post("/api/attachment/upload")
     def attachment_upload(path: str = Form(...), file: UploadFile = File(...), user: str = Depends(current_user)):
         data = file.file.read()
-        out = docs.attach(w, path, file.filename or "file", data)
+        try:
+            out = docs.attach(w, path, file.filename or "file", data)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
         a = attext.index(w, path, out["name"], data)          # 解析成文字(图片、扫描件走模型识图):进检索、给 AI 读
         return {**out, "how": a["how"], "err": a["err"], "chars": len(a["text"])}
 

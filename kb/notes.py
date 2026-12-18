@@ -2,7 +2,9 @@
 
 知识条目(kb_notes):训练者的修正/补充,一条一件事,挂在一个或多个对象上(文档路径,可带 #字段)。
   不写进原始文档 —— 原始文档随时会被刷新重写;读的时候再把条目拼到对象后面(section)。
-  状态:active 有效 / review 待复核(对象结构变了,可能过期)/ void 已作废(被取代或撤回,保留历史)。
+  状态:active 有效 / review 待复核(对象结构变了,可能过期)/ void 已作废(被取代或撤回,保留历史)
+       / suggest AI 建议(AI 回答时的推断,等训练者确认;确认前不算知识:不拼进人工补充、不进检索、不参与解读)。
+知识缺口(kb_gaps):被问到却没有确定答案的对象和主题,只记次数。
 关联(kb_links):origin = human(训练者说的,或一条条目同时挂了几个对象)/ struct(结构推断)/ ai。
 """
 
@@ -13,7 +15,8 @@ import datetime as dt
 from . import workspace as ws
 
 HEADING = "## 人工补充"
-STATUS_CN = {"active": "有效", "review": "待复核", "void": "已作废"}
+STATUS_CN = {"active": "有效", "review": "待复核", "void": "已作废", "suggest": "AI 建议"}
+LIVE = "status IN ('active', 'review')"       # 算数的知识
 
 
 def _target(t: str) -> tuple[str, str]:
@@ -44,7 +47,7 @@ def for_docs(w: ws.Workspace, paths, live_only: bool = True) -> dict[str, list[d
                                     + ",".join("?" * len(chunk)) + ")", chunk)}
         if not ids:
             continue
-        cond = "WHERE id IN (" + ",".join("?" * len(ids)) + ")" + (" AND status <> 'void'" if live_only else "")
+        cond = "WHERE id IN (" + ",".join("?" * len(ids)) + ")" + (" AND " + LIVE if live_only else "")
         for n in _load(w, cond, tuple(ids)):
             for t in n["targets"]:
                 p = t.split("#")[0]
@@ -58,7 +61,7 @@ def listing(w: ws.Workspace, status: str = "") -> list[dict]:
 
 
 def all_live(w: ws.Workspace) -> list[dict]:
-    return _load(w, "WHERE status <> 'void'")
+    return _load(w, "WHERE " + LIVE)
 
 
 def section(notes: list[dict], path: str = "") -> str:
@@ -96,10 +99,7 @@ def save(w: ws.Workspace, targets: list[str], body: str, user: str, replaces: in
         nid = w.db.one("SELECT MAX(id) FROM kb_notes")[0]
         for p, f in tg:
             w.db.q("INSERT INTO kb_note_targets (note_id, path, field) VALUES (?, ?, ?)", (nid, p, f))
-        docs_ = sorted({p for p, _ in tg})
-        for i, a in enumerate(docs_):                 # 一条条目同时说到的对象,彼此有关
-            for b in docs_[i + 1:]:
-                _link(w, a, b, "同一条知识", "human", body[:200], nid)
+        _settle(w, nid, tg, body)
         if replaces:
             set_status(w, int(replaces), "void", f"被条目 #{nid} 取代", user)
         w.db.bump()
@@ -107,7 +107,7 @@ def save(w: ws.Workspace, targets: list[str], body: str, user: str, replaces: in
 
 
 def set_status(w: ws.Workspace, nid: int, status: str, reason: str = "", user: str = "") -> None:
-    if status not in STATUS_CN:
+    if status not in ("active", "review", "void"):
         raise ValueError("状态只能是 active / review / void")
     if not w.db.one("SELECT 1 FROM kb_notes WHERE id = ?", (nid,)):
         raise ValueError(f"没有条目 #{nid}")
@@ -116,6 +116,83 @@ def set_status(w: ws.Workspace, nid: int, status: str, reason: str = "", user: s
         if status == "void":
             w.db.q("DELETE FROM kb_links WHERE note_id = ?", (nid,))
         w.db.bump()
+
+
+def _settle(w: ws.Workspace, nid: int, tg: list[tuple[str, str]], body: str) -> None:
+    """一条条目生效时:它同时说到的对象彼此有关;这些对象上的知识缺口算补上了。"""
+    docs_ = sorted({p for p, _ in tg})
+    for i, a in enumerate(docs_):
+        for b in docs_[i + 1:]:
+            _link(w, a, b, "同一条知识", "human", body[:200], nid)
+    keys = [p + (f"#{f}" if f else "") for p, f in tg]
+    w.db.q("DELETE FROM kb_gaps WHERE target IN (" + ",".join("?" * len(keys)) + ")", keys)
+
+
+# --- AI 建议与知识缺口:AI 只提,人来定 ---
+
+def flag(w: ws.Workspace, targets: list[str], topic: str, inference: str = "", basis: str = "") -> str:
+    """AI 回答时只能给出推断、或没查到时调。记一次知识缺口(对象 + 主题 + 次数,不存提问原文);
+    带推断的另存一条「AI 建议」等训练者确认。对象认错了(没有这篇文档)就当没有对象,不打断回答。"""
+    topic = " ".join((topic or "").split())[:40]
+    if not topic:
+        raise ValueError("topic 必填:几个字说明缺的是什么知识")
+    tg = sorted({_target(t) for t in targets or [] if _target(t)[0]})
+    have = {r[0] for r in w.db.q("SELECT path FROM kb_docs WHERE live = 1 AND path IN (" + ",".join("?" * len(tg)) + ")",
+                                 [p for p, _ in tg])} if tg else set()
+    tg = [t for t in tg if t[0] in have]
+    now, inference = dt.datetime.now().replace(microsecond=0), (inference or "").strip()[:1000]
+    with w.db.tx():
+        for key in [p + (f"#{f}" if f else "") for p, f in tg] or [""]:
+            r = w.db.one("SELECT id FROM kb_gaps WHERE target = ?" + ("" if key else " AND topic = ?"), (key,) if key else (key, topic))
+            if r:
+                w.db.q("UPDATE kb_gaps SET hits = hits + 1, last_at = ? WHERE id = ?", (now, r[0]))
+            else:
+                w.db.q("INSERT INTO kb_gaps (target, topic, hits, last_at) VALUES (?, ?, 1, ?)", (key, topic, now))
+        out = "已记入知识缺口清单"
+        if inference and tg:
+            dup = w.db.one("SELECT n.id FROM kb_notes n JOIN kb_note_targets t ON t.note_id = n.id "
+                           "WHERE n.status = 'suggest' AND t.path = ? AND t.field = ?", tg[0])
+            if dup:
+                out += f";这个对象已有待确认的 AI 建议 #{dup[0]},没有重复记"
+            else:
+                w.db.q("INSERT INTO kb_notes (body, author, created_at, status, reason) VALUES (?, 'AI', ?, 'suggest', ?)",
+                       (inference, now, (basis or "").strip()[:500]))
+                nid = w.db.one("SELECT MAX(id) FROM kb_notes")[0]
+                for p, f in tg:
+                    w.db.q("INSERT INTO kb_note_targets (note_id, path, field) VALUES (?, ?, ?)", (nid, p, f))
+                out += f";推断已作为 AI 建议 #{nid} 交给训练者确认(确认前不算知识)"
+        w.db.bump()
+    return out
+
+
+def confirm(w: ws.Workspace, nid: int, user: str, body: str = "") -> None:
+    """训练者确认一条 AI 建议(可以先改文字):变成有效条目,署确认人的名字。"""
+    r = w.db.one("SELECT body, reason FROM kb_notes WHERE id = ? AND status = 'suggest'", (nid,))
+    if not r:
+        raise ValueError(f"没有待确认的 AI 建议 #{nid}")
+    body = (body or "").strip() or r[0]
+    tg = [(p, f) for p, f in w.db.q("SELECT path, field FROM kb_note_targets WHERE note_id = ?", (nid,))]
+    with w.db.tx():
+        w.db.q("UPDATE kb_notes SET body = ?, author = ?, created_at = ?, status = 'active', reason = ? WHERE id = ?",
+               (body[:4000], user, dt.datetime.now().replace(microsecond=0), ("原为 AI 推断。依据:" + r[1])[:500], nid))
+        _settle(w, nid, tg, body)
+        w.db.bump()
+
+
+def gaps(w: ws.Workspace) -> list[dict]:
+    return [{"id": i, "target": t, "topic": p, "hits": h, "date": str(a)[:16]}
+            for i, t, p, h, a in w.db.q("SELECT id, target, topic, hits, last_at FROM kb_gaps ORDER BY hits DESC, last_at DESC LIMIT 200")]
+
+
+def gap_drop(w: ws.Workspace, gid: int) -> None:
+    w.db.q("DELETE FROM kb_gaps WHERE id = ?", (gid,))
+    w.db.bump()
+
+
+def pending(w: ws.Workspace) -> dict:
+    """等训练者处理的数量(给「知识条目」按钮上的角标)。"""
+    by = dict(w.db.q("SELECT status, COUNT(*) FROM kb_notes WHERE status IN ('suggest', 'review') GROUP BY status"))
+    return {"suggest": by.get("suggest", 0), "review": by.get("review", 0), "gaps": w.db.one("SELECT COUNT(*) FROM kb_gaps")[0]}
 
 
 def retarget(w: ws.Workspace, old: str, new: str) -> None:

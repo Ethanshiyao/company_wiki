@@ -25,6 +25,8 @@ ASK_SYSTEM = """\
   「确定」—— 库里写明的、人确认过的、实时数据直接显示的;「推断」—— 你从这些证据推出来的,写明依据和把握(高/中/低),
   并说一句「训练者确认后可以记成人工补充」。一点依据都没有时才说「没有查到」。
   不要把通用常识当成本公司的事实,不要把推断写成确定。
+- 回答里给了「推断」,或最后只能说「没有查到」,或发现人工补充和实时数据矛盾:写回答之前调用一次 flag_gap,把它报给训练者
+  (有推断就带上推断和依据)。它只进训练者的待确认清单,不会被当作事实;回答里不用提这件事。
 - 引用了哪个片段,就在该句末尾标 [来源 N](编号沿用片段自带的)。
 - 简洁、直接、可核实。最后一行可给一句「想更准可以打开:<最相关的来源标题>」。
 """
@@ -38,7 +40,16 @@ ASK_TRAIN = """
   用 save_note 记成知识条目,挂在它说的对象上(一条说到几个对象就都挂上,针对字段写 路径#字段名)。
   先 read_doc 看对象上已有的「人工补充」:已经有说同一件事的条目就用 replaces 取代它,不要重复;条目错了用 void_note 作废。
   用户明确说了两个对象的关系(这个接口写那张表、主从、同一流程)时,用 link_docs 记下来。
-- 不依附于某个对象、本身就是一篇完整说明的知识(流程、规范)才写进普通文档。
+- 不依附于某个对象、本身就是一篇完整说明的知识(流程、规范)才写进普通文档。业务文档按系统归类:只讲某一个系统的放
+  「业务/<系统名>/」,跨两个以上系统的流程放「业务/跨系统/」;一篇只讲一个主题。
+- 用户给了一整份文档(上传的文件,或一大段文字)要入库时,先不要动手,给出归档方案让用户确认:
+  ① 放哪个文件夹、标题叫什么;库里已有讲同一件事的文档,就说明并进哪一篇的哪一节,不新建;
+  ② 内容讲了几件互相独立的事时,建议拆成几篇、每篇讲什么;
+  ③ 哪些话是在说明某张表、某个字段、某个接口的含义或口径 —— 这些不留在文档里重复一份,而是记成条目挂到对应的系统对象上
+     (先用 search_kb / grep_kb 找到对象的路径,找不到就在方案里说明);
+  ④ 文档里明确说到的对象之间的关系;⑤ 原件要不要存成附件。
+  用户确认(或说「按你的方案」)后再执行:create_doc / edit_doc、save_note、link_docs、attach_upload,做完逐项报告。
+  只有一两句话的小补充不用走这个流程,直接改。
 - 用户只是提问时就正常回答,不要改文档。你自己推断出来的结论不要直接记成条目:先讲推断和依据,用户确认了再 save_note。
 - 用户上传的文件用 attach_upload 存成附件后,内容会自动解析成文字并进入检索(图片和扫描件也会转写),不用再把全文抄进文档;
   文件里已经确定的口径、规则、数字,另用 save_note 记成条目并注明出自哪个附件,这样它才算「人确认过的知识」。
@@ -51,7 +62,7 @@ DOC_SYSTEM = """\
 - 基于文档内容回答;文档里没有的可以用 search_kb(按意思)/ grep_kb(按原文)/ read_doc 查知识库其他文档,引用时标 [来源 N];
   需要实时数据时可以用 sql_query(只读查库)、api_find / api_get(只读调接口)、run_python(沙箱里做统计分析),
   并写明数据来自实时查询。
-- 不确定就直说,别编。中文,简洁。
+- 不确定就直说,别编;只能给出推断或查不到时,回答前用 flag_gap 把这个知识缺口报给训练者(有推断就带上推断和依据)。中文,简洁。
 {mode}
 <当前文档>
 {doc}
@@ -155,7 +166,7 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
         agent.RUNS[(user, run)] = env
     try:
         train = mode == "edit"
-        r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN if train else ""),
+        r = agent.run(w, ASK_SYSTEM + (ASK_TRAIN + _filing(w) if train else ""),
                       _follow_up(history) + [{"role": "user", "content": _with_files(
                           ASK_USER.format(context=agent.add_sources(env, hits), question=q), up, train)}],
                       purpose="chat_edit" if train else "ask", session="ask", env=env,
@@ -168,6 +179,12 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
             agent.RUNS.pop((user, run), None)
     return {"available": True, "answer": r["text"], "sources": env.sources, "steps": r["steps"], "edits": r["edits"],
             "board": _board(q, r["text"], env.sources)}
+
+
+def _filing(w: ws.Workspace) -> str:
+    m = docs.systems(w)
+    return "\n- 现有的业务文件夹:" + ";".join(
+        f"业务/{n}" + (f"(对应 {'、'.join(d.split('/', 1)[1] for d in ds)})" if ds else "") for n, ds in m.items()) + ";业务/跨系统" if m else ""
 
 
 def _with_files(text: str, up: dict, train: bool):

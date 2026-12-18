@@ -180,3 +180,59 @@ def test_notes_layer(w):
     assert docs.get(w, B)["links"][0]["kind"] == "同一流程"
     with pytest.raises(ValueError):
         notes.save(w, ["不存在.md"], "x", "tom")
+
+
+def test_business_mirrors_systems_on_star_map(w, monkeypatch):
+    """业务/<系统名> 各成一颗星,和同一系统的接口星、数据库星编成一组并连线;系统/ 下不收附件。"""
+    for rel in ["系统/接口/tl_cbs/订单.md", "系统/数据库/prd_cbs_2.0/t_order.md", "系统/数据库/prd_oversea_wms/t_pallet.md",
+                "系统/接口/API DOC/仓库主单.md", "业务/CBS/退款流程.md"]:
+        docs.upsert(w, rel, rel.rsplit("/", 1)[-1][:-3], "内容", "system", "seed")
+    assert docs.systems(w) == {"CBS": ["系统/接口/tl_cbs", "系统/数据库/prd_cbs_2.0"]}            # 没配置时按名字包含来认
+    monkeypatch.setenv("KB_SYSTEMS", "WMS=prd_oversea_wms, API DOC")
+    docs.ensure_business(w)                                                                      # 配了的系统自动建文件夹
+    assert {"业务/WMS", "业务/跨系统"} <= set(docs.tree(w)["folders"])
+    assert docs.systems(w)["WMS"] == ["系统/接口/API DOC", "系统/数据库/prd_oversea_wms"]
+    g = docs.graph(w)
+    n = {x["id"]: x for x in g["nodes"]}
+    assert n["业务/CBS"]["kind"] == "Folder" and n["业务/CBS"]["group"] == "CBS" and "业务" not in n
+    assert n["业务/CBS/退款流程.md"]["parent"] == "业务/CBS" and n["系统/接口/tl_cbs"]["group"] == "CBS"
+    assert n["系统/接口/API DOC"]["summary"].startswith("WMS · 接口") and n["业务/WMS"]["size"] == 0
+    assert {"s": "业务/CBS", "d": "系统/数据库/prd_cbs_2.0"} in g["edges"] and {"s": "业务/WMS", "d": "系统/接口/API DOC"} in g["edges"]
+    order = [x["id"] for x in g["nodes"] if x["kind"] == "Folder"]
+    assert abs(order.index("业务/CBS") - order.index("系统/接口/tl_cbs")) <= 2                   # 同组相邻
+    with pytest.raises(ValueError):
+        docs.attach(w, "系统/接口/tl_cbs/订单.md", "a.txt", b"x")
+    from kb import agent
+    mk = agent.TOOLS["create_doc"].fn                                                            # AI 新建:文件夹已有或没有都行,系统/ 下不行
+    assert mk(agent.Env(w, "tom"), "业务/WMS", "托盘盘点", "正文").endswith("业务/WMS/托盘盘点.md")
+    assert mk(agent.Env(w, "tom"), "业务/BMS/计费", "账期", "正文").endswith("业务/BMS/计费/账期.md")
+    with pytest.raises(ValueError):
+        mk(agent.Env(w, "tom"), "系统/数据库", "x", "y")
+
+
+def test_ai_suggestions_and_gaps_need_a_human(w):
+    """AI 的推断只进待确认清单:确认前不进人工补充、不进检索;确认后署确认人的名字,对应的知识缺口消失。"""
+    from kb import agent, notes, search
+    A, B = "订单/缓存策略.md", "订单/限流.md"
+    flag = agent.TOOLS["flag_gap"].fn
+    env = agent.Env(w, "vic")
+    assert "flag_gap" in agent.read_tools()                                                      # 只读的问答里也能用
+    out = flag(env, [A + "#ttl", "编的/没有.md"], "ttl 的单位", "ttl 的单位很可能是秒", "同表其他时间字段都是秒")
+    assert "AI 建议" in out and "没有重复记" in flag(env, [A + "#ttl"], "TTL 单位是什么", "应该是秒", "")   # 同一对象不重复提
+    flag(env, [], "退货运费谁承担")                                                               # 没有对应文档、也没有推断:只记缺口
+    gaps = {g["target"]: g for g in notes.gaps(w)}
+    assert gaps[A + "#ttl"]["hits"] == 2 and gaps[""]["topic"] == "退货运费谁承担" and len(gaps) == 2
+    sug = notes.listing(w, "suggest")[0]
+    assert sug["author"] == "AI" and notes.pending(w) == {"suggest": 1, "review": 0, "gaps": 2}
+    read = agent.TOOLS["read_doc"].fn(env, A)
+    assert "待确认的 AI 建议" in read and "人工补充" not in read                                  # AI 看得到有人提过,但不当事实
+    assert not search.search(w, "很可能是秒") and notes.for_docs(w, [A]) == {}                    # 不进检索、不参与解读
+    notes.confirm(w, sug["id"], "tom", "ttl 的单位是秒")
+    n = notes.for_docs(w, [A])[A][0]
+    assert (n["author"], n["status"], n["body"]) == ("tom", "active", "ttl 的单位是秒")
+    assert [g["target"] for g in notes.gaps(w)] == [""] and search.search(w, "单位是秒")[0]["heading"] == "人工补充"
+    flag(env, [B], "限流阈值口径")
+    notes.save(w, [B], "限流阈值按租户算", "tom")                                                 # 人直接补上了 → 缺口自动消失
+    assert [g["target"] for g in notes.gaps(w)] == [""]
+    with pytest.raises(ValueError):
+        notes.confirm(w, sug["id"], "tom")                                                       # 已确认的不能再确认

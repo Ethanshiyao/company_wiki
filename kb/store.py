@@ -58,6 +58,12 @@ _MYSQL_DDL = [
         why VARCHAR(500) NOT NULL DEFAULT '', note_id BIGINT NULL,
         UNIQUE KEY uk_link (src(191), dst(191), kind, origin), KEY k_dst (dst(191)), KEY k_note (note_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    # 知识缺口:被问到却没有确定答案的对象 / 主题,只记次数,不存提问原文
+    """CREATE TABLE IF NOT EXISTS kb_gaps (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        target VARCHAR(600) NOT NULL DEFAULT '', topic VARCHAR(80) NOT NULL, hits INT NOT NULL DEFAULT 1, last_at DATETIME NOT NULL,
+        KEY k_gap (target(191))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
     # 附件的机器可读副本:上传时解析一次(抽字或模型识图),检索和 AI 读它;原件仍在 .kb/raw/
     """CREATE TABLE IF NOT EXISTS kb_attach_text (
         doc_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL, how VARCHAR(16) NOT NULL, err VARCHAR(300) NOT NULL DEFAULT '',

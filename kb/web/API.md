@@ -174,6 +174,19 @@ Authorization: Bearer kbk_xxxxxxxx
 | `POST /api/attachment/upload` | 表单:`path` + `file` | 附件信息,外加解析结果:`how`(`text` 抽取文字 / `vision` 识图转写 / `none` 没读出来)、`err`、`chars`。图片和扫描件要调模型,可能要十几秒 |
 | `POST /api/attachment/delete` | `{"path": "…", "name": "文件名"}` | `{"ok": true}` |
 
+「系统/」下是自动生成的文档,不收附件(上传返回 `400`);依据文件请挂到 `业务/<系统名>/` 下的文档上。
+
+### 5.4 知识条目、AI 建议与知识缺口
+
+| 接口 | 请求 | 返回 |
+|---|---|---|
+| `GET /api/notes` | 可带 `?status=active\|review\|void\|suggest` | `{"notes": [...], "gaps": [...], "report": …}`。`suggest` 是 AI 回答时的推断,等人确认;`gaps` 是被问到却没有确定答案的对象和主题(只记次数) |
+| `GET /api/notes/pending` | | `{"suggest": 1, "review": 0, "gaps": 3}` 待处理数量 |
+| `POST /api/note` | `{"targets": ["路径#字段"], "body": "…", "replaces": 旧条目 id(可选)}` | `{"id": 12}` |
+| `POST /api/note/status` | `{"id": 12, "status": "active" \| "void"}` | `{"ok": true}`(对 AI 建议传 `void` 即忽略) |
+| `POST /api/note/confirm` | `{"id": 12, "body": "改过的文字(可选)"}` | `{"ok": true}` 把一条 AI 建议确认为有效条目,署你的名字 |
+| `POST /api/gap/delete` | `{"id": 3}` | `{"ok": true}` 忽略一条知识缺口 |
+
 每次修改都会署上你的名字,记一个版本,可以在历史里对比和还原。
 <!--/role-->
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import difflib
 import hashlib
+import os
 import posixpath
 import re
 from pathlib import Path
@@ -375,6 +376,8 @@ def attachments(w: ws.Workspace, rel: str) -> list[dict]:
 
 
 def attach(w: ws.Workspace, rel: str, filename: str, data: bytes) -> dict:
+    if _clean(rel, doc=True).startswith(SYS_ROOT + "/"):       # 原始层由刷新重写;依据(截图、制度)挂到对应的业务文档上
+        raise ValueError("「系统/」下是自动生成的文档,不收附件;请把它挂到对应的业务文档上(如 业务/<系统名>/ 下)")
     out = blobstore.LocalBlobStore(w.root).put(_ns(w, rel), filename, data)
     w.db.bump()
     return out
@@ -400,29 +403,73 @@ _WIKI_LINK = re.compile(r"\[\[([^\]|#]+)")
 
 
 SYS_ROOT = "系统"     # 自动生成的 系统/接口/<系统>、系统/数据库/<库>
+BIZ_ROOT = "业务"     # 人写的业务知识,按系统镜像:业务/<系统名>/;跨系统的放 业务/跨系统/
+BIZ_CROSS = "跨系统"
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^0-9a-z\u4e00-\u9fff]", "", s.lower())
+
+
+def systems(w: ws.Workspace) -> dict[str, list[str]]:
+    """{系统名: [它在「系统/」下的文件夹]}。系统名 = 「业务/」下的一级文件夹名,加上 KB_SYSTEMS 里配的。
+    对应关系:KB_SYSTEMS 配了就按它(如 CBS=tl_cbs,prd_cbs_2.0;WMS=prd_oversea_wms),没配的按名字包含来认
+    (业务/CBS ↔ tl_cbs、prd_cbs_2.0)。"""
+    conf = {}
+    for item in os.environ.get("KB_SYSTEMS", "").split(";"):
+        name, _, members = item.partition("=")
+        if name.strip():
+            conf[name.strip()] = {_norm(m) for m in members.split(",") if m.strip()}
+    names = {f.split("/")[1] for f, in w.db.q("SELECT path FROM kb_folders WHERE path LIKE ?", (BIZ_ROOT + "/%",))} | set(conf)
+    sys_dirs = sorted({"/".join(f.split("/")[:3]) for f, in w.db.q(
+        "SELECT DISTINCT folder FROM kb_docs WHERE live = 1 AND folder LIKE ?", (SYS_ROOT + "/%/%",))})
+    out = {}
+    for n in sorted(names - {BIZ_CROSS}):
+        hit = (lambda d: _norm(d) in conf[n]) if conf.get(n) else (lambda d: len(_norm(n)) >= 2 and _norm(n) in _norm(d))
+        out[n] = [d for d in sys_dirs if hit(d.split("/")[-1])]
+    return out
+
+
+def ensure_business(w: ws.Workspace) -> None:
+    """KB_SYSTEMS 里配了的系统:自动建好 业务/<系统名> 和 业务/跨系统(已有的不动)。"""
+    if not os.environ.get("KB_SYSTEMS", "").strip():
+        return
+    have = {f for f, in w.db.q("SELECT path FROM kb_folders")}
+    for n in [*systems(w), BIZ_CROSS]:
+        if f"{BIZ_ROOT}/{n}" not in have:
+            folder_new(w, f"{BIZ_ROOT}/{n}", "系统")
 
 
 def graph(w: ws.Workspace) -> dict:
     rows = all_docs(w)    # ponytail: 每次全量读正文算链接;文档上万时把链接在保存时落表
     def star(rel: str) -> str | None:
-        """文档归属的大星:系统/接口/<系统>、系统/数据库/<库> 各成一颗,其余按顶层文件夹。"""
+        """文档归属的大星:系统/接口/<系统>、系统/数据库/<库>、业务/<系统> 各成一颗,其余按顶层文件夹。"""
         parts = rel.split("/")[:-1]
         if not parts:
             return None
-        return "/".join(parts[:3]) if parts[0] == SYS_ROOT and len(parts) >= 3 else parts[0]
+        deep = 3 if parts[0] == SYS_ROOT else 2 if parts[0] == BIZ_ROOT else 1
+        return "/".join(parts[:deep]) if len(parts) >= deep else parts[0]
     owner = {rel: star(rel) for rel, _, _ in rows}
-    tops = {f.split("/")[0] for f in tree(w)["folders"]} - {SYS_ROOT}      # 空的顶层文件夹也显示
-    stars = sorted(tops | {s for s in owner.values() if s})
+    tops = {star(f + "/_") for f in tree(w)["folders"]}                    # 空文件夹也显示
+    tops = {s for s in tops if s.split("/")[0] != SYS_ROOT}
+    stars = tops | {s for s in owner.values() if s}
     count = {f: 0 for f in stars}
     for s_ in owner.values():
         if s_:
             count[s_] += 1
-    kind_cn = {"接口": "接口", "数据库": "数据库"}
+    if not count.get(BIZ_ROOT) and any(s.startswith(BIZ_ROOT + "/") for s in stars):
+        stars.discard(BIZ_ROOT)                                            # 业务知识都在各系统下时,不留一颗空的「业务」
+    group = {}                                                             # 同一个系统的业务星、接口星、数据库星
+    for name, dirs in systems(w).items():
+        group |= {d: name for d in dirs} | {f"{BIZ_ROOT}/{name}": name}
+    stars = sorted(stars, key=lambda f: (group.get(f, "\uffff"), f))       # 同组排在一起 → 星图上相邻
     nodes = []
     for f in stars:
         parts = f.split("/")
-        label = kind_cn.get(parts[1], parts[1]) + " · " if len(parts) == 3 else ""
-        nodes.append({"id": f, "kind": "Folder", "title": parts[-1], "summary": f"{label}{count[f]} 篇文档", "size": count[f]})
+        label = (parts[1] if len(parts) == 3 else BIZ_ROOT if len(parts) == 2 else "")
+        label = " · ".join(x for x in ([group[f]] if f in group and len(parts) == 3 else []) + [label] if x)
+        nodes.append({"id": f, "kind": "Folder", "title": parts[-1], "summary": (label + " · " if label else "") + f"{count[f]} 篇文档",
+                      "size": count[f]} | ({"group": group[f]} if f in group else {}))
     for rel, title, body in rows:
         nodes.append({"id": rel, "kind": "Doc", "title": title, "summary": gist(body), "parent": owner[rel]})
     paths = {r[0] for r in rows}
@@ -436,6 +483,9 @@ def graph(w: ws.Workspace) -> dict:
         for name in _WIKI_LINK.findall(body):
             if name.strip() in by_title:
                 edges.add((rel, by_title[name.strip()]))
+    for f, name in group.items():              # 业务星 ↔ 同一系统的接口星、数据库星
+        if f.count("/") == 2 and f in count and f"{BIZ_ROOT}/{name}" in count:
+            edges.add((f"{BIZ_ROOT}/{name}", f))
     weak = set()                               # 关联层:训练者说的关系、一条知识同时挂的对象;结构推断的标 weak(星图里悬停才显示)
     for (a_, b_), inferred in notes.edges(w).items():
         if a_ in paths and b_ in paths and (b_, a_) not in edges and (a_, b_) not in edges:

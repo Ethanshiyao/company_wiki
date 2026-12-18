@@ -128,7 +128,10 @@ def _grep_kb(env: Env, pattern: str, regex: bool = False, ignore_case: bool = Tr
 def _read_doc(env: Env, path: str) -> str:
     d = docs.get(env.workspace, path)
     text = d["body"][:READ_LIMIT] + ("\n…(已截断)" if len(d["body"]) > READ_LIMIT else "")
-    text += notes.section([n for n in d["notes"] if n["status"] != "void"], path)
+    text += notes.section([n for n in d["notes"] if n["status"] in ("active", "review")], path)
+    sug = [n for n in d["notes"] if n["status"] == "suggest"]
+    if sug:
+        text += "\n\n<待确认的 AI 建议(还没有人确认,不能当事实引用;同一件事不用再提交)>\n" + "\n".join(f"- #{n['id']} {n['body'][:200]}" for n in sug)
     if d["links"]:
         text += "\n\n<相关对象(改动这里可能影响它们)>\n" + "\n".join(
             f"- {x['title']} ({x['path']}) · {x['kind']}" + (f" · {x['why']}" if x["origin"] == "human" and x["why"] else "") for x in d["links"][:15])
@@ -212,14 +215,31 @@ def _link_docs(env: Env, a: str, b: str, kind: str, why: str = "") -> str:
     return f"已记下关系:{a} —{kind}— {b}"
 
 
+@tool("flag_gap", "回答里只能给出「推断」、或最后只能说「没有查到」时,在回答前调用一次:把这个知识缺口报给训练者。"
+                  "有推断就把推断和依据一起交上去,训练者确认后才会成为知识;发现人工补充和实时数据矛盾时也用它报告。"
+                  "只记对象、主题和次数,不记用户的原话。",
+      {"targets": {"type": "array", "items": {"type": "string"},
+                   "description": "问题涉及的对象:文档路径,针对字段写成 路径#字段名;说的是两个对象的关系就都写上;没有对应的文档就给空数组"},
+       "topic": {"type": "string", "description": "缺的是什么知识,几个字到十几个字,如「pay_status 各取值含义」。不要照抄用户原话,不写人名、单号"},
+       "inference": {"type": "string", "description": "你的推断,一两句话写清楚结论;没有推断就留空"},
+       "basis": {"type": "string", "description": "推断的依据和把握(查了什么、看到什么)"}}, required=["targets", "topic"])
+def _flag_gap(env: Env, targets: list, topic: str, inference: str = "", basis: str = "") -> str:
+    return notes.flag(env.workspace, targets, topic, inference, basis)
+
+
 @tool("create_doc", "新建一篇知识文档并提交(文件夹不存在会自动建)。只在用户明确要求单独成篇时使用;"
                     "否则把内容写进现有文档(edit_doc),或先在回复里建议单独成篇、让用户决定。",
-      {"folder": {"type": "string", "description": "所在文件夹,如 订单系统 或 系统/数据库;根目录用空串"},
+      {"folder": {"type": "string", "description": "所在文件夹,如 业务/CBS 或 业务/跨系统;根目录用空串"},
        "title": {"type": "string"}, "body": {"type": "string", "description": "Markdown 正文"}}, min_role="trainer")
 def _create_doc(env: Env, folder: str, title: str, body: str) -> str:
     folder = folder.strip().strip("/")
-    if folder and not env.workspace.resolve(folder).is_dir():
-        docs.folder_new(env.workspace, folder, env.user)
+    if folder.split("/")[0] == docs.SYS_ROOT:
+        raise ValueError("「系统/」下是自动生成的文档,不在这里新建;业务知识放 业务/<系统名>/,对表、字段、接口的说明用 save_note")
+    if folder:
+        try:
+            docs.folder_new(env.workspace, folder, env.user)
+        except ValueError:      # 已存在
+            pass
     rel = docs.create(env.workspace, folder, title, env.user, body=body)
     env.edits.append({"path": rel, "rev": ""})
     return f"已新建并提交 {rel}"

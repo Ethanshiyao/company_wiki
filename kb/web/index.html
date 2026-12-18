@@ -310,7 +310,9 @@
   .note.review { border-left-color:#e0a030; background:color-mix(in srgb, #e0a030 7%, transparent); } .note.void { border-left-color:var(--mut); opacity:.6; }
   .notehead { display:flex; align-items:center; gap:7px; flex-wrap:wrap; } .notehead .hint { margin:0; } .notehead .mini { margin-left:2px; }
   .nid { font:600 11px ui-monospace,monospace; color:var(--mut); }
-  .nst { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); } .nst.active { color:#3fb37f; } .nst.review { color:#e0a030; }
+  .nst { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); } .nst.active { color:#3fb37f; } .nst.review { color:#e0a030; } .nst.suggest { color:var(--acc); }
+  .note.suggest { border-left-color:var(--acc); border-left-style:dashed; background:color-mix(in srgb, var(--acc) 6%, transparent); }
+  #notesBtn.hasdot::before { content:""; position:absolute; top:6px; right:6px; width:8px; height:8px; border-radius:50%; background:#e0a030; box-shadow:0 0 0 2px var(--panel); }
   .notebody { margin-top:6px; white-space:pre-wrap; line-height:1.6; } .notebody textarea, .noteadd textarea { width:100%; margin:0; min-height:0; height:64px; }
   .note a, .chg a { color:var(--acc); cursor:pointer; }
   .noteadd { display:flex; gap:8px; align-items:flex-end; margin-top:10px; } .noteadd textarea { flex:1; resize:vertical; }
@@ -907,7 +909,7 @@ document.addEventListener("mousedown", e=>{
   document.addEventListener("mousemove",move); document.addEventListener("mouseup",up); });
 
 // ---------- 文件夹树 ----------
-async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); }
+async function loadTree(){ tree = await api("/api/tree"); renderSidebar(); notesBadge(); }
 function renderSidebar(){
   if(!$("#sideFilter")) $("#sideBody").innerHTML = `<div class="sidetools"><div class="sxwrap">${ico("search",14)}<input class="sx" id="sideFilter" type="search" autocomplete="off" name="kb-side-filter" placeholder="筛选标题 / 作者,搜正文…" oninput="onSideFilter(this.value);this.parentNode.classList.toggle('has',!!this.value)" onkeydown="if(event.key==='Escape')clearSideFilter()"><button class="sxclear" title="清空" aria-label="清空筛选" onclick="clearSideFilter()">${ico("x",12)}</button><kbd class="sxkey">${KEYK}</kbd></div></div><div id="bodyHits"></div><div id="treeList"></div>`;
   renderTreeList(); }
@@ -1047,25 +1049,28 @@ function render(){
   else h += `<div class="docscroll" id="histArea">${histView(d)}</div>`;
   $("#content").innerHTML = h + `</div>`;
   renderRail(); }
-const NOTE_ST = {active:"有效", review:"待复核", void:"已作废"};
+const NOTE_ST = {active:"有效", review:"待复核", void:"已作废", suggest:"AI 建议"};
 function noteCard(n, here){
   const fields=(n.targets||[]).filter(t=>here && t.split("#")[0]===here && t.includes("#")).map(t=>t.split("#")[1]);
   const others=(n.targets||[]).map(t=>t.split("#")[0]).filter((t,i,a)=>t!==here && a.indexOf(t)===i);
   let act="";
-  if(can("write")){
+  if(can("write") && n.status==="suggest") act=`<button class="mini" onclick="noteConfirm(${n.id})">确认</button><button class="mini" onclick="noteEdit(${n.id})">修改后确认</button><button class="mini danger" onclick="noteStatus(${n.id},'void')">忽略</button>`;
+  else if(can("write")){
     if(n.status!=="active") act+=`<button class="mini" onclick="noteStatus(${n.id},'active')">${n.status==="review"?"仍然正确":"恢复"}</button>`;
     if(n.status!=="void") act+=`<button class="mini" onclick="noteEdit(${n.id})">修改</button><button class="mini danger" onclick="noteStatus(${n.id},'void')">作废</button>`;
   }
   return `<div class="note ${n.status}"><div class="notehead"><span class="nid">#${n.id}</span><span class="nst ${n.status}">${NOTE_ST[n.status]||n.status}</span>
       ${fields.map(f=>`<code>${esc(f)}</code>`).join("")}<span class="hint">${esc(n.author)} · ${esc(n.date)}</span><span style="flex:1"></span>${act}</div>
     <div class="notebody" id="nb${n.id}">${esc(n.body)}</div>
-    ${n.status!=="active"&&n.reason?`<div class="hint">${n.status==="review"?"可能过期: ":""}${esc(n.reason)}</div>`:""}
+    ${n.status!=="active"&&n.reason?`<div class="hint">${n.status==="review"?"可能过期: ":n.status==="suggest"?"依据: ":""}${esc(n.reason)}</div>`:""}
     ${others.length?`<div class="hint">${here?"同时挂在":"挂在"}: ${others.map(t=>`<a onclick="closeModal();openDoc('${sq(t)}')">${esc(t.split("/").pop().replace(/\.md$/,""))}</a>${here?"":(n.targets.filter(x=>x.startsWith(t+"#")).map(x=>` <code>${esc(x.split("#")[1])}</code>`).join(""))}`).join("、")}</div>`:""}</div>`; }
 function knowBox(d){
-  const ns=(d.notes||[]).filter(n=>n.status!=="void"), old=(d.notes||[]).length-ns.length, ls=d.links||[];
+  const ns=(d.notes||[]).filter(n=>n.status==="active"||n.status==="review"), sug=(d.notes||[]).filter(n=>n.status==="suggest"),
+    old=(d.notes||[]).filter(n=>n.status==="void").length, ls=d.links||[];
   if(!ns.length && !ls.length && !old && !can("write")) return "";
   let h=`<div class="know"><div class="knowhead">${ico("pencil",14)}<b>人工补充</b><span class="hint">人确认过的知识,优先于 AI 解读;所有人提问时都会用到</span></div>`;
   h+= ns.length ? ns.map(n=>noteCard(n,d.path)).join("") : `<p class="hint">这篇文档还没有人工补充。</p>`;
+  if(sug.length) h+=`<div class="knowhead" style="margin-top:14px">${ico("spark",14)}<b>AI 建议</b><span class="hint">AI 回答别人提问时的推断,还没有人确认,不会被当作事实使用</span></div>`+sug.map(n=>noteCard(n,d.path)).join("");
   if(old) h+=`<p class="hint">另有 ${old} 条已作废,在「知识条目」里可以查看。</p>`;
   if(can("write")) h+=`<div class="noteadd"><textarea id="noteNew" rows="2" placeholder="补充或纠正一条:只写一件事,比如「pay_status=2 表示已退款」。也可以在训练模式里直接告诉 AI。"></textarea>
       <button class="primary" onclick="noteAdd()">记下</button></div>`;
@@ -1074,24 +1079,37 @@ function knowBox(d){
   return h+`</div>`; }
 async function noteAdd(){ const t=$("#noteNew").value.trim(); if(!t) return;
   try{ await post("/api/note",{targets:[cur.path], body:t}); await openDoc(cur.path); toast("已记下,立即生效"); }catch(e){ toast(e.message); } }
+async function noteConfirm(id, body){ try{ await post("/api/note/confirm",{id, body:body||""}); toast("已确认,立即生效"); await afterNote(); }catch(e){ toast(e.message); } }
+async function gapDrop(id){ try{ await post("/api/gap/delete",{id}); await openNotes("gaps"); }catch(e){ toast(e.message); } }
+async function notesBadge(){ if(!can("write")) return; try{ const p=await api("/api/notes/pending"), n=p.suggest+p.review+p.gaps, b=$("#notesBtn");
+    b.dataset.tip = n ? `知识条目 · 待处理 ${n}(AI 建议 ${p.suggest} / 待复核 ${p.review} / 知识缺口 ${p.gaps})` : "知识条目"; b.classList.toggle("hasdot", n>0); }catch(e){} }
 async function noteStatus(id, st){
-  if(st==="void" && !confirm("作废这条?作废后不再被使用,历史保留。")) return;
+  const n0=(_notes||[]).concat((cur&&cur.notes)||[]).find(x=>x.id===id), sug=n0&&n0.status==="suggest";
+  if(st==="void" && !confirm(sug?"忽略这条 AI 建议?":"作废这条?作废后不再被使用,历史保留。")) return;
   try{ await post("/api/note/status",{id, status:st}); await afterNote(); }catch(e){ toast(e.message); } }
 async function noteEdit(id){
   const el=$("#nb"+id), n=(_notes||[]).concat((cur&&cur.notes)||[]).find(x=>x.id===id); if(!el||!n) return;
   el.innerHTML=`<textarea id="ne${id}" rows="3">${esc(n.body)}</textarea><div class="row" style="gap:6px;margin-top:6px">
-    <button class="primary" onclick="noteReplace(${id})">保存(取代旧条目)</button><button class="ghost" onclick="afterNote()">取消</button></div>`; }
+    <button class="primary" onclick="${n.status==="suggest"?`noteConfirm(${id}, $('#ne${id}').value.trim())`:`noteReplace(${id})`}">${n.status==="suggest"?"确认这个版本":"保存(取代旧条目)"}</button><button class="ghost" onclick="afterNote()">取消</button></div>`; }
 async function noteReplace(id){
   const n=(_notes||[]).concat((cur&&cur.notes)||[]).find(x=>x.id===id), t=$("#ne"+id).value.trim(); if(!t||!n) return;
   try{ await post("/api/note",{targets:n.targets, body:t, replaces:id}); await afterNote(); }catch(e){ toast(e.message); } }
-async function afterNote(){ if($("#modalBg").style.display==="flex" && _notes) await openNotes(_noteFilter); else if(cur) await openDoc(cur.path); }
+async function afterNote(){ notesBadge(); if($("#modalBg").style.display==="flex" && _notes) await openNotes(_noteFilter); else if(cur) await openDoc(cur.path); }
 let _notes=null, _noteFilter="";
 async function openNotes(st=""){
-  _noteFilter=st; const j=await api("/api/notes"+(st?"?status="+st:"")); _notes=j.notes;
+  _noteFilter=st; const j=await api("/api/notes"+(st&&st!=="gaps"?"?status="+st:"")); _notes=j.notes; const gaps=j.gaps||[]; notesBadge();
   const all=st?null:j.notes, rep=j.report, cnt=k=>all?all.filter(n=>n.status===k).length:"";
   let h=`<h3>知识条目</h3><p class="hint">训练者记下的修正和补充。一条只记一件事,挂在它说的表、字段或接口上;所有人提问时都会用到。</p>
-    <div class="row" style="gap:6px;margin:8px 0 12px">${[["","全部"],["active","有效"],["review","待复核"],["void","已作废"]].map(([k,l])=>
-      `<button class="${st===k?'primary':'ghost'}" onclick="openNotes('${k}')">${l}${k&&all?` ${cnt(k)}`:""}</button>`).join("")}</div>`;
+    <div class="row" style="gap:6px;margin:8px 0 12px">${[["","全部"],["active","有效"],["review","待复核"],["void","已作废"]].concat(can("write")?[["suggest","AI 建议"],["gaps","知识缺口"]]:[]).map(([k,l])=>
+      `<button class="${st===k?'primary':'ghost'}" onclick="openNotes('${k}')">${l}${k==="gaps"?` ${gaps.length}`:k&&all?` ${cnt(k)}`:""}</button>`).join("")}</div>`;
+  if(st==="suggest") h+=`<p class="hint">AI 回答提问时,库里没有现成答案、只能根据数据和上下文推断的结论。确认后才成为人工补充;确认前不会被当作事实使用。</p>`;
+  if(st==="gaps"){ h+=`<p class="hint">被问到、但库里没有确定答案的对象和主题(只记次数,不记提问原话)。补上人工补充后会自动从这里消失。</p>`+
+    (gaps.length ? gaps.map(g=>{ const p=g.target.split("#")[0], f=g.target.split("#")[1];
+      return `<div class="note"><div class="notehead"><span class="nst review">${g.hits} 次</span>${p?`<a onclick="closeModal();openDoc('${sq(p)}')">${esc(p.split("/").pop().replace(/\.md$/,""))}</a>`:`<span class="hint">没有对应的文档</span>`}
+        ${f?`<code>${esc(f)}</code>`:""}<span class="hint">最近 ${esc(g.date)}</span><span style="flex:1"></span>
+        ${p?`<button class="mini" onclick="closeModal();openDoc('${sq(p)}')">去补充</button>`:""}<button class="mini danger" onclick="gapDrop(${g.id})">忽略</button></div>
+        <div class="notebody">${esc(g.topic)}</div></div>`; }).join("") : `<p class="muted">没有知识缺口。</p>`);
+    return showModal(`<style>.modal{width:min(820px,94vw)}</style>`+h); }
   if(rep && rep.items && rep.items.length && st!=="void" && st!=="active") h+=`<details class="card" ${st==="review"?"open":""}><summary><b>最近一次结构变化</b>
       <span class="hint">${new Date(rep.at*1000).toLocaleString()} · ${rep.items.length+(rep.more||0)} 个对象</span></summary>
     ${rep.items.map(it=>`<div class="chg"><a onclick="closeModal();openDoc('${sq(it.path)}')">${esc(it.title)}</a>
@@ -1120,8 +1138,9 @@ const ICON = {pdf:'file',image:'image',video:'file',audio:'file',table:'table',d
 function attachView(d){
   const url = a => `/api/attachment?path=${encodeURIComponent(d.path)}&name=${encodeURIComponent(a.name)}`;
   let h = `<p class="hint">附件是这篇知识的原始依据(PDF、Word、表格、图片、压缩包、.md / .html / .py 等)。上传时会解析成文字:图片和扫描件由 AI 识图转写,其余直接抽字。解析出的文字进入检索,AI 回答时能查到并引用;原件原样保留。下面可以展开核对 AI 读到了什么。</p>
-    <div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
-      <button class="primary" onclick="$('#upfile').click()">${ico("upload",14)}上传附件</button></div><div class="docscroll">`;
+    ${d.path.startsWith("系统/") ? `<p class="hint">「系统/」下是自动生成的文档,不收附件。截图、制度这类依据请挂到对应的业务文档上(业务/&lt;系统名&gt;/)。</p>` :
+    `<div class="row w" style="margin:8px 0 12px"><input type="file" id="upfile" multiple style="display:none" onchange="uploadFiles(this)">
+      <button class="primary" onclick="$('#upfile').click()">${ico("upload",14)}上传附件</button></div>`}<div class="docscroll">`;
   h += (d.attachments||[]).map(a=>`<div class="rawrow"><span class="rawico">${ico(ICON[a.type]||'clip',18)}</span>
       <div class="rawmeta"><a href="${url(a)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="hint">${(a.size/1024).toFixed(1)} KB · ${
         a.chars ? `AI 已读出 ${a.chars} 字(${a.how==="vision"?"识图转写":"抽取文字"})` : a.how==="none" ? `没读出内容:${esc(a.err||"空文件")}` : a.how ? "没有文字" : "还没解析(下次每日刷新时补上,或 AI 读到它时解析)"}</span>${

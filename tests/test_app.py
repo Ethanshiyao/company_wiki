@@ -383,3 +383,14 @@ def test_notes_api_roles(setup):
     assert v.post("/api/note/status", json={"id": nid, "status": "void"}).status_code == 403
     assert t.post("/api/note/status", json={"id": nid, "status": "void"}).status_code == 200
     assert v.get("/api/notes", params={"status": "active"}).json()["notes"] == []
+    from kb import notes                                                                      # AI 建议和知识缺口:只有训练者看得到、能处理
+    notes.flag(setup, [path], "金额单位", "金额单位可能是分", "样本值都是整数")
+    assert t.get("/api/notes/pending").json() == {"suggest": 1, "review": 0, "gaps": 1} and v.get("/api/notes/pending").status_code == 403
+    assert v.get("/api/notes").json()["gaps"] == [] and "suggest" not in {n["status"] for n in v.get("/api/notes").json()["notes"]}
+    assert "suggest" not in {n["status"] for n in v.get("/api/doc", params={"path": path}).json()["notes"]}
+    sid = t.get("/api/notes", params={"status": "suggest"}).json()["notes"][0]["id"]
+    assert v.post("/api/note/confirm", json={"id": sid}).status_code == 403
+    assert t.post("/api/note/confirm", json={"id": sid, "body": "金额单位是分"}).status_code == 200
+    d = v.get("/api/doc", params={"path": path}).json()
+    assert [(n["author"], n["body"]) for n in d["notes"] if n["status"] == "active"] == [("tom", "金额单位是分")]
+    assert t.get("/api/notes").json()["gaps"] == [] and t.post("/api/note/confirm", json={"id": sid}).status_code == 400

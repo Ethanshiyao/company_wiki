@@ -19,10 +19,10 @@ PUBLIC = {("GET", "/"), ("GET", "/vendor/{name}"), ("GET", "/api/state"),
 _READ = ["/api/me", "/api/avatar", "/api/notes", "/api/keys", "/api/apidoc", "/api/tree", "/api/doc", "/api/diff", "/api/graph", "/api/search", "/api/version",
          "/api/attachment"]
 _ASK = ["/api/ask", "/api/ask/inject", "/api/chat", "/api/chat/clear", "/api/upload"]          # POST,但只读知识(chat 的修改模式另由用途闸拦)
-_WRITE = ["/api/note", "/api/note/status", "/api/link/delete", "/api/save", "/api/doc/new", "/api/doc/rename", "/api/doc/move", "/api/doc/delete",
+_WRITE = ["/api/note", "/api/note/status", "/api/note/confirm", "/api/gap/delete", "/api/link/delete", "/api/save", "/api/doc/new", "/api/doc/rename", "/api/doc/move", "/api/doc/delete",
           "/api/restore", "/api/restore_to", "/api/folder/new", "/api/folder/rename", "/api/folder/delete",
           "/api/attachment/upload", "/api/attachment/delete"]
-_WRITE_GET = ["/api/deleted"]
+_WRITE_GET = ["/api/deleted", "/api/notes/pending"]
 _ADMIN_GET = ["/api/llm/check", "/api/users", "/api/config", "/api/datasources"]
 _ADMIN_POST = ["/api/apikey", "/api/users", "/api/users/logout", "/api/users/delete", "/api/refresh"]
 
