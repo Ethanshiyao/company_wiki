@@ -183,8 +183,11 @@ def ask(w: ws.Workspace, question: str, user: str, mode: str = "ask", history=No
 
 def _filing(w: ws.Workspace) -> str:
     m = docs.systems(w)
-    return "\n- 现有的业务文件夹:" + ";".join(
-        f"业务/{n}" + (f"(对应 {'、'.join(d.split('/', 1)[1] for d in ds)})" if ds else "") for n, ds in m.items()) + ";业务/跨系统" if m else ""
+    done = {d for ds in m.values() for d in ds}
+    loose = [d.split("/", 1)[1] for d in docs.system_dirs(w) if d not in done]
+    return ("\n- 现有的业务文件夹:" + ";".join(
+        f"业务/{n}" + (f"(对应 {'、'.join(d.split('/', 1)[1] for d in ds)})" if ds else "") for n, ds in m.items()) + ";业务/跨系统" if m else "") + (
+        "\n- 还没归到业务系统的来源:" + "、".join(loose) + "。用户说了它属于哪个系统时,用 set_system 记下来。" if loose else "")
 
 
 def _with_files(text: str, up: dict, train: bool):

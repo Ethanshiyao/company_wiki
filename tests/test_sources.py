@@ -158,6 +158,26 @@ def test_refresh_interprets_and_reinterprets_after_human_correction(root, api, m
     assert "按人工补充:9 = 已作废" in t and "按人工补充:9 = 已作废" in a
     assert len(docs.get(w, A)["history"]) == 1                                         # 接口文档只是解读变了:不新增版本
     assert docs.get(w, T)["notes"][0]["body"].endswith("不计营收") and t.count("<!-- kb:interp") == 1
+    # 系统归类:模型按内容把接口来源和数据库归到业务系统,只问一次;人可以改,KB_SYSTEMS 优先
+    assert docs.systems(w) == {} and docs.ungrouped(w) == ["系统/接口/订单服务", "系统/数据库/shop"]      # 上面的假模型不会归类
+    asked = []
+    def group(self, system, user, schema, **k):
+        asked.append(user)
+        return {"items": [{"source": "系统/接口/订单服务", "system": "OMS"}, {"source": "系统/数据库/shop", "system": "OMS"},
+                          {"source": "系统/数据库/编的", "system": "X"}]}
+    K.current().provide("model", type("Grouper", (Fake,), {"complete_json": group})(), replace=True)
+    refresh.run(w)
+    assert "表 shop.orders:按人工补充" in asked[0] and docs.systems(w) == {"OMS": ["系统/接口/订单服务", "系统/数据库/shop"]}  # 看的是内容;编出来的来源不收
+    assert {"业务/OMS", "业务/跨系统"} <= set(docs.tree(w)["folders"])
+    assert {"s": "业务/OMS", "d": "系统/数据库/shop"} in docs.graph(w)["edges"]
+    refresh.run(w)
+    assert len(asked) == 1                                                             # 归过的不再问
+    from kb import agent
+    assert "shop 属于 商城" in agent.TOOLS["set_system"].fn(agent.Env(w, "tom"), "shop", "商城")   # 训练者纠正
+    assert docs.systems(w) == {"OMS": ["系统/接口/订单服务"], "商城": ["系统/数据库/shop"]}
+    monkeypatch.setenv("KB_SYSTEMS", "ERP=shop")
+    assert docs.systems(w)["ERP"] == ["系统/数据库/shop"] and docs.systems(w)["商城"] == []    # .env 覆盖一切
+    monkeypatch.delenv("KB_SYSTEMS")
     K.current().provide("model", type("Down", (Fake,), {"available": lambda self: False})(), replace=True)
     notes.save(w, [T], "orders 表补一句", "tom")
     r = refresh.run(w)                                                                 # 模型不可用:沿用旧解读,记为待解读
@@ -216,7 +236,7 @@ def test_sandbox_runs_hardened_container_with_masked_csv(root, monkeypatch):
 
 
 def test_read_only_runs_never_get_write_tools():
-    assert not agent.read_tools() & agent.WRITE_TOOLS
+    assert not agent.read_tools() & {"edit_doc", "create_doc", "save_note", "void_note", "link_docs", "attach_upload", "set_system"}      # 查询模式:训练者也拿不到任何改知识的工具
     assert {"sql_query", "api_get", "run_python", "delegate"} <= agent.read_tools()
 
 

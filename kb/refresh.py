@@ -258,6 +258,32 @@ _LOCK = threading.Lock()
 _TICK = threading.Lock()
 
 
+GROUP_SYSTEM = """你在给一个企业知识库整理数据源。下面每一项是一个接口来源或一个数据库,附它的一部分文档(标题和第一句说明)。
+判断每一项属于公司的哪个业务系统(如 CBS、WMS、BMS):同一个系统的接口来源和数据库要归到同一个系统名下。
+- 「已有系统」里有合适的就沿用它的名字,一个字都不要改;确实是新系统,才起一个简短的名字(通用的缩写或叫法)。
+- 依据名字和文档里的业务内容判断;两样都看不出属于哪个系统的,system 填空串,不要硬凑。"""
+GROUP_SCHEMA = {"type": "object", "required": ["items"], "additionalProperties": False, "properties": {"items": {"type": "array", "items": {
+    "type": "object", "required": ["source", "system"], "additionalProperties": False,
+    "properties": {"source": {"type": "string", "description": "原样抄回这一项的路径"}, "system": {"type": "string"}}}}}}
+
+
+def group_systems(w) -> dict[str, str]:
+    """还没归到系统的接口来源、数据库:让模型按内容归一次类,记进库里(之后不再问;人可以在训练里改,或用 KB_SYSTEMS 覆盖)。"""
+    todo = docs.ungrouped(w)
+    if not todo or not llm.available():
+        return {}
+    def sample(d):
+        rows = w.db.q("SELECT title, body FROM kb_docs WHERE live = 1 AND (folder = ? OR folder LIKE ?) ORDER BY path LIMIT 12", (d, d + "/%"))
+        return f"- {d}\n" + "\n".join(f"  · {t}:{docs.gist(b, 60)}" for t, b in rows)
+    have = ";".join(f"{n}({'、'.join(x.split('/')[-1] for x in ds)})" for n, ds in docs.systems(w).items()) or "(还没有)"
+    out = llm.complete_json(GROUP_SYSTEM, f"已有系统:{have}\n\n待归类:\n" + "\n".join(sample(d) for d in todo), GROUP_SCHEMA,
+                            effort="low", max_tokens=4000, purpose="group_systems")
+    got = {i["source"]: (i.get("system") or "").strip() for i in out.get("items", []) if i.get("source") in todo}
+    if got:
+        docs.assign_systems(w, got)
+    return got
+
+
 class Busy(RuntimeError):
     pass
 
@@ -432,6 +458,10 @@ def _run(w: ws.Workspace) -> dict:
         attext.backfill(w)
     except Exception as e:  # noqa: BLE001 — 附件补解析失败不影响表结构和接口的刷新
         errors.append(f"解析附件: {type(e).__name__}: {e}")
+    try:
+        group_systems(w)
+    except Exception as e:  # noqa: BLE001 — 归类失败只影响星图分组和业务文件夹,明天再试
+        errors.append(f"系统归类: {type(e).__name__}: {e}")
     finally:
         K.CALL_CTX.reset(tok)
     items = []

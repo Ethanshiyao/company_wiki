@@ -215,6 +215,19 @@ def _link_docs(env: Env, a: str, b: str, kind: str, why: str = "") -> str:
     return f"已记下关系:{a} —{kind}— {b}"
 
 
+@tool("set_system", "记下「系统/」下的某个接口来源或数据库属于哪个业务系统(如 tl_bms 属于 BMS)。只在用户明确说了归属时使用;"
+                    "它决定星空图上的分组和业务文档放在 业务/<系统名>/ 下。",
+      {"source": {"type": "string", "description": "接口来源或数据库的名字,如 tl_bms、prd_oversea_wms、API DOC"},
+       "system": {"type": "string", "description": "业务系统名,如 BMS;已有的系统沿用原名"}}, min_role="trainer")
+def _set_system(env: Env, source: str, system: str) -> str:
+    key = docs._norm(source.strip().strip("/").split("/")[-1])
+    hit = [d for d in docs.system_dirs(env.workspace) if docs._norm(d.split("/")[-1]) == key]
+    if not hit:
+        raise ValueError(f"「系统/」下没有叫 {source} 的接口来源或数据库。现有:" + "、".join(d.split("/")[-1] for d in docs.system_dirs(env.workspace)))
+    docs.assign_systems(env.workspace, {d: system for d in hit})
+    return f"已记下:{'、'.join(hit)} 属于 {system}"
+
+
 @tool("flag_gap", "回答里只能给出「推断」、或最后只能说「没有查到」时,在回答前调用一次:把这个知识缺口报给训练者。"
                   "有推断就把推断和依据一起交上去,训练者确认后才会成为知识;发现人工补充和实时数据矛盾时也用它报告。"
                   "只记对象、主题和次数,不记用户的原话。",
@@ -277,12 +290,9 @@ def _run_python(env: Env, queries: list, code: str) -> str:
     return sandbox.run(code, queries)
 
 
-WRITE_TOOLS = {"edit_doc", "create_doc"}
-
-
 def read_tools() -> set[str]:
-    """只读运行(问答模式 / 星空问答 / 子 agent)可用的工具:除了写工具以外的全部。"""
-    return set(TOOLS) - WRITE_TOOLS
+    """只读运行(问答模式 / 星空问答 / 子 agent)可用的工具:所有人都能用的那些。要训练者身份的工具都是改知识的,查询模式一律不给。"""
+    return {n for n, t in TOOLS.items() if t.min_role == "viewer"}
 
 
 def tool_permission_hook(ctx: K.Ctx) -> None:

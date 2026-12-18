@@ -112,6 +112,6 @@ def test_subagent_fresh_context_readonly_and_reports_back(kbroot):
     parent_tools, child_tools = seen[0][1], seen[1][1]
     assert "delegate" in parent_tools and "edit_doc" in parent_tools
     assert {"search_kb", "read_doc"} <= set(child_tools) <= agent.SUB_TOOLS and seen[1][2] == 1     # 全新上下文,只读
-    assert not set(child_tools) & (agent.WRITE_TOOLS | {"delegate"})                                 # 不能写,不能再派
+    assert not set(child_tools) & ({"edit_doc", "create_doc", "save_note", "void_note", "link_docs", "attach_upload", "set_system", "delegate"})                                 # 不能写,不能再派
     subs = SessionLog(kbroot).sessions("bob", prefix="ask.sub-")
     assert len(subs) == 1 and "session.subagent_start" in [e["type"] for e in events(kbroot, "bob", subs[0])]

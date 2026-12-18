@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import difflib
 import hashlib
+import json
 import os
 import posixpath
 import re
@@ -411,31 +412,65 @@ def _norm(s: str) -> str:
     return re.sub(r"[^0-9a-z\u4e00-\u9fff]", "", s.lower())
 
 
+SYS_KEY = "systems"   # kb_settings:{「系统/」下的文件夹: 系统名}。模型按内容归的类 + 人在训练时指定的;"" = 看不出来
+
+
+def _assigned(w: ws.Workspace) -> dict[str, str]:
+    r = w.db.one("SELECT v FROM kb_settings WHERE k = ?", (SYS_KEY,))
+    return json.loads(r[0]) if r else {}
+
+
+def system_dirs(w: ws.Workspace) -> list[str]:
+    """「系统/」下的每个接口来源、每个数据库(各是一个三级文件夹)。"""
+    return sorted({"/".join(f.split("/")[:3]) for f, in w.db.q(
+        "SELECT DISTINCT folder FROM kb_docs WHERE live = 1 AND folder LIKE ?", (SYS_ROOT + "/%/%",))})
+
+
+def assign_systems(w: ws.Workspace, mapping: dict[str, str]) -> None:
+    """记下 {系统/下的文件夹: 系统名},并建好对应的 业务/<系统名>。"""
+    v = json.dumps(_assigned(w) | {d: " ".join(n.replace("/", " ").split())[:30] for d, n in mapping.items()}, ensure_ascii=False)
+    with w.db.tx():
+        w.db.q("DELETE FROM kb_settings WHERE k = ?", (SYS_KEY,))
+        w.db.q("INSERT INTO kb_settings (k, v) VALUES (?, ?)", (SYS_KEY, v))
+        w.db.bump()
+    ensure_business(w)
+
+
 def systems(w: ws.Workspace) -> dict[str, list[str]]:
-    """{系统名: [它在「系统/」下的文件夹]}。系统名 = 「业务/」下的一级文件夹名,加上 KB_SYSTEMS 里配的。
-    对应关系:KB_SYSTEMS 配了就按它(如 CBS=tl_cbs,prd_cbs_2.0;WMS=prd_oversea_wms),没配的按名字包含来认
-    (业务/CBS ↔ tl_cbs、prd_cbs_2.0)。"""
+    """{系统名: [它在「系统/」下的文件夹]}。每个接口来源、数据库归哪个系统,按这个顺序定:
+    ① .env 的 KB_SYSTEMS(人工覆盖,如 CBS=tl_cbs,prd_cbs_2.0;WMS=prd_oversea_wms)
+    ② 库里记的归类(刷新时模型按内容归的,或训练者说的)
+    ③ 名字包含(业务/CBS ↔ tl_cbs、prd_cbs_2.0)。"""
     conf = {}
     for item in os.environ.get("KB_SYSTEMS", "").split(";"):
         name, _, members = item.partition("=")
         if name.strip():
             conf[name.strip()] = {_norm(m) for m in members.split(",") if m.strip()}
-    names = {f.split("/")[1] for f, in w.db.q("SELECT path FROM kb_folders WHERE path LIKE ?", (BIZ_ROOT + "/%",))} | set(conf)
-    sys_dirs = sorted({"/".join(f.split("/")[:3]) for f, in w.db.q(
-        "SELECT DISTINCT folder FROM kb_docs WHERE live = 1 AND folder LIKE ?", (SYS_ROOT + "/%/%",))})
-    out = {}
-    for n in sorted(names - {BIZ_CROSS}):
-        hit = (lambda d: _norm(d) in conf[n]) if conf.get(n) else (lambda d: len(_norm(n)) >= 2 and _norm(n) in _norm(d))
-        out[n] = [d for d in sys_dirs if hit(d.split("/")[-1])]
+    stored = _assigned(w)
+    names = {f.split("/")[1] for f, in w.db.q("SELECT path FROM kb_folders WHERE path LIKE ?", (BIZ_ROOT + "/%",))}
+    out = {n: [] for n in sorted((names | set(conf) | set(stored.values())) - {BIZ_CROSS, ""})}
+    for d in system_dirs(w):
+        leaf = _norm(d.split("/")[-1])
+        n = (next((n for n, ms in conf.items() if leaf in ms), None) or stored.get(d)
+             or next((n for n in out if not conf.get(n) and len(_norm(n)) >= 2 and _norm(n) in leaf), None))
+        if n:
+            out[n].append(d)
     return out
 
 
+def ungrouped(w: ws.Workspace) -> list[str]:
+    """还没归到任何系统、也还没让模型看过的接口来源和数据库。"""
+    done = {d for ds in systems(w).values() for d in ds} | set(_assigned(w))
+    return [d for d in system_dirs(w) if d not in done]
+
+
 def ensure_business(w: ws.Workspace) -> None:
-    """KB_SYSTEMS 里配了的系统:自动建好 业务/<系统名> 和 业务/跨系统(已有的不动)。"""
-    if not os.environ.get("KB_SYSTEMS", "").strip():
+    """每个系统建好 业务/<系统名>,外加 业务/跨系统(已有的不动)。"""
+    m = systems(w)
+    if not m:
         return
     have = {f for f, in w.db.q("SELECT path FROM kb_folders")}
-    for n in [*systems(w), BIZ_CROSS]:
+    for n in [*m, BIZ_CROSS]:
         if f"{BIZ_ROOT}/{n}" not in have:
             folder_new(w, f"{BIZ_ROOT}/{n}", "系统")
 
